@@ -17,7 +17,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from wefax_station.weather import grib as grib_mod
 from wefax_station.winlink import express as wlx
-from wefax_station.ui.placement import show_over_root
+from wefax_station.ui.placement import ensure_visible, show_over_root
 from wefax_station.winlink import saildocs
 
 BG = "#0f172a"
@@ -299,6 +299,7 @@ class WinlinkDeskMixin:
         if getattr(self, "_wl_win", None) is not None and self._wl_win.winfo_exists():
             self._wl_finish()
             self._wl_win.deiconify()
+            ensure_visible(self._wl_win, self.root)  # 2.14.4 — fenêtre rouverte hors écran
             self._wl_win.lift()
         else:
             self.winlink_session_end()
@@ -352,6 +353,7 @@ class WinlinkDeskMixin:
         win = getattr(self, "_wl_win", None)
         if win is not None and win.winfo_exists():
             win.deiconify()
+            ensure_visible(win, self.root)  # 2.14.4 — fenêtre rouverte hors écran
             win.lift()
             self._wl_update_steps()
             return
@@ -658,6 +660,8 @@ class WinlinkDeskMixin:
         d.geometry(f"{w}x{h}")
         d.transient(self._wl_win if getattr(self, "_wl_win", None) else self.root)
         d.bind("<Escape>", lambda e: d.destroy())
+        # 2.14.4 — ces fenêtres n'étaient pas placées : Windows les posait où il voulait, parfois coupées
+        show_over_root(d, self.root)
         return d
 
     def _wl_show_guide(self):

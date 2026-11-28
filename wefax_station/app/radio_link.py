@@ -531,6 +531,15 @@ class RadioLinkMixin:
             self._warn_suboptimal_user_action(
                 "Contre-réaction RF automatique désactivée : le récepteur ne s'adaptera plus tout seul aux surcharges OVF."
             )
+        self._refresh_vfo_now()
+
+    def _refresh_vfo_now(self):
+        """2.14.4 — le bandeau du poste montre les automatismes : le redessiner dès qu'on en bascule un."""
+        if hasattr(self, "_update_vfo"):
+            try:
+                self._update_vfo()
+            except Exception:
+                pass
 
     # ------------------------------------------- gain RF automatique (2.14.1)
     def _auto_rf_gain_obj(self):
@@ -548,7 +557,9 @@ class RadioLinkMixin:
         if hasattr(self, "btn_auto_rf_gain"):
             self.btn_auto_rf_gain.set_state(on)
         rg = self._auto_rf_gain_obj()
-        if on and "ICOM" not in self.radio.protocol:
+        # 2.14.4 — seulement une fois le poste connu : au chargement des préférences (avant la connexion
+        # CAT), le message s'affichait à tort sur l'IC-705 (journal F4NMK du 28/11, 12:42:29)
+        if on and self.radio.port_open and self.radio.handshake_ok and "ICOM" not in self.radio.protocol:
             self.log_event("ℹ️ Gain RF automatique : réservé aux postes Icom (CI-V) ; sans effet sur ce poste.")
         if on:
             known = self.radio.port_open and self.radio.handshake_ok
@@ -560,6 +571,7 @@ class RadioLinkMixin:
         else:
             rg.set_enabled(False, int(self.radio.actual_rf_gain), time.monotonic())
             self._restore_operator_rf_gain("gain RF automatique désactivé")
+        self._refresh_vfo_now()
         if save and hasattr(self, "_save_preferences"):
             self._save_preferences()
 

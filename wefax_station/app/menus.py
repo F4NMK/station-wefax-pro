@@ -96,6 +96,8 @@ class MenusMixin:
                 "Filtre anti-brouilleur WEFAX 1250–2550 Hz : "
                 + ("activé (utile contre une station voisine ; moins bon sous parasites d'orage)" if on else "désactivé")
             )
+        if hasattr(self, "_refresh_vfo_now"):
+            self._refresh_vfo_now()
         if save and hasattr(self, "_save_preferences"):
             self._save_preferences()
 

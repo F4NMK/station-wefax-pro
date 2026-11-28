@@ -15,7 +15,7 @@ from tkinter import messagebox, ttk
 
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
 from wefax_station.hybrid.scheduler import CATEGORIES, PROGRAM_LABEL, PROGRAM_STATIONS, RttyItem
-from wefax_station.ui.placement import show_over_root
+from wefax_station.ui.placement import ensure_visible, show_over_root
 from wefax_station.ui.theme import UITheme
 
 _COLUMNS = (
@@ -260,6 +260,7 @@ class ReceptionPlanMixin:
         win = getattr(self, "_scan_results_win", None)
         if win is not None and win.winfo_exists():
             win.deiconify()
+            ensure_visible(win, self.root)  # 2.14.4 — fenêtre rouverte hors écran
             win.lift()
             self._refresh_propagation_views()
             return

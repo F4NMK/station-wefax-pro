@@ -23,7 +23,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from wefax_station.core.bulletin_text import build_bulletin
-from wefax_station.ui.placement import show_over_root
+from wefax_station.ui.placement import ensure_visible, show_over_root
 from wefax_station.ui.theme import UITheme
 from wefax_station.version import SOFTWARE_TITLE
 from wefax_station.weather.plain_language import clean_raw
@@ -99,6 +99,7 @@ class BulletinDeskMixin:
         win = getattr(self, "_desk_win", None)
         if win is not None and win.winfo_exists():
             win.deiconify()
+            ensure_visible(win, self.root)  # 2.14.4 — fenêtre rouverte hors écran
             win.lift()
             self._desk_refresh()
             return

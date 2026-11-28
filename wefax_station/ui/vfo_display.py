@@ -38,6 +38,11 @@ CLOCK = "#7fb4cf"  # 2.10.0 : bleu acier pâle, plus discret que l'ambre de la f
 CLOCK_OFF = "#0f1b25"
 CHIP_BG = "#16263a"
 CHIP_FG = "#cbd5e1"
+# 2.14.4 — automatismes de l'application (pas des réglages du poste) : puces en contour seul,
+# cyan si actif, gris si coupé (F4NMK, 28/11 : « comment sait-on que les options sont activées ? »)
+OPT_ON = "#22d3ee"
+OPT_OFF = "#3b4a5e"
+RF_REDUCED = "#fbbf24"  # gain RF du poste sous 100 %
 
 
 class VfoDisplay(tk.Canvas):
@@ -53,6 +58,8 @@ class VfoDisplay(tk.Canvas):
             "agc": "FAST",
             "preamp": 1,
             "att": False,
+            "rf_gain": None,  # 0–255 lu sur le poste (Icom), None si inconnu
+            "options": (),  # ((libellé, actif), …) : automatismes de l'application
             "s_raw": None,
             "s_label": "",
             "service": "WEFAX",
@@ -219,6 +226,14 @@ class VfoDisplay(tk.Canvas):
         self.tag_lower(rid, tid)
         return x1 + 10
 
+    def _option_chip(self, x, y, text, on, font=("Segoe UI", 8, "bold")):
+        """Automatisme de l'application : contour seul (cyan actif, gris coupé), sans fond plein."""
+        col = OPT_ON if on else OPT_OFF
+        tid = self.create_text(x + 6, y, text=text, anchor="w", fill=col if on else "#64748b", font=font)
+        x0, y0, x1, y1 = self.bbox(tid)
+        self.create_rectangle(x0 - 5, y0 - 2, x1 + 5, y1 + 2, outline=col, width=1)
+        return x1 + 16  # contours séparés d'un espace net
+
     def _smeter(self, x, y, w, h):
         st = self.state
         n = 15  # S1..S9 puis +10..+60
@@ -306,9 +321,24 @@ class VfoDisplay(tk.Canvas):
                 chips.append("ATT")
             for c in chips if not compact else chips[1:4]:
                 cx = self._chip(cx - 6, H - 16, c)
+            # 2.14.4 — gain RF du poste (ambre s'il est réduit), puis automatismes de l'application
+            gain = st.get("rf_gain")
+            if gain is not None and not compact:
+                pct = round(int(gain) * 100 / 255)
+                cx = self._chip(cx - 6, H - 16, f"RF {pct} %", fg=CHIP_FG if pct >= 100 else RF_REDUCED)
         # 4. S-mètre + qualité à droite
         sm_w = 200 if not compact else 130
         sx = W - sm_w - pad
+        if not compact and not tiny and st.get("options"):
+            # place laissée à l'horloge (format court) : les puces d'options s'arrêtent avant
+            limit = sx - 18 - self.seg_text_width(min(20, dh * 0.55), "00:00") - 12
+            font = ("Segoe UI", 8, "bold")
+            ox = cx + 4
+            for label, on in st["options"]:
+                if ox + self._text_width(label, font) + 16 > limit:
+                    break
+                ox = self._option_chip(ox - 6, H - 16, label, bool(on), font)
+            cx = ox
         # 5. horloge UTC (2.10.0) entre les puces et le S-mètre, sinon au-dessus des puces
         self._clock_box = None
         right = sx - 18

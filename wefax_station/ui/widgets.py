@@ -60,6 +60,13 @@ class FlyoverToolTip:
             wraplength=380,
         )
         lbl.pack()
+        # 2.14.4 — la bulle n'était bornée par rien : près du bord droit de l'écran, elle était coupée
+        from wefax_station.ui.placement import place_tip
+
+        try:
+            place_tip(tw, self.widget, x, y)
+        except tk.TclError:
+            pass
 
     def _hide(self):
         if self.tip_window:

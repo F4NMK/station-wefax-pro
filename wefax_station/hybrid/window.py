@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from wefax_station.weather.plain_language import clean_raw
 import tkinter as tk
+
+from wefax_station.ui.placement import ensure_visible
 from tkinter import filedialog, messagebox, ttk
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS
 from wefax_station.rtty.segmenter import find_marker
@@ -62,6 +64,7 @@ class BulletinsAndHybridWindow:
     def show(self):
         if self.window is not None and self.window.winfo_exists():
             self.window.deiconify()
+            ensure_visible(self.window, self.app.root)  # 2.14.4 — fenêtre rouverte hors écran
             self.window.lift()
             self.sync_station_combo()
             self.refresh_archive()

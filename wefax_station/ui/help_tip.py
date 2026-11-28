@@ -3,7 +3,7 @@
 import re
 import tkinter as tk
 from wefax_station.ui.help_content import HELP_TOPICS_25
-from wefax_station.ui.placement import clamp_into, root_area
+from wefax_station.ui.placement import place_tip
 from wefax_station.ui.theme import UITheme
 
 
@@ -100,11 +100,10 @@ class DetailedHelpTip25:
             win.update_idletasks()
             x = self.widget.winfo_rootx() + 10
             y = self.widget.winfo_rooty() + self.widget.winfo_height() + 5
-            # 2.9.0 — bornée à la fenêtre principale (et non à l'écran principal) : sur un poste
+            # 2.9.0 — bornée à l'écran de l'application (et non à l'écran principal) : sur un poste
             # multi-écran la bulle s'affichait sur un autre écran que l'application.
-            top = self.widget.winfo_toplevel()
-            x, y = clamp_into(x, y, win.winfo_reqwidth(), win.winfo_reqheight(), root_area(top))
-            win.geometry(f"+{x}+{y}")
+            # 2.14.4 — zone utile de cet écran ; près du bas, la bulle passe au-dessus du bouton.
+            place_tip(win, self.widget, x, y)
         except tk.TclError:
             self.hide()
 

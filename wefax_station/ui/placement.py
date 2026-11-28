@@ -35,16 +35,145 @@ def centered_over(root, w, h, vertical=1 / 3):
     return clamp_into(x, y, w, h, (ax, ay, aw, ah))
 
 
-def show_over_root(win, root, vertical=1 / 3):
-    """Place `win` sur la fenêtre principale, l'affiche et la passe au premier plan."""
+def work_area(root):
+    """2.14.4 — zone utile (barre des tâches exclue) de l'écran qui porte la fenêtre principale.
+
+    Sous Windows : API MonitorFromWindow / GetMonitorInfo (même espace de coordonnées que Tk, écrans à
+    coordonnées négatives compris). Ailleurs, ou en cas d'échec : rectangle de la fenêtre principale
+    (règle 2.9.0)."""
+    try:
+        import ctypes
+        import sys
+        from ctypes import wintypes
+
+        if sys.platform != "win32":
+            raise OSError
+
+        class _RECT(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+        class _MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", _RECT), ("rcWork", _RECT), ("dwFlags", wintypes.DWORD)]
+
+        user32 = ctypes.windll.user32
+        user32.MonitorFromWindow.restype = wintypes.HANDLE
+        user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+        user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)]
+        root.update_idletasks()
+        hwnd = int(root.wm_frame(), 16)
+        hmon = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+        if not hmon or not user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            raise OSError
+        r = mi.rcWork
+        if r.right - r.left < 200 or r.bottom - r.top < 200:
+            raise OSError
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
+    except Exception:
+        return root_area(root)
+
+
+_TITLE_BAR_PX = 32  # barre de titre Windows : la géométrie Tk ne la compte pas dans la hauteur
+
+
+def _wanted_size(win):
+    """Taille voulue : celle fixée par geometry(« LxH ») si elle existe, sinon la taille demandée par le
+    contenu. 2.14.4 — jusqu'ici seule winfo_reqwidth() était lue, alors qu'elle vaut quelques pixels pour
+    une fenêtre pas encore remplie : la fenêtre (1000 px) était centrée comme si elle était minuscule et
+    débordait à droite de l'écran (téléscripteur, capture F4NMK du 28/11)."""
     win.update_idletasks()
     w, h = win.winfo_reqwidth(), win.winfo_reqheight()
-    x, y = centered_over(root, w, h, vertical)
-    win.geometry(f"+{x}+{y}")
+    try:
+        size = win.geometry().split("+")[0]
+        gw, gh = (int(v) for v in size.split("x"))
+        if gw > 1 and gh > 1:
+            w, h = max(w, gw), max(h, gh)
+    except Exception:
+        pass
+    try:
+        if win.winfo_ismapped():
+            w, h = max(w, win.winfo_width()), max(h, win.winfo_height())
+    except Exception:
+        pass
+    return w, h
+
+
+def fit_on_screen(win, root, vertical=1 / 3):
+    """Place `win` centrée sur la fenêtre principale, entièrement dans la zone utile de son écran ; si
+    elle est plus grande que l'écran, elle est réduite à sa taille. Renvoie (x, y, w, h)."""
+    ax, ay, aw, ah = work_area(root)
+    w, h = _wanted_size(win)
+    resized = False
+    if w > aw:
+        w, resized = aw, True
+    if h > ah - _TITLE_BAR_PX:
+        h, resized = max(200, ah - _TITLE_BAR_PX), True
+    rx, ry, rw, rh = root_area(root)
+    x = rx + (rw - w) // 2
+    y = ry + int(max(0, rh - h) * vertical)
+    x, y = clamp_into(x, y, w, h + _TITLE_BAR_PX, (ax, ay, aw, ah))
+    win.geometry(f"{w}x{h}+{x}+{y}")
+    try:
+        win.minsize(min(win.minsize()[0], w), min(win.minsize()[1], h))
+    except Exception:
+        pass
+    return x, y, w, h, resized
+
+
+def _recheck(win, root, vertical):
+    """Contrôle juste après l'ouverture, une fois le contenu déployé : si la fenêtre a grandi et déborde
+    de l'écran, on la replace (et la réduit au besoin). Une seule fois à l'ouverture : ensuite,
+    l'opérateur peut déplacer la fenêtre où il veut, y compris sur un autre écran."""
+    try:
+        if not win.winfo_exists() or not win.winfo_ismapped():
+            return
+        ax, ay, aw, ah = work_area(root)
+        x, y = win.winfo_rootx(), win.winfo_rooty()
+        w, h = win.winfo_width(), win.winfo_height()
+        if x < ax or y < ay or x + w > ax + aw or y + h > ay + ah:
+            fit_on_screen(win, root, vertical)
+    except Exception:
+        pass
+
+
+def ensure_visible(win, root, vertical=1 / 3):
+    """Réouverture d'une fenêtre existante : ne la déplace que si elle déborde de l'écran de l'application
+    (sinon elle reste là où l'opérateur l'a laissée)."""
+    _recheck(win, root, vertical)
+    try:
+        win.after(200, lambda: _recheck(win, root, vertical))
+    except Exception:
+        pass
+
+
+def show_over_root(win, root, vertical=1 / 3):
+    """Place `win` sur l'écran de la fenêtre principale, entièrement visible, l'affiche et la passe au
+    premier plan."""
+    x, y, _w, _h, _r = fit_on_screen(win, root, vertical)
     try:
         win.deiconify()
         win.lift()
         win.focus_force()
     except Exception:
         pass
+    for delay in (200, 900):
+        try:
+            win.after(delay, lambda: _recheck(win, root, vertical))
+        except Exception:
+            pass
+    return x, y
+
+
+def place_tip(tip, widget, x, y):
+    """Bulle d'aide (fenêtre sans bordure) ramenée dans la zone utile de l'écran de l'application."""
+    tip.update_idletasks()
+    w, h = tip.winfo_reqwidth(), tip.winfo_reqheight()
+    area = work_area(widget.winfo_toplevel())
+    # 2.14.4 — près du bord droit ou bas : la bulle passe à gauche / au-dessus plutôt que d'être coupée
+    ax, ay, aw, ah = area
+    if y + h > ay + ah:
+        y = widget.winfo_rooty() - h - 4
+    x, y = clamp_into(x, y, w, h, area)
+    tip.geometry(f"+{x}+{y}")
     return x, y

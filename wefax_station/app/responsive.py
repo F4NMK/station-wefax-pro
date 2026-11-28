@@ -144,6 +144,13 @@ class ResponsiveLayoutMixin:
             agc=str(r.actual_agc_str),
             preamp=int(r.actual_preamp or 0),
             att=bool(r.actual_att),
+            # 2.14.4 — gain RF du poste (Icom) et automatismes de réception de l'application
+            rf_gain=(int(r.actual_rf_gain) if (connected and "ICOM" in r.protocol) else None),
+            options=(
+                ("AUTO P.AMP/ATT", bool(getattr(self, "auto_rf_loop_active", False))),
+                ("AUTO GAIN RF", bool(getattr(self, "auto_rf_gain_active", False))),
+                ("ANTI-QRM", bool(getattr(self, "wefax_bandpass_active", False))),
+            ),
             s_raw=(r.s_meter_raw if (connected and r.s_meter_valid) else None),
             s_label=str(r.s_meter_label),
             service=service,

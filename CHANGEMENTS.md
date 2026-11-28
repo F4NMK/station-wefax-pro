@@ -1,3 +1,32 @@
+# Version 2.14.4 (28/11/2026) — options visibles sur le bandeau du poste, fenêtres entièrement à l'écran
+
+## Bandeau du poste (`ui/vfo_display.py`)
+* Puce « RF xx % » : gain RF relu sur le poste (Icom), en ambre s'il est sous 100 %.
+* Automatismes de réception de l'application à la suite, dans un autre style (contour seul) : cyan si
+  actif, gris si coupé — « AUTO P.AMP/ATT », « AUTO GAIN RF », « ANTI-QRM ». Redessinés dès qu'on bascule
+  l'option. Sur un écran étroit, ces puces cèdent la place à l'horloge et au S-mètre.
+
+## Placement des fenêtres et des bulles d'aide (`ui/placement.py`)
+* Cause du téléscripteur coupé (capture F4NMK du 28/11) : la position était calculée sur la taille
+  demandée par la fenêtre encore vide (quelques pixels), pas sur sa taille réelle (1240×780) : fenêtre
+  centrée comme si elle était minuscule, débordant de 180 px à droite et 38 px en bas (reproduit au banc :
+  x = 860 ; capture : ≈ 845).
+* Désormais : taille réelle, zone utile de l'écran qui porte l'application (Windows : MonitorFromWindow /
+  GetMonitorInfo, barre des tâches exclue ; ailleurs : rectangle de la fenêtre principale), réduction si
+  la fenêtre est plus grande que l'écran, second contrôle juste après l'ouverture (contenu déployé).
+* Réouverture d'une fenêtre existante : ramenée à l'écran seulement si elle déborde (sinon laissée où
+  l'opérateur l'a mise, y compris sur un autre écran).
+* Boîtes de dialogue Winlink (« Premiers pas », « Vérifier l'installation ») : n'étaient pas placées.
+* Bulles d'aide : la bulle simple n'était bornée par rien ; toutes deux restent dans la zone utile et
+  passent au-dessus du bouton près du bas de l'écran.
+* Vérifié sur écran virtuel 1920×1080 (téléscripteur, Météo & bulletin, Réglages, Aide, Winlink, bulle au
+  bord) : tout est visible en entier. **L'appel à l'API Windows n'a pas pu être testé ici** : à confirmer
+  sur le poste, en particulier avec deux écrans.
+
+## Divers
+* « Gain RF automatique : réservé aux postes Icom » ne s'affiche plus au démarrage avant la connexion CAT.
+* Autotest 240/241 (seul échec « 2110 contrôles WEFAX », déjà présent en v2.14).
+
 # Version 2.14.3 (28/11/2026) — netteté : débruitage NLM adaptatif, P.AMP automatique fiabilisé
 
 ## Constaté (capture F4NMK du 28/11, DDK3 à S9+7)

@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 from wefax_station.ui.help_content import HELP_TOPICS_25, help_plain25
 from wefax_station.ui.help_tip import DetailedHelpTip25
-from wefax_station.ui.placement import show_over_root
+from wefax_station.ui.placement import ensure_visible, show_over_root
 from wefax_station.ui.theme import UITheme
 from wefax_station.version import SOFTWARE_BRAND
 
@@ -124,6 +124,7 @@ class HelpMixin:
             self._filter_help25()
             self._render_help25(topic)
             self.help_window25.deiconify()
+            ensure_visible(self.help_window25, self.root)  # 2.14.4 — fenêtre rouverte hors écran
             self.help_window25.lift()
             return
         win = self.help_window25 = tk.Toplevel(self.root)
