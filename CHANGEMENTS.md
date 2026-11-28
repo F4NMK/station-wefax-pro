@@ -1,3 +1,18 @@
+# Version 2.14.7 (28/11/2026) — enregistreur de gel de l'interface
+
+## Constaté (F4NMK, 28/11)
+* Fenêtre « Ne répond pas », horloge arrêtée à 20:36:49 UTC, aucun message d'erreur. Dernière ligne du
+  journal à 20:31:16 (veille spectrale) ; aucune carte en cours, poste sur DDH3 en attente. Le journal ne
+  permet pas de trouver la cause : rien n'y est écrit pendant un gel.
+
+## Enregistreur de gel (`app/lifecycle.py`)
+* Toutes les 5 s, l'interface réarme une minuterie du module standard faulthandler. Si elle ne répond
+  plus pendant 30 s, la pile de tous les fils d'exécution est écrite dans
+  `journaux/blocages_interface.txt` (dossier du jour), puis toutes les 30 s tant que le gel dure. Le module
+  est écrit en C : il fonctionne même si le blocage tient le verrou de Python.
+* Une ligne « vivant » toutes les 10 min et une ligne « reprise après N s » après un ralentissement
+  permettent de dater un gel. Aucun effet sur la réception ni sur le poste.
+
 # Version 2.14.6 (28/11/2026) — traduction des bulletins allemands, compléments anglais
 
 ## Allemand → français (`weather/marine_translate_de.py`, nouveau)

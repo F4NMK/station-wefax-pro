@@ -15,6 +15,67 @@ from wefax_station.storage.atomic import atomic_png
 
 
 class LifecycleMixin:
+    # ------------------------------------------------------------- enregistreur de gel
+    FREEZE_DUMP_S = 30
+    FREEZE_BEAT_MS = 5000
+
+    def _freeze_watch_start(self):
+        """2.14.7 — Enregistreur de gel de l'interface (gel du 28/11 à 20:36 UTC, aucun message d'erreur).
+
+        Toutes les 5 s, la boucle de l'interface réarme une minuterie de faulthandler (module standard,
+        écrit en C) : si l'interface ne répond plus pendant 30 s, la pile de TOUS les fils d'exécution est
+        écrite dans journaux/blocages_interface.txt (dossier du jour), puis toutes les 30 s tant que le
+        blocage dure. Cela fonctionne même si le blocage tient le verrou de Python. Une ligne « vivant » est
+        écrite toutes les 10 min pour dater un blocage. Aucun effet sur la réception.
+        """
+        try:
+            import faulthandler
+
+            self._freeze_fh = faulthandler
+        except Exception:
+            return
+        self._freeze_file = None
+        self._freeze_path = None
+        self._freeze_last_stamp = 0.0
+        self._freeze_heartbeat()
+
+    def _freeze_target(self):
+        """Fichier du dossier journaux en cours (il change au choix de l'opérateur et au changement de jour)."""
+        path = Path(self.csv_path).parent / "blocages_interface.txt"
+        if path != self._freeze_path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            old = self._freeze_file
+            self._freeze_file = open(path, "a", encoding="utf-8")
+            self._freeze_path = path
+            self._freeze_last_stamp = 0.0
+            if old is not None:
+                try:
+                    old.close()
+                except Exception:
+                    pass
+        return self._freeze_file
+
+    def _freeze_heartbeat(self):
+        if getattr(self, "_freeze_fh", None) is None:
+            return
+        try:
+            self._freeze_fh.cancel_dump_traceback_later()
+            f = self._freeze_target()
+            now = time.time()
+            last = getattr(self, "_freeze_last_beat", None)
+            if last is not None and now - last > self.FREEZE_DUMP_S:
+                f.write(f"reprise à {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} UTC après {now - last:.0f} s sans réponse\n")
+                f.flush()
+            self._freeze_last_beat = now
+            if now - self._freeze_last_stamp >= 600:
+                self._freeze_last_stamp = now
+                f.write(f"vivant {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} UTC\n")
+                f.flush()
+            self._freeze_fh.dump_traceback_later(self.FREEZE_DUMP_S, repeat=True, file=f, exit=False)
+        except Exception:
+            pass
+        self.root.after(self.FREEZE_BEAT_MS, self._freeze_heartbeat)
+
     # ------------------------------------------------------------- journal
     def log_event(self, text):
         """Journal unique : affichage (onglet Diagnostics), CSV de session, journal tournant.
@@ -376,6 +437,10 @@ class LifecycleMixin:
             except Exception as exc:
                 self.log_event("Fermeture audio : " + repr(exc))
         self.radio.disconnect()
+        try:
+            self._freeze_fh.cancel_dump_traceback_later()
+        except Exception:
+            pass
         self.root.destroy()
 
     # ----------------------------------------------------------- compilation

@@ -342,6 +342,7 @@ class StationWefaxApp(
         if self.auto_rf_gain_active and not self._auto_rf_gain_obj().enabled:
             self._apply_auto_rf_gain(save=False)
         self.root.after(1000, self._housekeeping)
+        self._freeze_watch_start()  # 2.14.7 — enregistreur de gel de l'interface
         self.root.after(20000, self._wl_poll_loop)  # 2.8.7 : GRIB reçus par Winlink
         self.root.after(1200, lambda: self._install_help(self.root))
         self._refresh_logo_preview()
