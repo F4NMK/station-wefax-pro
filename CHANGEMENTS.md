@@ -1,3 +1,25 @@
+# Version 2.14.8 (28/11/2026) — parasites secteur (VMC) : effaceur de stries, ANTI-QRM réévalué
+
+## Constaté (F4NMK, 28/11)
+* « Vagues » sur les cartes à 7, 4 et 2 MHz, attribuées par l'opérateur au moteur de la VMC de l'immeuble.
+* Mesure sur les cartes du jour (spectre horizontal moyen des lignes) : raie à 100 Hz (deux fois le
+  secteur) ×9,4 au-dessus du fond et 200 Hz ×3,7 sur DDH3 16:36 ; 100 Hz ×2,9 sur DDH3 18:00 ; 300 et
+  400 Hz sur DDK3 11:46 et 12:42 ; rien sur DDK6 (13,9 MHz). Une ligne dure 0,5 s : 100 Hz donne des bandes
+  de 36 px qui glissent lentement d'une ligne à l'autre.
+
+## Effaceur de stries (`dsp/chart_restore.py`, première étape de la réparation)
+* Recherche des raies à 100, 200 … 600 Hz (± 4 Hz). Seulement si une raie dépasse 2,5 fois le fond : la
+  composante cohérente sur 24 lignes voisines est retirée à cette fréquence, ligne par ligne (le dessin
+  de la carte n'est pas cohérent à ces fréquences précises). Sans raie, l'image n'est pas modifiée.
+* Banc (bruit haché à 100 Hz ajouté au signal, ANTI-QRM actif) : parasite fort 0,634 → 0,702 ; neutre
+  sans parasite, sous QRN et avec un parasite à 300 Hz.
+
+## ANTI-QRM réévalué
+* Sur ce même banc, le filtre 1250–2550 Hz aide nettement contre ce type de parasite : 0,879 → 0,956
+  (parasite modéré), 0,608 → 0,634 (fort), 0,946 → 0,954 (300 Hz) ; aucune perte sur signal propre ni
+  sous QRN dans cet essai. Libellés mis à jour : utile aussi contre les parasites d'appareils (VMC,
+  moteur, alimentation). Il reste coupé par défaut (aucun parasite chez la plupart des opérateurs).
+
 # Version 2.14.7 (28/11/2026) — enregistreur de gel de l'interface
 
 ## Constaté (F4NMK, 28/11)

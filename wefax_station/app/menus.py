@@ -94,7 +94,7 @@ class MenusMixin:
             WefaxStreamDemodulator.PREFILTER = on
             self.log_event(
                 "Filtre anti-brouilleur WEFAX 1250–2550 Hz : "
-                + ("activé (utile contre une station voisine ; moins bon sous parasites d'orage)" if on else "désactivé")
+                + ("activé (utile contre une station voisine et les parasites d'appareils : moteur, VMC, alimentation)" if on else "désactivé")
             )
         if hasattr(self, "_refresh_vfo_now"):
             self._refresh_vfo_now()

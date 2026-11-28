@@ -3516,6 +3516,31 @@ def test_2146(app, root):
     )
 
 
+def test_2148(app, root):
+    """2.14.8 — stries de parasites secteur (VMC) : raies à 100 Hz et harmoniques retirées."""
+    print("2.14.8 — stries de parasites secteur (VMC)")
+    from wefax_station.dsp.chart_restore import cancel_periodic_stripes
+
+    rng = np.random.default_rng(5)
+    chart = np.asarray(app.reference_sim_chart, dtype=np.float64)
+    h, w = chart.shape
+    x = np.arange(w)
+    # bandes de 36 px (100 Hz sur une ligne de 0,5 s) qui glissent lentement, et 200 Hz plus faible
+    drift = np.arange(h)[:, None] * 0.004
+    stripes = 22 * np.sin(2 * np.pi * (50 * x[None, :] / w + drift)) + 9 * np.sin(2 * np.pi * (100 * x[None, :] / w + 2 * drift))
+    noisy = chart + rng.normal(0, 12, chart.shape)
+    hit = noisy + stripes
+    out, found = cancel_periodic_stripes(hit)
+    same, none = cancel_periodic_stripes(noisy)
+    err_before = float(np.abs(hit - noisy).mean())
+    err_after = float(np.abs(out - noisy).mean())
+    check(
+        "Parasites secteur : raies 100 et 200 Hz trouvées et retirées ; carte sans parasite inchangée",
+        {k for k, _ in found} >= {50, 100} and err_after < 0.3 * err_before and none == [] and np.array_equal(same, noisy),
+        f"raies {found} ; écart {err_before:.1f} → {err_after:.1f} ; sans parasite {none}",
+    )
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3599,6 +3624,7 @@ def main():
             test_2143,
             test_2145,
             test_2146,
+            test_2148,
             test_scan,
             test_ui,
         )

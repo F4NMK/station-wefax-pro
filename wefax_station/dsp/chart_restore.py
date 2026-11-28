@@ -148,6 +148,47 @@ def denoise_nlm(f):
     return cv2.fastNlMeansDenoising(u, None, h=float(h), templateWindowSize=5, searchWindowSize=15).astype(np.float32)
 
 
+# 2.14.8 — stries de parasites secteur (VMC de l'immeuble chez F4NMK, 2, 4 et 7 MHz). Un moteur ou une
+# alimentation à découpage produit un bruit haché à 100 Hz (deux fois le secteur) et à ses harmoniques.
+# Une ligne WEFAX dure 0,5 s : 100 Hz = 50 périodes par ligne, d'où des bandes verticales de 36 px qui
+# glissent lentement (le secteur n'est pas synchrone de l'émetteur) : les « vagues ». Mesuré sur les cartes
+# du 28/11 : DDH3 16:36 raie à 100 Hz ×9,4 et 200 Hz ×3,7 au-dessus du fond ; DDK3 11:46 300 Hz ×5,8 ;
+# DDK6 (13,9 MHz) rien. Le motif est COHÉRENT d'une ligne à la suivante, le dessin de la carte ne l'est pas
+# à ces fréquences précises : on retire, ligne par ligne, la composante moyenne sur 24 lignes voisines,
+# seulement aux raies détectées (rien n'est fait sans raie nette). Banc (bruit haché à 100 Hz, ANTI-QRM
+# actif) : 0,634 → 0,702 de corrélation en parasite fort ; neutre sans parasite, sous QRN et à 300 Hz.
+STRIPE_BASE_BINS = (50, 100, 150, 200, 250, 300)  # en périodes par ligne : 100 à 600 Hz
+STRIPE_THRESHOLD = 2.5
+STRIPE_WINDOW = 24
+
+
+def cancel_periodic_stripes(f, base_bins=STRIPE_BASE_BINS, win=STRIPE_WINDOW, thr=STRIPE_THRESHOLD):
+    """Retire les stries périodiques cohérentes (parasites secteur). Renvoie (image, raies trouvées)."""
+    a = np.asarray(f, dtype=np.float64)
+    h, w = a.shape
+    if h < 2 * win:
+        return a, []
+    mean = a.mean(axis=1, keepdims=True)
+    F = np.fft.rfft(a - mean, axis=1)
+    P = (np.abs(F) ** 2).mean(axis=0)
+    found = []
+    for k0 in base_bins:
+        if k0 + 13 >= len(P):
+            continue
+        for k in range(k0 - 2, k0 + 3):
+            ref = float(np.median(np.r_[P[k - 12 : k - 3], P[k + 4 : k + 13]]))
+            if ref > 0 and P[k] > thr * ref:
+                found.append((k, round(float(P[k] / ref), 1)))
+    if not found:
+        return a, []
+    ker = np.ones(win) / win
+    for k, _ in found:
+        col = F[:, k]
+        coh = np.convolve(col.real, ker, mode="same") + 1j * np.convolve(col.imag, ker, mode="same")
+        F[:, k] = col - coh
+    return np.fft.irfft(F, n=w, axis=1) + mean, found
+
+
 def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, denoise=True, clean=True):
     """Restauration complète. img uint8 (H×W), conf uint8 0..255 ou float 0..1 (même taille) ou None."""
     a = np.asarray(img, dtype=np.uint8)
@@ -162,6 +203,7 @@ def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, den
         elif c.max() > 1.5:
             c = c / 255.0
     if repair:
+        f = cancel_periodic_stripes(f)[0].astype(np.float32)  # 2.14.8 — parasites secteur (VMC)
         if c is not None:
             f = repair_low_confidence(f, c)
             f = despeckle_unreliable(f, c)
