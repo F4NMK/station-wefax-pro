@@ -3445,6 +3445,77 @@ def test_2145(app, root):
     )
 
 
+def test_2146(app, root):
+    """2.14.6 — traduction des bulletins allemands (programme 2, avis côtiers) et compléments anglais."""
+    print("2.14.6 — traduction allemand → français, compléments anglais")
+    from wefax_station.weather.marine_translate import translate_bulletin, untranslated_words
+
+    seewetter = "\n".join([
+        "ZCZC 512",
+        "FQDL40 EDZW 281000",
+        "SEEWETTERBERICHT FUER NORD- UND OSTSEE",
+        "HERAUSGEGEBEN VOM SEEWETTERDIENST HAMBURG AM 28.11.2026 UM 10:00 UHR GZ",
+        "WETTERLAGE UM 06 UHR UTC:",
+        "TIEF 985 SUEDNORWEGEN, LANGSAM OSTWAERTS ZIEHEND UND SICH ABSCHWAECHEND. HOCH 1028 BISKAYA.",
+        "VORHERSAGEN BIS MORGEN FRUEH:",
+        "DEUTSCHE BUCHT:",
+        "SUEDWEST 6 BIS 7, SPAETER RECHTDREHEND WEST UND ABNEHMEND 5, SCHAUERBOEEN, SEEGANG 2,5 BIS 3 METER, SICHT GUT.",
+        "WESTLICHE OSTSEE:",
+        "SUEDWEST 5 BIS 6, ABFLAUEND 4, ANFANGS OERTLICH NEBEL, SICHT UNTER 1 SM, SEEGANG 1 METER.",
+        "AUSSICHTEN BIS SONNTAG ABEND:",
+        "NORDWEST 5, ABNEHMEND.",
+        "STURMWARNUNG FUER SKAGERRAK.",
+        "NNNN",
+    ])
+    fr = translate_bulletin(seewetter)
+    left = untranslated_words(fr)
+    check(
+        "Seewetterbericht allemand traduit en entier (situation, zones, vent, mer, visibilité, avis)",
+        not left and "[illisible]" not in fr and "dépression 985 hpa sur le sud de la norvège" in fr.lower()
+        and "sud-ouest 6 à 7, plus tard virant ouest" in fr.lower() and "mer 2,5 à 3 m" in fr
+        and "visibilité sous 1 mille" in fr and "AVIS DE TEMPÊTE pour le Skagerrak" in fr,
+        f"restés en allemand : {left}" if left else fr.splitlines()[6][:110],
+    )
+    # avis côtier réel du programme 1 (DDK9, 20/11 09:00) : anglais puis allemand dans le même bulletin
+    coastal = "\n".join([
+        "COASTAL AREA WARNINGS:",
+        "STARKWIND-, STURM- UND ORKANWARNUNGEN FUER DEUTSCHE KUESTEN.",
+        "NR. 577",
+        "AMTLICHE BOEEN-WARNUNG DES SEEWETTERDIENSTES HAMBURG",
+        "FUER DIE DEUTSCHE NORDSEEKUESTE",
+        "HERAUSGEGEBEN AM FREITAG, DEN 20.11.2026 UM 09:10 UHR GZ",
+        "OSTFRIESISCHE KUESTE:",
+        "BOEEN VON 7 BEAUFORT AUS NORDWEST.",
+        "ELBMUENDUNG:",
+        "BOEEN VON 7 BAUFORT AUS NORDWEST.",
+    ])
+    fr2 = translate_bulletin(coastal)
+    check(
+        "Avis côtier allemand du programme 1 : langue reconnue par paragraphe, en-tête daté non « illisible »",
+        not untranslated_words(fr2) and "[illisible]" not in fr2 and "Avis pour les zones côtières" in fr2
+        and "Estuaire de l'Elbe" in fr2 and fr2.count("rafales de force 7 de secteur nord-ouest") == 2
+        and "vendredi, 20.11.2026 à 09:10 h" in fr2,
+        fr2.replace("\n", " | ")[:200],
+    )
+    en = "\n".join([
+        "GENERAL SYNOPTIC SITUATION",
+        "VALID UNTIL MONDAY:",
+        "A LOW OVER THE IONIAN SEA IS MOVING SOUTHEASTWARDS TOWARDS CRETE WHILE DEEPENING, AND WILL THEN CONTINUE",
+        "EASTWARDS. ON THE PERIPHERY OF THIS SYSTEM,",
+        "NEAR-GALE-FORCE OR GALE-FORCE WINDS ARE EXPECTED IN THE FOLLOWING AREAS ON SATURDAY AND SUNDAY.",
+        "WE  2. 00Z:                7   3  M //",
+        "WE  2. 00Z:                   0.5 M //",
+    ])
+    fr3 = translate_bulletin(en)
+    check(
+        "Anglais : « a low », « is moving », « will then continue », zones suivantes ; échéance sans vent lisible",
+        not untranslated_words(fr3) and "Une dépression en mer Ionienne se déplace vers le sud-est" in fr3
+        and "vers vers" not in fr3 and "dans les zones suivantes" in fr3 and "[illisible]" not in fr3
+        and "vent non donné (rafales 7), mer 3 m" in fr3,
+        fr3.replace("\n", " | ")[:220],
+    )
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3527,6 +3598,7 @@ def main():
             test_2111,
             test_2143,
             test_2145,
+            test_2146,
             test_scan,
             test_ui,
         )

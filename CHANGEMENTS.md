@@ -1,3 +1,38 @@
+# Version 2.14.6 (28/11/2026) — traduction des bulletins allemands, compléments anglais
+
+## Allemand → français (`weather/marine_translate_de.py`, nouveau)
+* Avant : une soixantaine de mots seulement ; directions, « bis », « morgen früh », état de la mer et
+  visibilité restaient en allemand, et une ligne de zone (« DEUTSCHE BUCHT: WEST 5 BIS 6, … ») était
+  marquée [illisible] à cause de ses virgules.
+* Désormais, par expressions et par motifs, sans rien deviner (un mot inconnu reste en majuscules) :
+  - situation : « TIEF 985 SUEDNORWEGEN, LANGSAM OSTWAERTS ZIEHEND » → dépression 985 hPa sur le sud de la
+    Norvège, se déplaçant lentement vers l'est ; Randtief, Hochkeil, Trog, fronts, comblement, creusement ;
+  - vent : directions (16 secteurs), « 5 BIS 6 », « UMLAUFEND », « DABEI BOEEN VON 8 BEAUFORT AUS
+    NORDWEST », « RECHTDREHEND » = virant, « RÜCKDREHEND » = reculant, se renforçant, mollissant ;
+  - mer (« SEEGANG 2,5 BIS 3 METER », houle), visibilité (bonne, médiocre, mauvaise, en milles), temps
+    (averses, orages, brouillard, bruine, neige, givrage) ;
+  - échéances et heures (« BIS MORGEN FRÜH », « SONNTAG ABEND », « UM 09:10 UHR GZ » = heure légale) ;
+  - zones : côtes allemandes des avis (Frise, estuaire de l'Elbe, Heligoland, Flensburg–Fehmarn, Rügen),
+    mer du Nord, Baltique, Manche, Atlantique, Méditerranée ; pays et régions de la situation générale ;
+  - avis : « Amtliche Starkwind-/Sturm-/Böen-Warnung », « keine Warnungen », n° d'avis.
+* Langue décidée par paragraphe : les bulletins du programme 1 (DDH7, DDK9) mêlent avis anglais et avis
+  côtiers allemands ; un titre de zone seul (« ELBMÜNDUNG: ») suit la langue du paragraphe précédent.
+* La situation générale allemande (« WETTERLAGE ») alimente aussi la fenêtre Météo & bulletin.
+* Vérifié sur les avis côtiers allemands réellement reçus (DDK9 et DDH7, 20/11 et 28/11). **Aucun
+  Seewetterbericht complet du programme 2 n'a encore été reçu** : il est vérifié sur un bulletin type
+  écrit d'après le format du DWD, à confirmer sur une vraie réception (DDH47, DDH9, DDH8).
+
+## Anglais (`weather/marine_translate.py`)
+* Compléments relevés dans les 24 bulletins reçus : « a low / the high » sans pression chiffrée, « is
+  moving », « southeastwards towards Crete » (plus de « vers vers »), « will then continue », « on the
+  periphery of this system », « following areas », côtes (italienne, française…), « severe gusts »,
+  « near-gale-force or gale-force winds », « western and southern Baltic », « moves east ».
+* Échéances sans direction ni force (« WE  2. 00Z:   0.5 M // », à chaque point des bulletins à moyenne
+  échéance) : « vent non donné, mer 0,5 m » au lieu de [illisible].
+* Titres sur une ligne (titre, émetteur, situation) : paragraphes séparés au lieu d'une seule phrase.
+* Lignes [illisible] sur les 24 bulletins reçus : 191 → 166 ; celles qui restent sont réellement
+  abîmées par la réception (caractères RTTY erronés) et ne sont pas devinées.
+
 # Version 2.14.5 (28/11/2026) — carte d'un seul tenant, fond nettoyé, P.AMP plus réactif, meilleurs défauts
 
 ## Bords de carte décalés en cours de carte (`dsp/line_jump.py`, `app/reception.py`)

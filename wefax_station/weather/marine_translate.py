@@ -16,6 +16,7 @@ Règles de sûreté :
 import re
 
 from wefax_station.weather.rtty_parse import _LINE, _POINT, DAYS, WX, _dir_fr
+from wefax_station.weather import marine_translate_de as _DE
 
 # ------------------------------------------------------------------------------ mers et zones
 # anglais -> (nom français, forme avec « de », forme avec « en / dans »)
@@ -337,6 +338,10 @@ PHRASES = {
 }
 # petits mots, traduits en dernier (et seulement s'ils restent)
 _SMALL = {
+    "SEVERE": "violent",
+    "EXPECTED": "attendus",
+    "POSSIBLE": "possibles",
+    "PLEASE NOTE": "à noter",
     "THROUGHOUT": "sur l'ensemble",
     "BETWEEN": "entre",
     "DURING": "pendant",
@@ -468,6 +473,40 @@ SYNOPTIC = {
     "CURRENTLY NOT AVAILABLE": "momentanément indisponible",
     "NOT AVAILABLE": "indisponible",
     "MEDIUM RANGE": "moyenne échéance",
+    # 2.14.6 — tournures relevées dans les bulletins reçus le 28/11 (DDH7, DDK9)
+    "WILL THEN CONTINUE": "poursuivra ensuite sa route",
+    "ON THE PERIPHERY OF THIS SYSTEM": "en bordure de ce système",
+    "ON THE PERIPHERY OF": "en bordure de",
+    "THIS SYSTEM": "ce système",
+    "IN THE FOLLOWING AREAS": "dans les zones suivantes",
+    "THE FOLLOWING AREAS": "les zones suivantes",
+    "FOLLOWING": "suivant",
+    "COASTAL AREA WARNINGS": "avis pour les zones côtières",
+    "COASTAL AREAS": "zones côtières",
+    "COASTAL AREA": "zone côtière",
+    "ALONG THE ITALIAN COAST": "le long de la côte italienne",
+    "ALONG THE FRENCH COAST": "le long de la côte française",
+    "ALONG THE SPANISH COAST": "le long de la côte espagnole",
+    "ALONG THE CROATIAN COAST": "le long de la côte croate",
+    "ALONG THE GREEK COAST": "le long de la côte grecque",
+    "ALONG THE TURKISH COAST": "le long de la côte turque",
+    "ALONG THE NORTH AFRICAN COAST": "le long de la côte nord-africaine",
+    "ALONG THE COASTS": "le long des côtes",
+    "ALONG THE COAST": "le long de la côte",
+    "ITALIAN COAST": "côte italienne",
+    "FRENCH COAST": "côte française",
+    "SPANISH COAST": "côte espagnole",
+    "CROATIAN COAST": "côte croate",
+    "GREEK COAST": "côte grecque",
+    "TURKISH COAST": "côte turque",
+    "THE COASTS": "les côtes",
+    "THE COAST": "la côte",
+    "COASTS": "côtes",
+    "COAST": "côte",
+    "COASTAL": "côtier",
+    "SEVERE GUSTS": "de violentes rafales",
+    "STRONG GUSTS": "de fortes rafales",
+    "WITH HEAVY RAIN": "avec de fortes pluies",
     "SEA AREAS": "zones maritimes",
     "SEA AREA": "zone maritime",
     "A TROUGH FROM A LOW": "un talweg issu d'une dépression",
@@ -673,10 +712,21 @@ def _with_article(name):
     return "la " + name
 
 
+def _part_art(p):
+    return ("l'" if p[:1] in "eo" else "le ") + p
+
+
 def translate_prose(sentence):
     """Traduit une phrase (ou un paragraphe) en MAJUSCULES. Les mots inconnus restent en majuscules."""
     t = " " + re.sub(r"\s+", " ", (sentence or "").upper().replace("?BR?", " ")).strip() + " "
     t = _phrase_sub(t, _FIRST)
+    # 2.14.6 — « A LOW OVER THE IONIAN SEA » (sans pression chiffrée) : traduit en tête, avant les mers
+    t = re.sub(r"(?<![\w-])(?:A|AN) (LOW|HIGH) PRESSURE (AREA|SYSTEM)\b", lambda m: "une zone dépressionnaire" if m.group(1) == "LOW" else "une zone anticyclonique", t)
+    t = re.sub(r"(?<![\w-])(?:A|AN) LOW(?! ?\d)(?! PRESSURE)(?![\w-])", "une dépression", t)
+    t = re.sub(r"(?<![\w-])THE LOW(?! ?\d)(?! PRESSURE)(?![\w-])", "la dépression", t)
+    t = re.sub(r"(?<![\w-])(?:A|AN) HIGH(?! ?\d)(?! PRESSURE)(?![\w-])", "un anticyclone", t)
+    t = re.sub(r"(?<![\w-])THE HIGH(?! ?\d)(?! PRESSURE)(?![\w-])", "l'anticyclone", t)
+    t = re.sub(r"(?<![\w-])(IS|ARE) MOVING\b", lambda m: "se déplace" if m.group(1) == "IS" else "se déplacent", t)
     # 2.11.0 — en-tête souvent abîmé en RTTY (« WIND FORCE: OEAUFORT, WAVE HEIGHT: METRE »)
     t = re.sub(r"WIND FORCE:? ?\S{0,2}EAU\S*,? WAVE HEIGHT:? ?\S{0,2}ET\S*", "force du vent en Beaufort, hauteur des vagues en mètres", t)
     # « LOW 1014 UKRAINE » = dépression 1014 SUR l'Ukraine (le DWD omet la préposition)
@@ -688,6 +738,8 @@ def translate_prose(sentence):
     t = re.sub(r"GUSTS UP TO (\d{1,2}) ?(?:BFT|BEAUFORT)", r"des rafales jusqu'à force \1 Beaufort", t)
     t = re.sub(r"UP TO (\d{1,2}) ?(?:BFT|BEAUFORT)", r"jusqu'à force \1 Beaufort", t)
     t = re.sub(r"(\d{1,2})(?: ?(?:TO|-) ?(\d{1,2}))? ?(?:BFT|BEAUFORT)\b", lambda m: "force " + m.group(1) + (f" à {m.group(2)}" if m.group(2) else "") + " Beaufort", t)
+    # 2.14.6 — « NEAR-GALE-FORCE OR GALE-FORCE WINDS » -> des vents de force 7 (grand frais) ou de force 8 (coup de vent)
+    t = re.sub(rf"({_RE_FORCE}) (?:OR|TO) ({_RE_FORCE}) WINDS?", lambda m: f"des vents {_FORCE_WORDS[m.group(1)]} ou {_FORCE_WORDS[m.group(2)]}", t)
     # « NEAR-GALE-FORCE WESTERLY TO NORTH-WESTERLY WINDS » -> des vents d'ouest à nord-ouest de force 7
     t = re.sub(
         rf"({_RE_FORCE}) ({_RE_ADJ}) TO ({_RE_ADJ}) WINDS?",
@@ -710,6 +762,12 @@ def translate_prose(sentence):
     t = re.sub(rf"({_RE_ADJ}) TO ({_RE_ADJ}) WINDS?", lambda m: f"vent de secteur {_DIR_ADJ[m.group(1)]} à {_DIR_ADJ[m.group(2)]}", t)
     t = re.sub(rf"({_RE_ADJ}) WINDS?", lambda m: "vent " + _de(_DIR_ADJ[m.group(1)]), t)
     t = re.sub(rf"\b({_RE_ADJ})\b", lambda m: "de secteur " + _DIR_ADJ[m.group(1)], t)
+    # 2.14.6 — « WESTERN AND SOUTHERN BALTIC » : l'ouest et le sud de la mer Baltique
+    t = re.sub(
+        rf"(?:THE )?({_RE_PART}) AND ({_RE_PART}) ({_RE_SEA})(?![A-Z])",
+        lambda m: _part_art(_PARTS[m.group(1)]) + " et " + _part_art(_PARTS[m.group(2)]) + " " + SEAS[m.group(3)][1],
+        t,
+    )
     # mers : « THE SOUTHERN AEGEAN », « IN THE LIGURIAN SEA », « THROUGHOUT THE WESTERN MEDITERRANEAN »
     t = re.sub(
         rf"(?:IN |OVER )?(?:THE )?({_RE_PART}) (?:PART OF (?:THE )?)?({_RE_SEA})(?![A-Z])",
@@ -734,6 +792,12 @@ def translate_prose(sentence):
     t = re.sub(rf"\b({_RE_DAY})\b", lambda m: _DAYS_EN[m.group(1)], t)
     t = re.sub(r"\b(MO|TU|WE|TH|FR|SA|SU)/(\d{1,2})/(\d{1,2})", lambda m: f"{DAYS.get(m.group(1), m.group(1))} {m.group(2)}/{m.group(3)}", t)
     # 2.11.0 — situation générale : directions de déplacement, lieux, verbes
+    # 2.14.6 — « MOVES EAST » : se déplace vers l'est
+    t = re.sub(rf"(?<![\w-])(MOVES|MOVE|MOVING|DRIFTS|DRIFTING|se déplace|se déplacent) ({_RE_WARDS})(?![\w-])",
+               lambda m: {"MOVES": "se déplace", "MOVE": "se déplacer", "MOVING": "se déplaçant", "DRIFTS": "dérive",
+                          "DRIFTING": "dérivant"}.get(m.group(1), m.group(1)) + " vers " + _DIR_WARDS[m.group(2)], t)
+    # 2.14.6 — « SOUTHEASTWARDS TOWARDS CRETE » : vers le sud-est, en direction de la Crète (et non « vers vers »)
+    t = re.sub(rf"(?<![\w-])({_RE_WARDS})WARDS? TOWARDS? (?:THE )?", lambda m: "vers " + _DIR_WARDS[m.group(1)] + ", en direction de ", t)
     t = re.sub(rf"(?:TO THE |TOWARDS? THE )({_RE_NOUN})(?![\w-])", lambda m: "vers " + _DIR_WARDS.get(m.group(1), m.group(1)), t)
     t = re.sub(rf"(?<![\w-])({_RE_WARDS})WARDS? TO\b", lambda m: "vers " + _DIR_WARDS[m.group(1)] + " jusqu'à", t)
     t = re.sub(rf"(?<![\w-])({_RE_WARDS})WARDS?\b", lambda m: "vers " + _DIR_WARDS[m.group(1)], t)
@@ -784,13 +848,34 @@ def translate_prose(sentence):
 
 def untranslated_words(french):
     """Mots restés en majuscules (non traduits), hors sigles et abréviations admises."""
-    keep = {"UTC", "DWD", "AVIS", "BSH", "WWW", "PDF", "NAVTEX", "DE", "COUP", "VENT", "GRAND", "FRAIS", "TEMPÊTE", "ZCZC", "NNNN", "EDZW", "SST"}
+    keep = {"UTC", "DWD", "AVIS", "OFFICIEL", "RAFALES", "OURAGAN", "FORTE", "BSH", "WWW", "PDF", "NAVTEX", "DE", "COUP", "VENT", "GRAND", "FRAIS", "TEMPÊTE", "ZCZC", "NNNN", "EDZW", "SST"}
     return sorted({w for w in re.findall(r"\b[A-ZÄÖÜ]{3,}\b", french) if w not in keep})
 
 
 # ------------------------------------------------------------------------------ bulletin complet
 _WMO = re.compile(r"^\s*[A-Z]{4}\d{2}\s+[A-Z]{4}\s+\d{6}")
 _STAMP = re.compile(r"^\s*\d{1,2}\.\d{1,2}\.\d{2,4},?\s+\d{1,2}(?::\d{2})?(?:\s*UTC)?:?\s*$")
+
+
+# 2.14.6 — échéance sans direction ni force (colonnes vides dans le bulletin : « WE  2. 00Z:   7   3  M // »),
+# présente à chaque point des bulletins à moyenne échéance ; elle était marquée [illisible].
+_LINE_NOWIND = re.compile(
+    r"^\s*([A-Z]{2,3})\s+(\d{1,2})\.\s+(\d{2})Z:(\s+)(?:(\d{1,2}(?:-\d{1,2})?)\s+)?(\d{1,2}(?:\.\d)?)\s*M\b\s*([A-Z ]*?)\s*(?://|$)"
+)
+
+
+def _table_line_nowind(m):
+    day, date, hour, gap, extra, sea, wx = m.groups()
+    hour = hour if int(hour) <= 23 else "??"
+    out = f"  {DAYS.get(day, day):<5}{int(date):>2}  {hour} h UTC : vent non donné"
+    if extra:
+        # colonne lue à sa position : au-delà de la colonne « force », c'est la colonne « rafales »
+        out += f" (rafales {extra})" if len(gap) >= 12 else f" (force {extra})"
+    out += f", mer {sea.replace('.', ',')} m"
+    phen = [WX[w] for w in wx.split() if w in WX]
+    if phen:
+        out += "  " + ", ".join(phen)
+    return out
 
 
 def _table_line(m):
@@ -820,22 +905,42 @@ def _garbled(up):
     """Ligne de tableau ou d'en-tête abîmée (« SU )2. 12Z: 1,3- 4 15 M // », « ENGQ AANNEL »)."""
     if _POINT.match(up) or _STAMP.match(up) or _WMO.match(up) or re.search(r"UTC|FORECAST|VORHERSAGE|WARNING|WARNNACHRICHT", up):
         return False
+    if _LINE_NOWIND.match(up):
+        return False
+    # 2.14.6 — en-têtes datés des avis (« HERAUSGEGEBEN AM FREITAG, DEN 20.11.2026 UM 09:10 UHR GZ », « NR. 577 »)
+    if re.match(r"\s*(?:HERAUSGEGEBEN|AUSGEGEBEN|ISSUED)\b", up) or re.fullmatch(r"\s*NR\.?\s*\d{1,4}\s*", up):
+        return False
     if "//" in up or re.search(r"\b\d{1,2}[A-Z]{0,2}[:.]\s*[A-Z]{0,3}[-\d]", up) and re.search(r"\bM\b|\d\.\d", up):
         return True
     alnum = sum(c.isalnum() for c in up)
-    odd = sum(c in "()#&'+?/,;!*" for c in up)
+    # 2.14.6 — la virgule n'est plus un indice : une ligne de prévision allemande en compte souvent quatre
+    # (« DEUTSCHE BUCHT: WEST 5 BIS 6, ZUNEHMEND 7, SCHAUERBOEEN, SEEGANG 3 METER ») et était déclarée illisible
+    odd = sum(c in "()#&'+?/;!*" for c in up)
     digits = sum(c.isdigit() for c in up)
     return len(up) >= 6 and (odd >= 3 or (alnum and digits / max(1, alnum) > 0.45 and not _STAMP.match(up) and not _WMO.match(up)))
+
+
+_TITLE_START = (
+    "SEEWETTERBERICHT", "MITTELFRISTIGER SEEWETTERBERICHT", "HERAUSGEGEBEN", "AUSGEGEBEN", "AMTLICHE", "STARKWIND-,",
+    "WINDSTAERKE", "WEATHER AND SEA BULLETIN", "MEDIUM RANGE", "ISSUED BY", "WIND FORCE",
+)
+_SECTION_START = _TITLE_START + ("WETTERLAGE", "VORHERSAGE", "AUSSICHTEN", "GENERAL SYNOPTIC", "GENERAL SYNOPSIS", "DWD FORECAST")
 
 
 def translate_bulletin(text):
     """Bulletin complet en français : prose traduite par paragraphes, tableaux réécrits ligne à ligne."""
     lines = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out, para = [], []
+    # 2.14.6 — langue décidée par paragraphe (les bulletins du programme 1 mêlent avis anglais et avis côtiers
+    # allemands) ; un paragraphe sans indice (« ELBMUENDUNG: ») prend la langue du précédent, puis du bulletin
+    state = {"lang": _DE.language(text) or "en"}
 
     def flush():
         if para:
-            out.append(translate_prose(" ".join(para)))
+            src = " ".join(para)
+            lang = _DE.language(src) or state["lang"]
+            state["lang"] = lang
+            out.append(_DE.translate_prose_de(src) if lang == "de" else translate_prose(src))
             para.clear()
 
     for raw in lines:
@@ -845,9 +950,13 @@ def translate_bulletin(text):
             continue
         m_step = _LINE.match(up)
         m_point = _POINT.match(up)
+        m_nowind = _LINE_NOWIND.match(up)
         if m_step and m_step.group(1) in DAYS:
             flush()
             out.append(_table_line(m_step))
+        elif m_nowind and m_nowind.group(1) in DAYS:
+            flush()
+            out.append(_table_line_nowind(m_nowind))
         elif _garbled(up):
             # 2.11.0 — ligne de tableau abîmée par la réception : signalée telle quelle, jamais
             # mêlée à la prose (elle rendait les paragraphes traduits illisibles)
@@ -866,8 +975,12 @@ def translate_bulletin(text):
             flush()
             out.append("néant")
         else:
+            # 2.14.6 — titres sur une ligne (sans « : » final) : un paragraphe à eux seuls, sinon le titre, l'émetteur
+            # et la situation générale formaient une seule phrase
+            if up.startswith(_SECTION_START):
+                flush()
             para.append(ln)
-            if up.endswith((":", ".")):
+            if up.endswith((":", ".")) or up.startswith(_TITLE_START):
                 flush()
     flush()
     # « néant » répétés (rubriques vides d'un même bulletin) regroupés
@@ -888,7 +1001,7 @@ def synopsis_paragraphs(text, limit=2):
     """
     src = (text or "").replace("\r\n", "\n").replace("\r", "\n")
     found = []
-    for m in re.finditer(r"GENERAL SYNOP(?:TIC SITUATION|SIS)[^\n]*\n", src.upper()):
+    for m in re.finditer(r"(?:GENERAL SYNOP(?:TIC SITUATION|SIS)|WETTERLAGE)[^\n]*\n", src.upper()):
         body = []
         for ln in src[m.end() :].split("\n"):
             s = ln.strip()
@@ -897,7 +1010,7 @@ def synopsis_paragraphs(text, limit=2):
                 continue
             if (
                 u in ("NIL", "=")
-                or u.startswith(("NNNN", "ZCZC", "DWD FORECAST"))
+                or u.startswith(("NNNN", "ZCZC", "DWD FORECAST", "VORHERSAGE"))
                 or _POINT.match(u)
                 or _STAMP.match(u)
             ):
@@ -907,7 +1020,9 @@ def synopsis_paragraphs(text, limit=2):
                 break
         if not body:
             continue
-        fr = translate_prose(" ".join(body))
+        joined = " ".join(body)
+        # 2.14.6 — situation générale d'un bulletin allemand (« WETTERLAGE ») : traduite par le module allemand
+        fr = _DE.translate_prose_de(joined) if (_DE.language(joined) == "de" or m.group(0).startswith("WETTERLAGE")) else translate_prose(joined)
         head = src[max(0, m.start() - 260) : m.start()].upper()
         stamp = re.findall(r"(\d{1,2})\.(\d{1,2})\.(\d{2,4}),?\s+(\d{1,2})\s*UTC", head)
         key, label = (0, 0, 0, 0), ""
