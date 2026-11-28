@@ -339,7 +339,7 @@ class OperatorProfileMixin:
                     "preamp": int(self.radio.actual_preamp),
                     "attenuator": bool(self.radio.actual_att),
                     "auto_rf_loop": bool(self.auto_rf_loop_active),
-                    "auto_rf_gain": bool(getattr(self, "auto_rf_gain_active", False)),
+                    "auto_rf_gain": bool(getattr(self, "auto_rf_gain_active", True)),
                     "auto_day_night": bool(self.auto_day_night_active),
                     "audio_device": self.cmb_audio.get() if hasattr(self, "cmb_audio") else "",
                 },

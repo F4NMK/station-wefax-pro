@@ -72,6 +72,44 @@ def tone_curve(f, paper=205.0, ink=150.0):
     return np.clip(out, 0.0, 255.0)
 
 
+# 2.14.5 — nettoyage du fond par seuillage à hystérésis. Un trait de carte a toujours un cœur franchement
+# noir ; le grain du bruit HF n'est qu'un semis de points gris isolés. Un pixel gris n'est gardé que s'il
+# touche (même composante connexe, à 2 px au plus) un cœur noir d'au moins CLEAN_MIN_SEED pixels ; tout le
+# reste redevient papier. Banc HF : +0,06 de corrélation en fading fort, +0,02 sous QRN, neutre sur une
+# carte propre ; carte DDH3 du 28/11 18:00 : fichier −37 %. Le fichier _decodee (sans perte) n'est pas concerné.
+CLEAN_STRONG = 140
+CLEAN_WEAK = 235
+CLEAN_MIN_SEED = 3
+
+
+def photographic_share(u8):
+    """Part de l'image en aplats gris lisses (image satellite, photo) : le bruit et les traits n'en ont pas."""
+    f = np.asarray(u8, dtype=np.float32)
+    m = cv2.blur(f, (5, 5))
+    s = np.sqrt(np.maximum(cv2.blur(f * f, (5, 5)) - m * m, 0.0))
+    return float((((m >= 50) & (m <= 205)) & (s < 14)).mean())
+
+
+def clean_background(u8, strong=CLEAN_STRONG, weak=CLEAN_WEAK, min_seed=CLEAN_MIN_SEED):
+    a = np.asarray(u8, dtype=np.uint8)
+    if photographic_share(a) > 0.10:
+        return a.copy()  # image en niveaux de gris (satellite) : ses gris sont l'information
+    s = (a < strong).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(s, connectivity=8)
+    big = np.zeros(n, bool)
+    big[1:] = st[1:, cv2.CC_STAT_AREA] >= min_seed
+    seed = big[lab]
+    if not seed.any():
+        return a.copy()
+    w = (a < weak).astype(np.uint8)
+    n2, lab2 = cv2.connectedComponents(w, connectivity=8)
+    keep = np.zeros(n2, bool)
+    keep[np.unique(lab2[seed])] = True
+    keep[0] = False
+    near = cv2.dilate(s, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0
+    return np.where(keep[lab2] & near, a, 255).astype(np.uint8)
+
+
 def despeckle_unreliable(f, conf, threshold=0.3):
     """Médiane 3×3 uniquement sur les pixels peu fiables (le pointillé volontaire des cartes reste)."""
     if conf is None:
@@ -110,7 +148,7 @@ def denoise_nlm(f):
     return cv2.fastNlMeansDenoising(u, None, h=float(h), templateWindowSize=5, searchWindowSize=15).astype(np.float32)
 
 
-def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, denoise=True):
+def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, denoise=True, clean=True):
     """Restauration complète. img uint8 (H×W), conf uint8 0..255 ou float 0..1 (même taille) ou None."""
     a = np.asarray(img, dtype=np.uint8)
     if a.size == 0:
@@ -140,6 +178,8 @@ def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, den
         f = sharpen_anisotropic(f)
         f = tone_curve(f)
     out = np.clip(f, 0, 255).astype(np.uint8)
+    if clean and flatten:
+        out = clean_background(out)
     if binarize:
         out = cv2.adaptiveThreshold(out, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 25, 10)
     return out
@@ -233,6 +273,39 @@ def trim_blank_rows(img, conf=None, keep=12, flat_std=5.0):
     if bottom - top < 40:
         return 0, n
     return max(0, top - keep), min(n, bottom + keep)
+
+
+def trim_phasing_rows(img, max_rows=200, dark_min=0.65):
+    """2.14.5 — Lignes de phasage tracées en tête de carte (fond noir + impulsion blanche de 5 %).
+
+    Sur un signal bruité, le phasage n'est pas reconnu à chaque ligne et une partie est tracée : bande
+    noire de 45 lignes en tête des cartes DDH3 du 28/11 (16:36 et 18:00). Une suite de lignes noires en
+    tête n'est retirée que si sa moyenne montre l'impulsion blanche concentrée sur quelques colonnes (une
+    image satellite sombre n'est jamais concernée). Retourne le nombre de lignes à retirer en tête.
+    """
+    a = np.asarray(img, dtype=np.float32)
+    n = a.shape[0]
+    if n < 100:
+        return 0
+    lim = min(max_rows, n)
+    dark = (a[:lim] < 128).mean(axis=1)
+    end, gap = 0, 0
+    for i in range(lim):
+        if dark[i] >= dark_min:
+            end, gap = i + 1, 0
+        else:
+            gap += 1
+            if gap > 2:
+                break
+    if end < 2:
+        return 0
+    white = (a[:end] > 180).mean(axis=0)
+    band = np.convolve(np.tile(white, 2), np.ones(60) / 60.0, mode="same")
+    if band.max() < 0.5 or float(np.median(white)) > 0.25:
+        return 0
+    while end < lim and dark[end] >= 0.3 and end < n - 50:
+        end += 1  # lignes de transition (fin du phasage, début du dessin)
+    return end
 
 
 def find_frame_line(img, slope_px_per_line=0.0, search_frac=0.08, block=60):

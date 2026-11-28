@@ -188,7 +188,9 @@ class StationWefaxApp(
 
         self.is_busy = False
         self.auto_rf_loop_active = True
-        self.auto_rf_gain_active = False  # 2.14.1 — gain RF automatique : choix explicite de l'opérateur
+        # 2.14.5 — gain RF automatique actif par défaut (réglages par défaut = meilleure image, demande de
+        # l'opérateur du 28/11) ; il ne dépasse jamais le réglage de l'opérateur et se désactive dans Réglages
+        self.auto_rf_gain_active = True
         self.wefax_bandpass_active = False  # 2.14.1 — filtre anti-brouilleur : choix explicite de l'opérateur
         self.auto_day_night_active = True
         self.carrier_scan_active = False
@@ -336,6 +338,9 @@ class StationWefaxApp(
                 self.log_event("Programme non sauvegarde : " + repr(exc))
         self._reload_schedules()
         self._load_preferences()
+        # aucune préférence enregistrée : la valeur par défaut (actif) est appliquée
+        if self.auto_rf_gain_active and not self._auto_rf_gain_obj().enabled:
+            self._apply_auto_rf_gain(save=False)
         self.root.after(1000, self._housekeeping)
         self.root.after(20000, self._wl_poll_loop)  # 2.8.7 : GRIB reçus par Winlink
         self.root.after(1200, lambda: self._install_help(self.root))

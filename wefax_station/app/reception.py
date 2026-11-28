@@ -28,7 +28,8 @@ from wefax_station.ui.theme import UITheme
 from wefax_station.version import SOFTWARE_VERSION
 from wefax_station.weather.geometry import estimate_geometry
 from wefax_station.weather.reliability import WeatherReliabilityEstimator
-from wefax_station.dsp.chart_restore import find_frame_line, find_wrap_cut, trim_blank_rows
+from wefax_station.dsp.chart_restore import find_frame_line, find_wrap_cut, trim_blank_rows, trim_phasing_rows
+from wefax_station.dsp.line_jump import LineJumpDetector
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
 from wefax_station.dsp.chart_end import ChartEndDetector
 
@@ -607,6 +608,9 @@ class ReceptionMixin:
                         # 2.11.0 — STOP manqué : fin de carte quand la structure disparaît (bruit seul
                         # pendant 1 min, au-delà de 60 % de la durée normale). La queue de bruit est
                         # retirée avant l'archivage (cartes DDK3 du 20/11 : 1 000 lignes de bruit).
+                        # 2.14.5 — audio perdu en cours de carte : la suite est décalée d'un bloc ; on la remet en place
+                        self._check_line_jump()
+
                         det = getattr(self, "_chart_end_det", None)
                         if det is None:
                             det = self._chart_end_det = ChartEndDetector()
@@ -701,6 +705,8 @@ class ReceptionMixin:
     # ------------------------------------------------ feuille de réception
     def _reset_blank_rx_sheet(self):
         self._chart_end_det = ChartEndDetector()
+        self._line_jump_det = LineJumpDetector()
+        self.line_jumps_fixed = 0
         self.rx_image_armed = False
         self.rx_sheet_had_start = False
         self.rx_sheet_had_evidence = False
@@ -1052,6 +1058,7 @@ class ReceptionMixin:
             if arr is not None and len(arr) >= bottom:
                 setattr(self, name, np.ascontiguousarray(arr[top:bottom]))
         self.rx_current_line = int(bottom - top)
+        self._line_jump_det = LineJumpDetector()  # numéros de ligne changés
 
     def _live_recenter_chart(self):
         n = int(self.rx_current_line)
@@ -1111,6 +1118,13 @@ class ReceptionMixin:
         # 1. lignes uniformes en tête / queue (porteuse de repos avant le START ou après le STOP manqué) ;
         #    une ligne contenant du dessin n'est jamais retirée.
         if n >= 200:
+            # 2.14.5 — lignes de phasage tracées en tête (bande noire de 45 lignes, DDH3 du 28/11)
+            ph = trim_phasing_rows(self.raw_wefax_img[:n])
+            if ph > 0:
+                self._crop_sheet_rows(ph, n)
+                self.log_event(f"✂️ {ph} lignes de phasage retirées en tête de carte.")
+                n = int(self.rx_current_line)
+                conf = self.rx_confidence_img[:n] if hasattr(self, "rx_confidence_img") else None
             top, bottom = trim_blank_rows(self.raw_wefax_img[:n], conf)
             if top > 0 or bottom < n:
                 self._crop_sheet_rows(top, bottom)
@@ -1240,6 +1254,7 @@ class ReceptionMixin:
                     "snr_enveloppe_db": round(float(getattr(self.dsp.stream, "snr_env_db", 0.0) or 0.0), 1),
                     "profil_filtre_fin_de_carte": int(getattr(self.dsp.stream, "bw_index", 0)),
                     "audio_drops": self.audio_drop_count,
+                    "sauts_de_ligne_corriges": int(getattr(self, "line_jumps_fixed", 0)),
                     "audio_status_count": self.audio_status_count,
                     "slant_px_per_line": slope,
                     "margin_px": self.line_phase_offset_px,
@@ -1332,6 +1347,37 @@ class ReceptionMixin:
             corrs.append(c)
             stds.append(sd)
         return is_chart_structure(float(np.median(corrs)), float(np.median(stds)))
+
+    def _check_line_jump(self):
+        """2.14.5 — Saut de phase de ligne (audio perdu) : la suite de la carte est remise d'un seul tenant.
+
+        Carte DDH3 du 28/11 18:00 : −32 px à la ligne 798 puis −38 px à la ligne 833, sans signalement de la
+        carte son. Détection sur l'image (voir dsp/line_jump.py), 12 lignes après le saut ; les lignes déjà
+        tracées depuis le saut sont décalées, et l'origine de ligne corrigée pour la suite."""
+        det = getattr(self, "_line_jump_det", None)
+        if det is None:
+            det = self._line_jump_det = LineJumpDetector()
+        n = int(self.rx_current_line)
+        try:
+            hit = det.update(self.raw_wefax_img, n)
+        except Exception:
+            return
+        if hit is None:
+            return
+        b, s = hit
+        self.raw_wefax_img[b:n] = np.roll(self.raw_wefax_img[b:n], -s, axis=1)
+        self.processed_wefax_img[b:n] = np.roll(self.processed_wefax_img[b:n], -s, axis=1)
+        conf = getattr(self, "rx_confidence_img", None)
+        if conf is not None:
+            conf[b:n] = np.roll(conf[b:n], -s, axis=1)
+        self.line_phase_offset_px = (int(self.line_phase_offset_px) + s) % 1809
+        det.applied(b, s)
+        self.line_jumps_fixed = getattr(self, "line_jumps_fixed", 0) + 1
+        ms = abs(s) / 1809.0 * 500.0
+        self.log_event(
+            f"↔️ Saut de ligne à L.{b} : suite de la carte décalée de {s:+d} px (≈ {ms:.0f} ms d'audio perdu), "
+            "remise en place."
+        )
 
     def _roll_confidence(self, shift, rows=None):
         conf = getattr(self, "rx_confidence_img", None)

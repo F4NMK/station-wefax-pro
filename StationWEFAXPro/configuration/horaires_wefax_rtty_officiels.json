@@ -1,0 +1,1294 @@
+{
+  "schema": "StationWEFAXPro-Schedules-1.0",
+  "version": "2.14.4",
+  "updated_utc": "2026-11-28T18:43:05.825934+00:00",
+  "sync_status": "Vérification initiale...",
+  "wefax_stations": [
+    {
+      "id": "DDH3",
+      "station": "DWD Pinneberg (All.)",
+      "freq": 3855.0,
+      "period": "NUIT",
+      "family": "DWD"
+    },
+    {
+      "id": "DDK3",
+      "station": "DWD Pinneberg (All.)",
+      "freq": 7880.0,
+      "period": "JOUR/NUIT",
+      "family": "DWD"
+    },
+    {
+      "id": "DDK6",
+      "station": "DWD Pinneberg (All.)",
+      "freq": 13882.5,
+      "period": "JOUR",
+      "family": "DWD"
+    },
+    {
+      "id": "GYA1",
+      "station": "Northwood (UK)",
+      "freq": 2618.5,
+      "period": "NUIT",
+      "family": "GYA"
+    },
+    {
+      "id": "GYA2",
+      "station": "Northwood (UK)",
+      "freq": 4610.0,
+      "period": "NUIT",
+      "family": "GYA"
+    },
+    {
+      "id": "GYA3",
+      "station": "Northwood (UK)",
+      "freq": 8040.0,
+      "period": "JOUR/NUIT",
+      "family": "GYA"
+    },
+    {
+      "id": "GYA4",
+      "station": "Northwood (UK)",
+      "freq": 11086.5,
+      "period": "JOUR",
+      "family": "GYA"
+    },
+    {
+      "id": "SVJ4",
+      "station": "Athènes (Grèce)",
+      "freq": 8105.0,
+      "period": "JOUR",
+      "family": "ATH"
+    },
+    {
+      "id": "SVJ4B",
+      "station": "Athènes (Grèce)",
+      "freq": 4481.0,
+      "period": "JOUR",
+      "family": "ATH"
+    }
+  ],
+  "rtty_navtex_stations": [
+    {
+      "id": "DDH47",
+      "station": "DWD Pinneberg (LF 147.3 kHz · Continu 24h/24)",
+      "freq": 147.3,
+      "baud": 50.0,
+      "shift_hz": 85.0,
+      "center_hz": 1900.0,
+      "period": "JOUR/NUIT",
+      "protocol": "RTTY_ITA2",
+      "lang": "EN/DE",
+      "family": "DWD_RTTY"
+    },
+    {
+      "id": "DDH7",
+      "station": "DWD Pinneberg (HF 7 MHz · Mer du Nord/Méd.)",
+      "freq": 7646.0,
+      "baud": 50.0,
+      "shift_hz": 450.0,
+      "center_hz": 1900.0,
+      "period": "JOUR/NUIT",
+      "protocol": "RTTY_ITA2",
+      "lang": "EN/DE",
+      "family": "DWD_RTTY"
+    },
+    {
+      "id": "DDK9",
+      "station": "DWD Pinneberg (HF 10 MHz · Europe/Atlantique)",
+      "freq": 10100.8,
+      "baud": 50.0,
+      "shift_hz": 450.0,
+      "center_hz": 1900.0,
+      "period": "JOUR/NUIT",
+      "protocol": "RTTY_ITA2",
+      "lang": "EN/DE",
+      "family": "DWD_RTTY"
+    },
+    {
+      "id": "DDK2",
+      "station": "DWD Pinneberg (HF 4.5 MHz · Soir/Nuit Europe)",
+      "freq": 4583.0,
+      "baud": 50.0,
+      "shift_hz": 450.0,
+      "center_hz": 1900.0,
+      "period": "NUIT",
+      "protocol": "RTTY_ITA2",
+      "lang": "EN/DE",
+      "family": "DWD_RTTY"
+    },
+    {
+      "id": "DDH9",
+      "station": "DWD Pinneberg (HF 11 MHz · Jour/Méditerranée)",
+      "freq": 11039.0,
+      "baud": 50.0,
+      "shift_hz": 450.0,
+      "center_hz": 1900.0,
+      "period": "JOUR",
+      "protocol": "RTTY_ITA2",
+      "lang": "EN/DE",
+      "family": "DWD_RTTY"
+    },
+    {
+      "id": "DDH8",
+      "station": "DWD Pinneberg (HF 14 MHz · Grand Jour)",
+      "freq": 14467.3,
+      "baud": 50.0,
+      "shift_hz": 450.0,
+      "center_hz": 1900.0,
+      "period": "JOUR",
+      "protocol": "RTTY_ITA2",
+      "lang": "EN/DE",
+      "family": "DWD_RTTY"
+    },
+    {
+      "id": "NAVTEX-FR",
+      "station": "NAVTEX 490 kHz national (La Garde S · La Maddalena I)",
+      "freq": 490.0,
+      "baud": 100.0,
+      "shift_hz": 170.0,
+      "center_hz": 1900.0,
+      "period": "créneaux météo (FR/IT)",
+      "protocol": "NAVTEX_SITORB",
+      "lang": "FR",
+      "family": "NAVTEX_FR"
+    },
+    {
+      "id": "NAVTEX-INT",
+      "station": "NAVTEX 518 kHz international (La Maddalena R · Cabo la Nao X · La Garde W)",
+      "freq": 518.0,
+      "baud": 100.0,
+      "shift_hz": 170.0,
+      "center_hz": 1900.0,
+      "period": "créneaux météo (EN)",
+      "protocol": "NAVTEX_SITORB",
+      "lang": "EN",
+      "family": "NAVTEX_INT"
+    }
+  ],
+  "schedule_rev": "2.9.4-DWD-NOAA-20240724-GYA-NOAA-20220105-REF",
+  "wefax_schedules_utc": {
+    "DWD": [
+      [
+        4,
+        30,
+        "ASXX",
+        "Analyse de surface Atlantique Nord / Europe"
+      ],
+      [
+        5,
+        12,
+        "FSXX36",
+        "Prévision pression de surface H+36"
+      ],
+      [
+        5,
+        25,
+        "ASXX",
+        "Analyse pression de surface, déplacement des systèmes, temps significatif, glaces"
+      ],
+      [
+        6,
+        38,
+        "TROP",
+        "Tempêtes tropicales Atlantique Nord (en saison)"
+      ],
+      [
+        6,
+        51,
+        "FUXX500",
+        "Prévisions H+12/H+24 500 hPa et pression de surface"
+      ],
+      [
+        7,
+        4,
+        "FUXX850",
+        "Prévisions H+12/H+24 température 850 hPa (et humidité 700 hPa selon la NOAA)"
+      ],
+      [
+        7,
+        17,
+        "FSXX36",
+        "Prévision pression de surface H+36 (rediffusion de 05:12)"
+      ],
+      [
+        7,
+        30,
+        "FSXX48",
+        "Prévision pression de surface H+48"
+      ],
+      [
+        7,
+        43,
+        "FSXX60",
+        "Prévision pression de surface H+60"
+      ],
+      [
+        8,
+        4,
+        "FSXX84",
+        "Prévision pression de surface H+84"
+      ],
+      [
+        8,
+        17,
+        "FSXX108",
+        "Prévision pression de surface H+108"
+      ],
+      [
+        8,
+        30,
+        "WWXX24",
+        "Vagues (mer du vent + houle) et vent 10 m H+24"
+      ],
+      [
+        8,
+        42,
+        "WWXX48",
+        "Vagues et vent 10 m H+48"
+      ],
+      [
+        8,
+        54,
+        "WWXX72",
+        "Vagues et vent 10 m H+72"
+      ],
+      [
+        9,
+        6,
+        "WWXX96",
+        "Vagues et vent 10 m H+96"
+      ],
+      [
+        9,
+        30,
+        "FUXX500",
+        "Prévisions H+36/H+48 500 hPa et pression de surface"
+      ],
+      [
+        9,
+        45,
+        "SST",
+        "Température de surface de la mer du Nord"
+      ],
+      [
+        10,
+        7,
+        "ICE",
+        "Glaces Baltique occidentale (selon la situation)"
+      ],
+      [
+        10,
+        29,
+        "WWXX48",
+        "Prévision des vagues H+48 Atlantique Nord"
+      ],
+      [
+        10,
+        50,
+        "ASXX",
+        "Analyse de surface Atlantique Nord / Europe"
+      ],
+      [
+        11,
+        11,
+        "FUXX850",
+        "Prévisions H+36/H+48 850 hPa, humidité 700 hPa"
+      ],
+      [
+        11,
+        23,
+        "FUXX500",
+        "Prévisions H+60/H+72 500 hPa et pression de surface"
+      ],
+      [
+        11,
+        35,
+        "FUXX850",
+        "Prévisions H+60/H+72 850 hPa, humidité 700 hPa"
+      ],
+      [
+        12,
+        36,
+        "ASXX",
+        "Analyse de surface (rediffusion de 10:50)"
+      ],
+      [
+        12,
+        56,
+        "FSXX36",
+        "Prévision pression de surface H+36 (rediffusion de 05:12)"
+      ],
+      [
+        13,
+        8,
+        "FSXX48",
+        "Prévision pression de surface H+48 (rediffusion de 07:30)"
+      ],
+      [
+        13,
+        20,
+        "FSXX60",
+        "Prévision pression de surface H+60 (rediffusion de 07:43)"
+      ],
+      [
+        13,
+        32,
+        "FSXX84",
+        "Prévision pression de surface H+84 (rediffusion de 08:04)"
+      ],
+      [
+        13,
+        44,
+        "FSXX108",
+        "Prévision pression de surface H+108 (rediffusion de 08:17)"
+      ],
+      [
+        13,
+        56,
+        "ASXX",
+        "Analyse de surface (rediffusion de 10:50)"
+      ],
+      [
+        14,
+        25,
+        "PROG",
+        "Programme d'émission, partie 1"
+      ],
+      [
+        14,
+        45,
+        "PROG",
+        "Programme d'émission, partie 2"
+      ],
+      [
+        15,
+        8,
+        "ICE",
+        "Glaces Atlantique Nord-Ouest (service canadien / patrouille des glaces)"
+      ],
+      [
+        15,
+        20,
+        "ICE",
+        "Glaces Baltique (ou zone particulière)"
+      ],
+      [
+        15,
+        40,
+        "ICE",
+        "Glaces mer Arctique européenne (ou zone particulière)"
+      ],
+      [
+        16,
+        36,
+        "ASXX",
+        "Analyse de surface Atlantique Nord / Europe"
+      ],
+      [
+        18,
+        0,
+        "ASXX",
+        "Analyse pression de surface, déplacement des systèmes, temps significatif, glaces"
+      ],
+      [
+        18,
+        21,
+        "TROP",
+        "Tempêtes tropicales Atlantique Nord (en saison)"
+      ],
+      [
+        18,
+        34,
+        "FSXX36",
+        "Prévision pression de surface H+36"
+      ],
+      [
+        18,
+        47,
+        "FSXX48",
+        "Prévision pression de surface H+48"
+      ],
+      [
+        19,
+        0,
+        "FSXX84",
+        "Prévision pression de surface H+84"
+      ],
+      [
+        19,
+        13,
+        "WWXX24",
+        "Vagues et vent 10 m H+24"
+      ],
+      [
+        19,
+        26,
+        "WWXX48",
+        "Vagues et vent 10 m H+48"
+      ],
+      [
+        19,
+        39,
+        "WWXX72",
+        "Vagues et vent 10 m H+72"
+      ],
+      [
+        21,
+        0,
+        "ICE",
+        "Glaces Atlantique Nord-Ouest"
+      ],
+      [
+        21,
+        15,
+        "ICE",
+        "Glaces Baltique (ou zone particulière)"
+      ],
+      [
+        21,
+        36,
+        "WWXX48",
+        "Prévision des vagues H+48 Atlantique Nord"
+      ],
+      [
+        22,
+        0,
+        "ASXX",
+        "Analyse de surface Atlantique Nord / Europe"
+      ]
+    ],
+    "GYA": [
+      [
+        0,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (18Z) — rediffusion"
+      ],
+      [
+        0,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (18Z)"
+      ],
+      [
+        0,
+        24,
+        "PRUK12",
+        "Northwood — Précipitations et visibilité réduite H+12 (18Z)"
+      ],
+      [
+        0,
+        36,
+        "PRUK24",
+        "Northwood — Précipitations et visibilité réduite H+24 (18Z)"
+      ],
+      [
+        0,
+        48,
+        "ASUK",
+        "Northwood — Analyse de surface (18Z) — rediffusion"
+      ],
+      [
+        1,
+        0,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (18Z)"
+      ],
+      [
+        1,
+        12,
+        "WWUK48",
+        "Northwood — Mer du vent et houle H+48 (18Z)"
+      ],
+      [
+        1,
+        24,
+        "WWUK72",
+        "Northwood — Mer du vent et houle H+72 (18Z)"
+      ],
+      [
+        1,
+        36,
+        "FRONTS",
+        "Northwood — Fronts océaniques"
+      ],
+      [
+        1,
+        48,
+        "WWUK24",
+        "Northwood — Mer du vent et houle H+24 (18Z)"
+      ],
+      [
+        2,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (18Z) — rediffusion"
+      ],
+      [
+        2,
+        12,
+        "SST",
+        "Northwood — Température de surface de la mer (00Z)"
+      ],
+      [
+        2,
+        24,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (18Z)"
+      ],
+      [
+        2,
+        36,
+        "ASUK",
+        "Northwood — Analyse de surface (00Z)"
+      ],
+      [
+        3,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (00Z) — rediffusion"
+      ],
+      [
+        3,
+        24,
+        "WIND24",
+        "Northwood — Vents de surface H+24 (18Z)"
+      ],
+      [
+        3,
+        36,
+        "ANPS24",
+        "Northwood — Prévision « ANPS » H+24 (intitulé NOAA) (00Z)"
+      ],
+      [
+        3,
+        48,
+        "ANPS72",
+        "Northwood — Prévision « ANPS » H+72 (intitulé NOAA) (00Z)"
+      ],
+      [
+        4,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (00Z) — rediffusion"
+      ],
+      [
+        4,
+        24,
+        "WIND24",
+        "Northwood — Vents de surface H+24 (18Z)"
+      ],
+      [
+        4,
+        36,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (00Z)"
+      ],
+      [
+        4,
+        48,
+        "WIND48",
+        "Northwood — Vents de surface H+48 (18Z)"
+      ],
+      [
+        5,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (00Z) — rediffusion"
+      ],
+      [
+        5,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (00Z)"
+      ],
+      [
+        5,
+        24,
+        "FSUK48",
+        "Northwood — Prévision de surface H+48 (00Z)"
+      ],
+      [
+        5,
+        48,
+        "GALE",
+        "Northwood — Avis de coup de vent (carte) (06Z)"
+      ],
+      [
+        6,
+        12,
+        "ASUK",
+        "Northwood — Analyse de surface (00Z) — rediffusion"
+      ],
+      [
+        6,
+        24,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (00Z)"
+      ],
+      [
+        6,
+        36,
+        "ASUK",
+        "Northwood — Analyse de surface (00Z) — rediffusion"
+      ],
+      [
+        6,
+        48,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (00Z)"
+      ],
+      [
+        7,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (00Z) — rediffusion"
+      ],
+      [
+        7,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (00Z)"
+      ],
+      [
+        7,
+        24,
+        "FSUK48",
+        "Northwood — Prévision de surface H+48 (00Z)"
+      ],
+      [
+        7,
+        36,
+        "FSUK72",
+        "Northwood — Prévision de surface H+72 (00Z)"
+      ],
+      [
+        7,
+        48,
+        "FSUK96",
+        "Northwood — Prévision de surface H+96 (00Z)"
+      ],
+      [
+        8,
+        0,
+        "FSUK120",
+        "Northwood — Prévision de surface H+120 (00Z)"
+      ],
+      [
+        8,
+        12,
+        "FSUK48",
+        "Northwood — Prévision de surface H+48 (00Z)"
+      ],
+      [
+        8,
+        24,
+        "PRUK12",
+        "Northwood — Précipitations et visibilité réduite H+12 (00Z)"
+      ],
+      [
+        8,
+        36,
+        "PRUK24",
+        "Northwood — Précipitations et visibilité réduite H+24 (00Z)"
+      ],
+      [
+        8,
+        48,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (00Z)"
+      ],
+      [
+        9,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (06Z)"
+      ],
+      [
+        9,
+        24,
+        "ANPS24",
+        "Northwood — Prévision « ANPS » H+24 (intitulé NOAA) (00Z)"
+      ],
+      [
+        9,
+        36,
+        "ANPS120",
+        "Northwood — Prévision « ANPS » H+120 (intitulé NOAA) (00Z)"
+      ],
+      [
+        10,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (06Z) — rediffusion"
+      ],
+      [
+        10,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (06Z)"
+      ],
+      [
+        10,
+        36,
+        "ANPS24",
+        "Northwood — Prévision « ANPS » H+24 (intitulé NOAA) (00Z)"
+      ],
+      [
+        11,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (06Z) — rediffusion"
+      ],
+      [
+        11,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (06Z)"
+      ],
+      [
+        11,
+        24,
+        "WWUK24",
+        "Northwood — Mer du vent et houle H+24 (06Z)"
+      ],
+      [
+        11,
+        36,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (06Z)"
+      ],
+      [
+        11,
+        48,
+        "WWUK24",
+        "Northwood — Mer du vent et houle H+24 (06Z)"
+      ],
+      [
+        12,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (06Z) — rediffusion"
+      ],
+      [
+        12,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (06Z)"
+      ],
+      [
+        12,
+        24,
+        "PRUK12",
+        "Northwood — Précipitations et visibilité réduite H+12 (06Z)"
+      ],
+      [
+        12,
+        36,
+        "PRUK24",
+        "Northwood — Précipitations et visibilité réduite H+24 (06Z)"
+      ],
+      [
+        12,
+        48,
+        "ASUK",
+        "Northwood — Analyse de surface (06Z) — rediffusion"
+      ],
+      [
+        13,
+        0,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (06Z)"
+      ],
+      [
+        13,
+        12,
+        "WIND24",
+        "Northwood — Vents de surface H+24 (06Z)"
+      ],
+      [
+        13,
+        24,
+        "GALE",
+        "Northwood — Avis de coup de vent (carte) (06Z)"
+      ],
+      [
+        13,
+        36,
+        "FRONTS",
+        "Northwood — Fronts océaniques"
+      ],
+      [
+        13,
+        48,
+        "WWUK24",
+        "Northwood — Mer du vent et houle H+24 (06Z)"
+      ],
+      [
+        14,
+        0,
+        "SST",
+        "Northwood — Température de surface de la mer (00Z)"
+      ],
+      [
+        14,
+        12,
+        "ASUK",
+        "Northwood — Analyse de surface (06Z) — rediffusion"
+      ],
+      [
+        14,
+        24,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (06Z)"
+      ],
+      [
+        14,
+        36,
+        "ASUK",
+        "Northwood — Analyse de surface (12Z)"
+      ],
+      [
+        15,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (12Z) — rediffusion"
+      ],
+      [
+        15,
+        12,
+        "ANPS24",
+        "Northwood — Prévision « ANPS » H+24 (intitulé NOAA) (00Z)"
+      ],
+      [
+        15,
+        24,
+        "ANPS120",
+        "Northwood — Prévision « ANPS » H+120 (intitulé NOAA) (00Z)"
+      ],
+      [
+        15,
+        36,
+        "WWUK48",
+        "Northwood — Mer du vent et houle H+48 (06Z)"
+      ],
+      [
+        16,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (12Z) — rediffusion"
+      ],
+      [
+        16,
+        24,
+        "WIND24",
+        "Northwood — Vents de surface H+24 (06Z)"
+      ],
+      [
+        16,
+        36,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (12Z)"
+      ],
+      [
+        16,
+        48,
+        "WIND48",
+        "Northwood — Vents de surface H+48 (06Z)"
+      ],
+      [
+        17,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (12Z) — rediffusion"
+      ],
+      [
+        17,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (12Z)"
+      ],
+      [
+        17,
+        24,
+        "FSUK48",
+        "Northwood — Prévision de surface H+48 (12Z)"
+      ],
+      [
+        17,
+        48,
+        "WWUK72",
+        "Northwood — Mer du vent et houle H+72 (06Z)"
+      ],
+      [
+        18,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (12Z) — rediffusion"
+      ],
+      [
+        18,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (12Z)"
+      ],
+      [
+        18,
+        24,
+        "ASUK",
+        "Northwood — Analyse de surface (12Z) — rediffusion"
+      ],
+      [
+        18,
+        36,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (12Z)"
+      ],
+      [
+        18,
+        48,
+        "ASUK",
+        "Northwood — Analyse de surface (12Z) — rediffusion"
+      ],
+      [
+        19,
+        0,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (12Z)"
+      ],
+      [
+        19,
+        24,
+        "FSUK48",
+        "Northwood — Prévision de surface H+48 (12Z)"
+      ],
+      [
+        19,
+        36,
+        "FSUK72",
+        "Northwood — Prévision de surface H+72 (12Z)"
+      ],
+      [
+        19,
+        48,
+        "FSUK96",
+        "Northwood — Prévision de surface H+96 (12Z)"
+      ],
+      [
+        20,
+        12,
+        "FSUK120",
+        "Northwood — Prévision de surface H+120 (12Z)"
+      ],
+      [
+        20,
+        24,
+        "FSUK48",
+        "Northwood — Prévision de surface H+48 (12Z)"
+      ],
+      [
+        20,
+        36,
+        "PRUK12",
+        "Northwood — Précipitations et visibilité réduite H+12 (12Z)"
+      ],
+      [
+        20,
+        48,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (12Z)"
+      ],
+      [
+        21,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (18Z)"
+      ],
+      [
+        21,
+        12,
+        "PRUK24",
+        "Northwood — Précipitations et visibilité réduite H+24 (12Z)"
+      ],
+      [
+        21,
+        24,
+        "ANPS24",
+        "Northwood — Prévision « ANPS » H+24 (intitulé NOAA) (00Z)"
+      ],
+      [
+        21,
+        36,
+        "ANPS120",
+        "Northwood — Prévision « ANPS » H+120 (intitulé NOAA) (00Z)"
+      ],
+      [
+        22,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (18Z) — rediffusion"
+      ],
+      [
+        22,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (18Z)"
+      ],
+      [
+        22,
+        36,
+        "ANPS24",
+        "Northwood — Prévision « ANPS » H+24 (intitulé NOAA) (00Z)"
+      ],
+      [
+        23,
+        0,
+        "ASUK",
+        "Northwood — Analyse de surface (18Z) — rediffusion"
+      ],
+      [
+        23,
+        12,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (18Z)"
+      ],
+      [
+        23,
+        24,
+        "WWUK24",
+        "Northwood — Mer du vent et houle H+24 (18Z)"
+      ],
+      [
+        23,
+        36,
+        "FSUK24",
+        "Northwood — Prévision de surface H+24 (18Z)"
+      ],
+      [
+        23,
+        48,
+        "WWUK24",
+        "Northwood — Mer du vent et houle H+24 (18Z)"
+      ]
+    ],
+    "ATH": [
+      [
+        8,
+        45,
+        "ATH",
+        "Athènes — cartes Méditerranée (créneau 08:45-10:45 UTC)"
+      ]
+    ]
+  },
+  "text_bulletins_utc": [
+    [
+      6,
+      50,
+      10,
+      "NAVTEX_INT",
+      "NAVTEX R 0650",
+      "NAVTEX La Maddalena (R, 518 kHz) — météo Ligure / Tyrrhénienne"
+    ],
+    [
+      7,
+      0,
+      10,
+      "NAVTEX_FR",
+      "NAVTEX S 0700",
+      "NAVTEX La Garde (S, 490 kHz) — bulletin météo en français"
+    ],
+    [
+      7,
+      50,
+      10,
+      "NAVTEX_INT",
+      "NAVTEX X 0750",
+      "NAVTEX Cabo la Nao (X, 518 kHz) — Lion, Provence, Ligure, Corse"
+    ],
+    [
+      9,
+      20,
+      10,
+      "NAVTEX_FR",
+      "NAVTEX I 0920",
+      "NAVTEX La Maddalena (I, 490 kHz) — bulletin météo en italien"
+    ],
+    [
+      11,
+      40,
+      10,
+      "NAVTEX_INT",
+      "NAVTEX W 1140",
+      "NAVTEX La Garde (W, 518 kHz) — prévisions météo"
+    ],
+    [
+      18,
+      50,
+      10,
+      "NAVTEX_INT",
+      "NAVTEX R 1850",
+      "NAVTEX La Maddalena (R, 518 kHz) — météo Ligure / Tyrrhénienne"
+    ],
+    [
+      19,
+      0,
+      10,
+      "NAVTEX_FR",
+      "NAVTEX S 1900",
+      "NAVTEX La Garde (S, 490 kHz) — bulletin météo en français"
+    ],
+    [
+      19,
+      50,
+      10,
+      "NAVTEX_INT",
+      "NAVTEX X 1950",
+      "NAVTEX Cabo la Nao (X, 518 kHz) — Lion, Provence, Ligure, Corse"
+    ],
+    [
+      21,
+      20,
+      10,
+      "NAVTEX_FR",
+      "NAVTEX I 2120",
+      "NAVTEX La Maddalena (I, 490 kHz) — bulletin météo en italien"
+    ],
+    [
+      23,
+      40,
+      10,
+      "NAVTEX_INT",
+      "NAVTEX W 2340",
+      "NAVTEX La Garde (W, 518 kHz) — prévisions météo"
+    ],
+    [
+      0,
+      35,
+      18,
+      "DWD_RTTY",
+      "WQXX/FQXX 00Z",
+      "DWD RTTY — Avis de Coup de Vent & Prévisions Mer du Nord / Atlantique"
+    ],
+    [
+      2,
+      15,
+      18,
+      "DWD_RTTY",
+      "FQMM 02Z",
+      "DWD RTTY — Prévision Maritime Méditerranée Occidentale & Orientale"
+    ],
+    [
+      3,
+      15,
+      18,
+      "DWD_RTTY",
+      "WQXX 03Z",
+      "DWD RTTY — Avis de Tempête & Situation Synoptique Europe"
+    ],
+    [
+      6,
+      25,
+      18,
+      "DWD_RTTY",
+      "FQXX 06Z",
+      "DWD RTTY — Grand Bulletin Maritime Atlantique / Baltique / Mer du Nord"
+    ],
+    [
+      7,
+      0,
+      18,
+      "DWD_RTTY",
+      "FQMM 07Z",
+      "DWD RTTY — Bulletin Météo Méditerranée (Golfe du Lion, Gênes, Corse)"
+    ],
+    [
+      8,
+      35,
+      18,
+      "DWD_RTTY",
+      "SYNOP 08Z",
+      "DWD RTTY — Observations Côtières & Bouées Europe"
+    ],
+    [
+      11,
+      15,
+      18,
+      "DWD_RTTY",
+      "WQXX 11Z",
+      "DWD RTTY — Avis de Coup de Vent & Frontologie Europe (12Z)"
+    ],
+    [
+      12,
+      5,
+      18,
+      "DWD_RTTY",
+      "FQXX 12Z",
+      "DWD RTTY — Prévision Maritime Europe & Atlantique NE (12Z)"
+    ],
+    [
+      13,
+      0,
+      18,
+      "DWD_RTTY",
+      "FQMM 13Z",
+      "DWD RTTY — Prévision Maritime Méditerranée (Lion, Gênes, Baléares)"
+    ],
+    [
+      14,
+      15,
+      18,
+      "DWD_RTTY",
+      "ICE/BALT 14Z",
+      "DWD RTTY — Bulletin Glaces & Sécurité Navigation"
+    ],
+    [
+      15,
+      0,
+      18,
+      "DWD_RTTY",
+      "WQXX 15Z",
+      "DWD RTTY — Avis de Tempête & Tendance Barométrique"
+    ],
+    [
+      16,
+      55,
+      18,
+      "DWD_RTTY",
+      "FQMM 17Z",
+      "DWD RTTY — Bulletin du Soir Méditerranée Occidentale & Corse"
+    ],
+    [
+      17,
+      20,
+      18,
+      "DWD_RTTY",
+      "FQXX 17Z",
+      "DWD RTTY — Prévisions Côtières & Hauturières Europe"
+    ],
+    [
+      19,
+      40,
+      18,
+      "DWD_RTTY",
+      "WQXX 19Z",
+      "DWD RTTY — Avis de Coup de Vent Nocturne & Situation 18Z"
+    ],
+    [
+      21,
+      20,
+      18,
+      "DWD_RTTY",
+      "FQXX 21Z",
+      "DWD RTTY — Synthèse Synoptique Nocturne Atlantique & Europe"
+    ],
+    [
+      23,
+      10,
+      18,
+      "DWD_RTTY",
+      "FQMM 23Z",
+      "DWD RTTY — Bulletin de Nuit Méditerranée & Atlantique"
+    ]
+  ]
+}

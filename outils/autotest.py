@@ -2273,7 +2273,7 @@ def test_292(app, root):
         return switches
 
     calm, normal = run(True), run(False)
-    check("P.AMP auto pendant une carte : au plus un essai toutes les 3 min, aucune descente (moins de commutations)",
+    check("P.AMP auto pendant une carte : pas d'oscillation sur des gains de +2,2 dB (moins de commutations)",
           calm <= 14 and calm < normal, f"{calm} commutations en 20 min pendant une carte, {normal} hors carte")
 
     # ---- retour du RTTY : la station vue forte sur le spectre l'emporte sur une ancienne mesure
@@ -3326,10 +3326,10 @@ def test_2143(app, root):
         return float(np.corrcoef(a.ravel().astype(float), clean.ravel().astype(float))[0, 1])
 
     noisy = np.clip(clean + rng.normal(0, 22, clean.shape), 0, 255).astype(np.uint8)
-    c_off = corr(CR.restore_chart(noisy, None, denoise=False))
-    c_on = corr(CR.restore_chart(noisy, None, denoise=True))
-    p_off = corr(CR.restore_chart(clean, None, denoise=False))
-    p_on = corr(CR.restore_chart(clean, None, denoise=True))
+    c_off = corr(CR.restore_chart(noisy, None, denoise=False, clean=False))
+    c_on = corr(CR.restore_chart(noisy, None, denoise=True, clean=False))
+    p_off = corr(CR.restore_chart(clean, None, denoise=False, clean=False))
+    p_on = corr(CR.restore_chart(clean, None, denoise=True, clean=False))
     check(
         "NLM : carte bruitée nettement améliorée, carte propre inchangée",
         c_on > c_off + 0.03 and abs(p_on - p_off) < 0.002,
@@ -3360,6 +3360,88 @@ def test_2143(app, root):
         "P.AMP : « SNR 0,0 → 28,8 dB » (28/11 12:06) attribué au retour du signal, pas gardé",
         tried == 2 and lvl == 1 and not any("gardé" in e[1] for e in ap.events[-3:]),
         ap.events[-1][1] if ap.events else "",
+    )
+
+
+def test_2145(app, root):
+    """2.14.5 — saut de ligne (audio perdu), lignes de phasage, nettoyage du fond, P.AMP en carte, défauts."""
+    print("2.14.5 — saut de ligne, phasage en tête, nettoyage du fond, P.AMP pendant une carte")
+    import cv2
+
+    from wefax_station.dsp import chart_restore as CR
+    from wefax_station.dsp.line_jump import realign_image
+    from wefax_station.radio.auto_preamp import AutoPreamp
+
+    rng = np.random.default_rng(11)
+    chart = np.asarray(app.reference_sim_chart, dtype=np.uint8)  # carte d'essai réaliste (1200 × 1809)
+    h, w = chart.shape
+    noisy = np.clip(chart + rng.normal(0, 18, chart.shape), 0, 255).astype(np.uint8)
+    jumped = noisy.copy()
+    jumped[420:] = np.roll(jumped[420:], -32, axis=1)  # 32 px perdus à la ligne 420 (DDH3 28/11 : L.798)
+    jumped[880:] = np.roll(jumped[880:], -38, axis=1)
+    fixed, _, corr = realign_image(jumped)
+    _, _, none = realign_image(noisy)
+    check(
+        "Saut de ligne (audio perdu) : deux sauts de −32 et −38 px retrouvés et corrigés, aucun sur la carte intacte",
+        len(corr) == 2 and abs(corr[0][0] - 420) <= 3 and abs(corr[1][0] - 880) <= 3
+        and abs(corr[0][1] + 32) <= 4 and abs(corr[1][1] + 38) <= 4
+        and float(np.abs(fixed[950:].astype(float) - noisy[950:]).mean()) < 4.0 and none == [],
+        f"{corr} ; écart après correction {float(np.abs(fixed[950:].astype(float) - noisy[950:]).mean()):.1f} ; intacte {none}",
+    )
+
+    ph = np.full((300, w), 245, np.uint8)
+    ph[:40] = 15
+    ph[:40, 0:90] = 250  # impulsion de phasage
+    ph[:40] = np.clip(ph[:40] + rng.normal(0, 40, (40, w)), 0, 255)
+    ph[40:] = noisy[:260]
+    sat = np.clip(rng.normal(60, 40, (300, w)), 0, 255).astype(np.uint8)
+    check(
+        "Lignes de phasage en tête retirées (bande noire DDH3 du 28/11) ; image sombre sans impulsion intacte",
+        40 <= CR.trim_phasing_rows(ph) <= 46 and CR.trim_phasing_rows(sat) == 0,
+        f"{CR.trim_phasing_rows(ph)} / {CR.trim_phasing_rows(sat)}",
+    )
+
+    ink = chart < 128
+    r_off = CR.restore_chart(noisy, None, clean=False)
+    r_on = CR.restore_chart(noisy, None, clean=True)
+    kept = float((r_on[ink] < 160).mean() / max(1e-6, (r_off[ink] < 160).mean()))
+    paper = ~cv2.dilate(ink.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+    grain_off = float((r_off[paper] < 235).mean())
+    grain_on = float((r_on[paper] < 235).mean())
+    rng2 = np.random.default_rng(3)
+    sat = cv2.GaussianBlur(rng2.normal(128, 60, (400, w)).astype(np.float32), (0, 0), 8)
+    sat = np.clip((sat - sat.mean()) * 8 + 128, 0, 255).astype(np.uint8)
+    check(
+        "Nettoyage du fond : grain du papier retiré, traits noirs gardés ; image satellite (gris lisses) intacte",
+        kept >= 0.98 and grain_on < 0.6 * grain_off and np.array_equal(CR.clean_background(sat), sat),
+        f"traits gardés {kept:.1%} ; grain {grain_off:.1%} → {grain_on:.1%}",
+    )
+
+    # P.AMP pendant une carte : un fading est suivi, puis le cran redescend quand le signal revient
+    ap = AutoPreamp(mode="WEFAX", base_level=1)
+    t, lvl, acts = 0.0, 1, []
+    for _ in range(50):
+        ap.step(t, 18.0, lvl, s_raw=110, chart_active=True)
+        t += 6
+    for k in range(60):
+        snr = 6.0 if lvl == 1 else 11.0  # fading : le préampli apporte +5 dB (bruit propre dominant)
+        if k >= 30:
+            snr = 18.0  # signal revenu
+        r = ap.step(t, snr, lvl, s_raw=110, chart_active=True)
+        if r is not None and r != lvl:
+            acts.append((round(t - 300), r))
+            lvl = r
+        t += 6
+    first_up = acts[0][0] if acts else 999
+    check(
+        "P.AMP pendant une carte : essai dans les 20 s du fading, cran gardé, puis retour au réglage de base",
+        acts and acts[0][1] == 2 and first_up <= 20 and acts[-1][1] == 1,
+        f"{acts}",
+    )
+    check(
+        "Réglage par défaut : gain RF automatique actif (meilleure image par défaut)",
+        bool(app.auto_rf_gain_active) and app._auto_rf_gain_obj().enabled,
+        f"actif={app.auto_rf_gain_active}",
     )
 
 
@@ -3444,6 +3526,7 @@ def main():
             test_2110,
             test_2111,
             test_2143,
+            test_2145,
             test_scan,
             test_ui,
         )

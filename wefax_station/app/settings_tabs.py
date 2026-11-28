@@ -172,7 +172,7 @@ class SettingsTabsMixin:
         )
         self.btn_auto_rf.pack(side="left", expand=True, fill="x", padx=(2, 0))
 
-        # 2.14.1 — gain RF automatique (IC-705), désactivé par défaut : voir radio/auto_rf_gain.py
+        # 2.14.1 — gain RF automatique (IC-705), actif par défaut depuis la 2.14.5 : voir radio/auto_rf_gain.py
         self.btn_auto_rf_gain = SwitchCheckButton(
             rf2,
             text="GAIN RF AUTO (essais mesurés)",

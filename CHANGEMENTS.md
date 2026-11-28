@@ -1,3 +1,48 @@
+# Version 2.14.5 (28/11/2026) — carte d'un seul tenant, fond nettoyé, P.AMP plus réactif, meilleurs défauts
+
+## Bords de carte décalés en cours de carte (`dsp/line_jump.py`, `app/reception.py`)
+* Constaté (DDH3, analyse de 18:00) : la carte passe d'un bloc de 32 px vers la gauche à la ligne 798, puis
+  de 38 px à la ligne 833 ; cadres gauche et droit déplacés ensemble, largeur inchangée. Ce n'est pas la
+  mise en page DWD : c'est de l'audio perdu (≈ 10 ms chaque fois), sans aucun signalement de la carte son
+  (`audio_drops` et `audio_status_count` à 0). Même défaut, plus petit, sur DDK6 de 12:56 (−12 et −8 px).
+* Correction en direct : la continuité du dessin d'une ligne à l'autre est surveillée ; un saut est
+  reconnu 12 lignes après (décalage trouvé sur toute la largeur, confirmé sur deux frontières et sur le
+  bloc suivant) et la suite de la carte est remise en place. Journal : « ↔️ Saut de ligne à L.x ».
+  Fiche JSON : `sauts_de_ligne_corriges`.
+* Vérifié sur vos cartes : DDH3 18:00 corrigée d'un seul tenant (−28 et −38 px), DDK6 12:56 (−12, −8) ;
+  aucune fausse correction sur 12 autres cartes archivées (18 fichiers, dont cartouches de texte DWD,
+  bruit rayé, queues de bruit) ni sur DDH3 16:36. Limite : environ 40 % des sauts simulés sont retrouvés (ceux qui tombent
+  sur une ligne horizontale ou une zone sans dessin ne le sont pas) ; un saut non reconnu reste tel quel.
+* Cause probable réduite : flux audio ouvert avec des tampons larges (`latency="high"`) ; le tampon MME
+  court débordait quand Python était occupé. **Non vérifié sur le poste.**
+
+## Rendu de la carte (`dsp/chart_restore.py`)
+* Nettoyage du fond par seuillage à hystérésis : un gris n'est gardé que s'il touche un cœur noir de
+  trait ; le grain du bruit redevient papier. Banc HF : +0,06 de corrélation en fading fort, +0,02 sous
+  QRN, neutre sur carte propre, −0,01 avec brouilleur à 2 kHz. Images en niveaux de gris (satellite)
+  détectées et laissées intactes. Le fichier `_decodee` (sans perte) n'est pas touché.
+* Lignes de phasage tracées en tête (bande noire de 45 lignes sur les cartes DDH3) retirées à
+  l'archivage, seulement si l'impulsion blanche du phasage y est visible.
+
+## Taille des fichiers
+* Pas de régression : les cartes de 2 à 4 Mo (11:22 à 12:42) sont antérieures à la 2.14.2. Les DDK6 de
+  l'après-midi font 0,15 octet/pixel ; DDH3 16:36 en fait 0,47 et DDH3 18:00 0,29 : 3855 kHz le soir est
+  bien plus bruité (SNR d'enveloppe 1,6 et 8,1 dB contre 16,7 dB), et le grain se comprime mal. La carte
+  de 18:00 est en plus deux fois plus longue (2 326 lignes).
+* Avec le nettoyage du fond : DDH3 18:00 1,26 → 0,80 Mo, DDH3 16:36 1,21 → 0,83 Mo, DDK6 12:56
+  0,37 → 0,20 Mo (recompressés ici depuis vos fichiers).
+
+## P.AMP automatique pendant une carte (`radio/auto_preamp.py`)
+* Mesure toujours toutes les 6 s. Pendant une carte : essai possible 60 s après le précédent (180 s
+  avant), après 2 mesures en fading (3 avant), et retour au réglage de base permis quand le signal revient
+  (interdit avant : le P.AMP 2 pris à 18:00:43 est resté 19 min). Seuil de 3 dB inchangé (anti-oscillation).
+* Justification au banc : avec le démodulateur FM, une commutation de +10 dB ne marque qu'une ligne,
+  une baisse de 10 dB ou un trou de 200 ms aucune.
+
+## Réglages par défaut
+* Gain RF automatique actif par défaut (nouvelle installation ou préférences sans ce réglage). ANTI-QRM
+  reste coupé par défaut : il dégrade la carte sous QRN (0,895 → 0,860 au banc).
+
 # Version 2.14.4 (28/11/2026) — options visibles sur le bandeau du poste, fenêtres entièrement à l'écran
 
 ## Bandeau du poste (`ui/vfo_display.py`)

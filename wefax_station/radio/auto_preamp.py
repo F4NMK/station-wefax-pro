@@ -20,10 +20,12 @@ Donc on ne suppose rien : on ESSAIE et on MESURE.
    plus pendant 10 min.
 4. Surcharge (OVF) → descente immédiate, sans essai.
 5. Si l'opérateur change lui-même le P.AMP, l'automatisme se met en pause 15 min.
-6. 2.9.2 — pendant le tracé d'une carte, chaque commutation marque l'image (saut de niveau) : aucun essai
-   de descente, un essai de montée au plus toutes les 3 min, après 3 mesures en fading, et le cran n'est
+6. 2.9.2 — pendant le tracé d'une carte, chaque commutation marquait l'image (saut de niveau) : aucun essai
+   de descente, un essai de montée au plus toutes les 3 min, après 3 mesures en fading, et le cran n'était
    gardé que pour un gain d'au moins 3 dB. Le 19/11, le P.AMP oscillait entre 1 et 2 toutes les 30 à 40 s
    pendant les cartes DWD (gains de +2,2 dB seulement, S-mètre S9+9).
+   2.14.5 : le démodulateur FM est insensible au niveau ; essai possible toutes les 60 s après 2 mesures
+   en fading, toujours gardé seulement au-delà de 3 dB, descente permise (mesurée, annulée si le SNR baisse).
 
 Le module est purement logique (aucune E/S) : `step()` renvoie le cran à appliquer ou None.
 """
@@ -43,9 +45,14 @@ FUTILE_COOLDOWN_S = 300.0
 STEPDOWN_HOLD_S = 600.0
 RECOVER_S = 60.0
 MANUAL_PAUSE_S = 900.0
-CHART_KEEP_GAIN_DB = 3.0  # 2.9.2 — pendant une carte
-CHART_TRIAL_GAP_S = 180.0
-CHART_FADED_TICKS = 3
+# 2.14.5 — règles de carte assouplies. Le démodulateur FM de la 2.14 est insensible au niveau : au banc, un
+# saut de +10 dB (commutation du P.AMP sans AGC) ne marque qu'une ligne (erreur 14 → 20 sur 255), une baisse
+# de 10 dB ou un trou de 200 ms aucune. Les 3 min entre deux essais laissaient passer la plupart des fadings,
+# et la descente était interdite : carte DDH3 du 28/11 18:00, P.AMP 2 gardé à 18:00:43 puis plus aucun
+# contrôle pendant 19 min alors que le signal passait de « fort » à « rien ».
+CHART_KEEP_GAIN_DB = 3.0  # inchangé : sous 3 dB le P.AMP oscillait pour rien (19/11, +2,2 dB)
+CHART_TRIAL_GAP_S = 60.0  # 2.9.2 : 180 s
+CHART_FADED_TICKS = 2  # 2.9.2 : 3 (≈ 12 s de fading confirmé, tick de 6 s)
 # 2.9.7 — un gain énorme juste après des essais inutiles est la fin du fading, pas le préampli. Le 19/11 à
 # 17:30 (GYA3) : essais de 17:12 et 17:19 à +0,2 et +0,3 dB, puis « P.AMP 2 gardé : SNR 0,0 → 9,6 dB »
 # alors que la référence était à 11,1 dB : le signal revenait simplement.
@@ -190,8 +197,8 @@ class AutoPreamp:
                         self._log(
                             now,
                             f"P.AMP {level} : SNR {self.before_snr:.1f} → {after:.1f} dB, {why} : c'est le fading qui "
-                            "remonte, pas le préampli. Cran laissé jusqu'à la fin de la carte, puis retour au réglage "
-                            "de base",
+                            "remonte, pas le préampli. Cran laissé pour l'instant, retour au réglage de base quand le "
+                            "signal sera stable (1 min)",
                         )
                         self.last_action_t = now
                         return None
@@ -259,10 +266,7 @@ class AutoPreamp:
             return self._act(now, level + 1, f"Fading : SNR {self.ema:.1f} dB{ref_txt} → essai P.AMP {level + 1}")
 
         # ---- signal revenu : redescendre vers le réglage de base -------------
-        # 2.9.2 — jamais pendant une carte : on attend sa fin
-        if chart_active:
-            self.recovered_since = None
-            return None
+        # 2.14.5 — aussi pendant une carte (2.9.2 : jamais) : la descente est mesurée et annulée si le SNR baisse
         if self.boosted_by_auto and level > self.base_level and now >= self.no_down_until:
             good = s_raw >= STRONG_RAW or (ref is not None and self.ema >= ref - 1.0 and self.ema >= thr + 3)
             if good:

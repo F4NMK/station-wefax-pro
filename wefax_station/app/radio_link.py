@@ -393,6 +393,10 @@ class RadioLinkMixin:
                 samplerate=self.audio_fs,
                 dtype="float32",
                 blocksize=int(self.audio_fs * 0.10),
+                # 2.14.5 — tampons larges : la réception n'a pas besoin de faible latence, et un tampon MME
+                # court déborde sans prévenir quand Python est occupé (sauvegarde, restauration) ; chaque
+                # débordement décale la suite de la carte (DDH3 du 28/11 18:00 : deux sauts de ~35 px)
+                latency="high",
                 callback=_audio_cb,
             )
             self.audio_stream.start()

@@ -1,0 +1,7 @@
+﻿utc;station;carrier_khz;dial_khz;snr_proxy_db;line;audio_drops;event
+2026-11-28T18:43:05.772263+00:00;DDK3;7880.0;7878.1;0.0;0;0;🆕 Feuille de réception WEFAX vierge (1809x1200 px) prête.
+2026-11-28T18:43:05.777709+00:00;DDK3;7880.0;7878.1;0.0;0;0;"📶 [Gain RF auto] Activé : essais par paliers de 10 % hors tracé de carte, gardés seulement si le SNR ne baisse pas ; descente en cas de surcharge OVF ; jamais au-dessus de votre réglage."
+2026-11-28T18:43:05.789883+00:00;DDK3;7880.0;7878.1;0.0;0;0;"Station WEFAX PRO 2.14.4 · F4NMK / Marc ; archives=/home/claude/station-wefax-pro/StationWEFAXPro/configuration/demarrage"
+2026-11-28T18:43:05.790154+00:00;DDK3;7880.0;7878.1;0.0;0;0;Journal CSV=/home/claude/station-wefax-pro/StationWEFAXPro/configuration/demarrage/journal_demarrage.csv
+2026-11-28T18:43:05.790424+00:00;DDK3;7880.0;7878.1;0.0;0;0;2.14.4 : detection de marge et analyse du vent assistee actives
+2026-11-28T18:43:05.822654+00:00;DDK3;7880.0;7878.1;0.0;0;0;"2.14.4 : cockpit 3 colonnes compact ; place maximale pour la carte WEFAX"

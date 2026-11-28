@@ -1,0 +1,9 @@
+{
+  "version": "2.14.4",
+  "retention_days_utc": 7,
+  "quota_mb": 1500,
+  "raw_audio_enabled": false,
+  "raw_audio_max_minutes": 15,
+  "raw_audio_max_mb": 80,
+  "updated_utc": "2026-11-28T18:43:05.824774+00:00"
+}

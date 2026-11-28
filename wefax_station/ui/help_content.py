@@ -25,7 +25,7 @@ HELP_TOPICS_25 = {
     ),
     "rf": (
         "S-mètre, préamplificateur et atténuateur",
-        "Le premier bargraphe représente la lecture RF renvoyée par le poste lorsque la liaison CAT est vérifiée. Sinon il affiche n/d.\nP.AMP automatique : en cas de fading, le cran supérieur est ESSAYÉ puis gardé seulement s'il améliore le rapport signal/bruit ; surcharge (OVF) : descente immédiate. Pendant le tracé d'une carte, chaque commutation marque l'image : au plus un essai toutes les 3 min, gardé seulement pour un gain d'au moins 3 dB, et aucune descente avant la fin de la carte. Les scans se font en P.AMP 1.\nVoir [[snr|SNR spectral estimé]], [[spectre|Spectre audio]] et [[journal|Journal]].",
+        "Le premier bargraphe représente la lecture RF renvoyée par le poste lorsque la liaison CAT est vérifiée. Sinon il affiche n/d.\nP.AMP automatique : en cas de fading, le cran supérieur est ESSAYÉ puis gardé seulement s'il améliore le rapport signal/bruit ; surcharge (OVF) : descente immédiate. Mesure toutes les 6 s. Pendant le tracé d'une carte : un essai au plus par minute, gardé seulement pour un gain d'au moins 3 dB ; retour au réglage de base dès que le signal revient (descente mesurée, annulée si le SNR baisse). Une commutation ne marque au plus qu'une ligne de la carte.\nGain RF automatique : actif par défaut, jamais au-dessus de votre réglage ; se coupe dans Réglages. Les scans se font en P.AMP 1.\nVoir [[snr|SNR spectral estimé]], [[spectre|Spectre audio]] et [[journal|Journal]].",
     ),
     "snr": (
         "SNR spectral estimé : portée et limites",
