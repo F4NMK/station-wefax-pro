@@ -3234,7 +3234,8 @@ def test_2110(app, root):
     for _ in range(4):
         iv.append(sch2.recheck_interval())
         sch2.recheck_streak += 1
-    check("2110 contrôles WEFAX : 8, 16, 32, 32 min", [x // 60 for x in iv] == [8, 16, 32, 32], str(iv))
+    # 2.11.3 : plafond ramené de 32 à 16 min (cartes DWD manquées avec 32 min, voir scheduler.RECHECK_MAX_STEPS)
+    check("2110 contrôles WEFAX : 8, 16, 16, 16 min (plafond 16 min depuis la 2.11.3)", [x // 60 for x in iv] == [8, 16, 16, 16], str(iv))
 
     # 7. profil radio : une seule lecture si déjà conforme, contrôle léger sur la même bande
     from wefax_station.radio.rf_verify import RFVerified705
