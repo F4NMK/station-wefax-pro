@@ -487,7 +487,14 @@ def test_planner(app, root):
         )
         it = sch.decide(state(now=datetime.now(timezone.utc).replace(hour=9, minute=29, second=30))).item
         arb.start_rtty_item(it, "Test : bulletin planifié")
-        pump(root, 1)
+        # 2.15.8 — pas de décision de l'automatisme à l'heure réelle pendant cette seconde (le 29/11 à 20:05 UTC
+        # une carte due à l'heure du test ramenait le poste sur DDH3 : dépendance à l'heure d'exécution)
+        _saved_eval = arb.evaluate_hybrid_schedule
+        arb.evaluate_hybrid_schedule = lambda *a, **k: None
+        try:
+            pump(root, 1)
+        finally:
+            arb.evaluate_hybrid_schedule = _saved_eval
         check(
             "Bascule RTTY directe sur la meilleure fréquence (sans scan)",
             arb.active_pipeline == "RTTY" and abs(app.radio.actual_freq_khz - 10100.8) < 0.1,
@@ -3931,6 +3938,40 @@ def test_2157(app, root):
           lines[0] if lines else "rien")
 
 
+def test_2158(app, root):
+    """2.15.8 — séquence APT sous forme d'événements, sans interface (core/wefax_receiver.ChartProtocol)."""
+    print("2.15.8 — séquence APT en événements (sans interface)")
+    from wefax_station.core.apt_protocol import AptTracker
+    from wefax_station.core.wefax_receiver import (
+        EV_IMAGE_STOP, EV_PHASE_HEADER, EV_PHASE_SPLIT, EV_START, EV_STOP, EV_WAIT_START, ChartProtocol,
+    )
+
+    p = ChartProtocol(AptTracker())
+    ev = [p.step("START_576", 0, True, True) for _ in range(3)]
+    hdr = p.step("PHASE", 0, False, True, 0.31, 40, False)
+    hdr2 = p.step("PHASE", 1, False, True, 0.31, 40, True)
+    stop = [p.step("STOP", 800, False, True) for _ in range(2)]
+    names = [e[0][0] for e in ev if e] + [hdr[0][0], hdr2[0][0]] + [e[0][0] for e in stop if e]
+    check("START (3 lignes) → nouvelle carte ; phasage en tête → origine calée une seule fois ; STOP → archivage",
+          names == [EV_START, EV_PHASE_HEADER, EV_PHASE_HEADER, EV_STOP] and hdr[0][1]["phase_px"] == 561
+          and hdr2[0][1]["phase_px"] is None, str(names))
+    q = ChartProtocol(AptTracker())
+    out = []
+    for k in range(40):
+        out = q.step("PHASE", 800 + k, False, True, 0.5, 40, True)
+    check("Phasage stable de 40 lignes en pleine carte → carte close puis feuille suivante calée",
+          [e[0] for e in out] == [EV_PHASE_SPLIT, EV_PHASE_HEADER] and out[1][1]["phase_px"] == 904, str(out))
+    x = np.arange(1809)
+    stop_row = np.where(np.sin(2 * np.pi * 225 * x / 1809) > 0, 255.0, 0.0)
+    start_row = np.where(np.sin(2 * np.pi * 150 * x / 1809) > 0, 255.0, 0.0)
+    r = ChartProtocol(AptTracker())
+    img = [r.traced_line(stop_row, 600 + k) for k in range(6)]
+    wait = [r.waiting_line(start_row) for _ in range(6)]
+    check("Salves sur l'image : STOP en carte (salve retirée), START pendant l'attente",
+          img[-1] and img[-1][0][0] == EV_IMAGE_STOP and img[-1][0][1]["keep"] == 605 - 8 and wait[-1][0][0] == EV_WAIT_START,
+          f"{img[-1]} / {wait[-1]}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4024,6 +4065,7 @@ def main():
             test_2156,
             test_2156b,
             test_2157,
+            test_2158,
             test_scan,
             test_ui,
         )

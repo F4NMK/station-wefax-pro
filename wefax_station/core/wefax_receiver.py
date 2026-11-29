@@ -120,3 +120,92 @@ class LineSlicer:
         """Retard de traitement : l'audio le plus ancien est abandonné au-delà de max_samples."""
         if len(self.acc) > int(max_samples):
             self.acc = self.acc[-int(max_samples):]
+
+
+# --------------------------------------------------------------------------------------------- événements
+# Événements de la séquence APT, dans l'ordre où l'interface doit les exécuter pour une ligne donnée.
+EV_START = "START"  # salve START confirmée : nouvelle feuille (data["finalize_previous"] : archiver la carte en cours)
+EV_PHASE_SPLIT = "PHASE_SPLIT"  # phasage de la carte suivante en pleine carte : clore la carte en cours
+EV_PHASE_HEADER = "PHASE_HEADER"  # phasage en tête de feuille : carte prise depuis son début, origine calée
+EV_STOP_UNFOLLOWED = "STOP_UNFOLLOWED"  # STOP d'une carte non suivie : feuille vide abandonnée, attente du START
+EV_STOP = "STOP"  # STOP confirmé : archiver la carte, attente du START suivant
+# 2.15.1 / 2.15.7 — salves reconnues sur l'image tracée (démodulateur gêné par le fading)
+EV_IMAGE_STOP = "IMAGE_STOP"  # STOP sur l'image : retirer la salve, archiver, attendre
+EV_IMAGE_START = "IMAGE_START"  # START de la carte suivante sur l'image (STOP manqué) : archiver, nouvelle feuille
+EV_WAIT_START = "WAIT_START"  # START sur l'image pendant l'attente après un STOP : nouvelle feuille avec son haut
+
+LINE_PX = 1809
+
+
+class ChartProtocol:
+    """Séquence APT d'une ligne démodulée → liste d'événements [(nom, données)].
+
+    Règles reprises telles quelles de la boucle de réception (core/apt_protocol.AptTracker pour les seuils) :
+    1. START confirmé → EV_START, rien d'autre pour cette ligne ;
+    2. phasage stable en pleine carte (STOP et START manqués) → EV_PHASE_SPLIT, puis la ligne est traitée
+       comme la 1re de la nouvelle feuille ;
+    3. phasage en tête de feuille (moins de 65 lignes) → EV_PHASE_HEADER (position de l'impulsion si connue),
+       rien d'autre pour cette ligne ;
+    4. STOP : sur une feuille vide ou presque → EV_STOP_UNFOLLOWED ; sinon confirmé → EV_STOP.
+    """
+
+    HEADER_LINES = 65
+
+    def __init__(self, tracker):
+        from wefax_station.core.apt_protocol import AptImageDetector
+
+        self.apt = tracker
+        self.image_det = AptImageDetector()  # lignes de la feuille en cours
+        self.wait_det = AptImageDetector()  # lignes reçues pendant l'attente après un STOP
+
+    def reset_sheet(self):
+        self.image_det.reset()
+
+    def reset_wait(self):
+        self.wait_det.reset()
+
+    def traced_line(self, row, line):
+        """Ligne tracée sur la feuille : salve START / STOP lisible sur l'image ? → [] ou [(événement, données)]."""
+        from wefax_station.core.apt_protocol import TONE_LINES
+
+        tone = self.image_det.update(row, line)
+        if tone == "STOP":
+            return [(EV_IMAGE_STOP, {"line": int(line), "keep": max(1, int(line) - TONE_LINES - 2)})]
+        if tone == "START":
+            return [(EV_IMAGE_START, {"line": int(line), "keep": max(1, int(line) - TONE_LINES - 2)})]
+        return []
+
+    def waiting_line(self, row):
+        """Ligne reçue pendant l'attente après un STOP (non tracée) : salve START sur l'image ?"""
+        if self.wait_det.update(row, 0, min_line=0, names=("START",)):
+            return [(EV_WAIT_START, {})]
+        return []
+
+    def step(self, tone, line, waiting_after_stop, decoding_active, phase_position=None,
+             phase_split_lines=None, phase_locked=False):
+        apt = self.apt
+        events = []
+        if apt.start_step(tone, line, waiting_after_stop):
+            events.append((EV_START, {"finalize_previous": line > 100 and not waiting_after_stop}))
+            return events
+        if phase_split_lines is not None:
+            apt.PHASE_SPLIT_LINES = phase_split_lines
+        apt.phase_step(tone, phase_position)
+        if apt.phase_split_due(line, waiting_after_stop):
+            events.append((EV_PHASE_SPLIT, {"line": int(line), "phase_run": int(apt.phase_run)}))
+            line = 0  # la ligne de phasage ouvre la nouvelle feuille
+            phase_locked = False
+        if tone == "PHASE" and line < self.HEADER_LINES:
+            px = None
+            # une feuille en attente après un STOP est remise à neuf : l'origine sera calée de nouveau
+            if phase_position is not None and (not phase_locked or waiting_after_stop):
+                px = int(round(float(phase_position) * LINE_PX)) % LINE_PX
+            events.append((EV_PHASE_HEADER, {"phase_px": px, "was_waiting": bool(waiting_after_stop)}))
+            return events
+        apt.stop_step(tone, decoding_active, line)
+        if apt.stop_of_unfollowed_chart(line, waiting_after_stop):
+            events.append((EV_STOP_UNFOLLOWED, {"line": int(line)}))
+            return events
+        if apt.stop_confirmed(decoding_active, line):
+            events.append((EV_STOP, {"line": int(line)}))
+        return events

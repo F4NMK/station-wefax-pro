@@ -25,6 +25,15 @@ from wefax_station.dsp.chart_restore import find_wrap_cut
 from wefax_station.core.chart_sheet import ChartSheet
 from wefax_station.core.wefax_receiver import (
     ARRIVAL_GRACE_S,
+    EV_IMAGE_START,
+    EV_IMAGE_STOP,
+    EV_PHASE_HEADER,
+    EV_PHASE_SPLIT,
+    EV_START,
+    EV_STOP,
+    EV_STOP_UNFOLLOWED,
+    EV_WAIT_START,
+    ChartProtocol,
     LineSlicer,
     ListeningClock,
     chart_is_fragment,
@@ -345,110 +354,20 @@ class ReceptionMixin:
                         # 1. Gestion de START : 3 lignes sur 4 en début/veille, mais 5 lignes consécutives exigées
                         # si une carte est déjà en cours (>90 lignes) pour interdire tout split intempestif !
                         # (règles : core/apt_protocol.py)
-                        apt = self._apt_obj()
-                        if apt.start_step(apt_tone, self.rx_current_line, getattr(self, "waiting_after_stop", False)):
-                            self.log_event(
-                                "🔔 APT START : commutation FM 300 Hz confirmée ; nouvelle feuille initialisée."
-                            )
-                            try:
-                                arb_ = getattr(self, "hybrid_arbiter", None)
-                                if arb_ is not None and hasattr(arb_, "note_chart_start"):
-                                    arb_.note_chart_start()
-                            except Exception:
-                                pass
-                            if self.rx_current_line > 100 and not getattr(self, "waiting_after_stop", False):
-                                self._finalize_completed_wefax_chart(
-                                    "Nouveau START ; carte précédente archivée"
-                                )
-                            self.waiting_after_stop = False
-                            self.pin_completed = False
-                            self._reset_blank_rx_sheet()
-                            self.rx_image_armed = True
-                            self.rx_sheet_had_start = True
-                            self._auto_record_chart_start()
-                            if not self.rx_decoding_active:
-                                self.rx_decoding_active = True
-                                self.btn_rx_start.set_state(True)
-                                self.btn_top_rx.set_state(True)
-                            self._set_wefax_protocol_stage("START")
-                            self._mark_banner_step("START", "START 300 Hz recu")
+                        flow = None
+                        for ev, data in self._chart_protocol().step(
+                            apt_tone,
+                            self.rx_current_line,
+                            getattr(self, "waiting_after_stop", False),
+                            self.rx_decoding_active,
+                            observation.get("phase_position"),
+                            self.PHASE_SPLIT_LINES,
+                            bool(getattr(self, "phase_locked_from_header", False)),
+                        ):
+                            flow = self._apply_protocol_event(ev, data)
+                        if flow == "continue":
                             continue
-
-                        # 2. Synchronisation directe de la marge sur l'impulsion de PHASAGE en début de carte
-                        # 2.8.3 — PHASAGE reçu EN COURS DE CARTE : le STOP de la carte en cours et le START de
-                        # la suivante ont été manqués (fading). 6 lignes de phasage consécutives (3 s) ne
-                        # peuvent pas être du dessin : la carte en cours est close (sans ses lignes de fin
-                        # inexploitables) et la suivante démarre calée sur ce phasage. (Carte GYA3 du 15/11
-                        # 19:48 UTC : phasage détecté puis ignoré, carte suivante commencée sans calage.)
-                        # 2.11.0 — RÈGLE DE BASE : une carte en cours n'est jamais coupée sur un doute. Le
-                        # 20/11 à 07:17 (DDK3), 6 lignes prises pour un phasage à L.1182 (légende et cadre
-                        # du bas de la carte DWD) avaient coupé une carte complète en deux fichiers. Un vrai
-                        # phasage dure 30 s (60 lignes) avec une impulsion TOUJOURS au même endroit : il faut
-                        # désormais PHASE_SPLIT_LINES lignes de phasage consécutives dont l'impulsion ne bouge
-                        # pas (± 3 % de la ligne) pour clore la carte en cours.
-                        apt.PHASE_SPLIT_LINES = self.PHASE_SPLIT_LINES
-                        apt.phase_step(apt_tone, observation.get("phase_position"))
-                        if apt.phase_split_due(self.rx_current_line, getattr(self, "waiting_after_stop", False)):
-                            n_before = int(self.rx_current_line)
-                            drop = self._phase_run + 3 + int(getattr(self, "_low_snr_tail_lines", 0))
-                            self.log_event(
-                                f"🔔 Phasage de la carte suivante reçu à L.{n_before} (STOP et START non reçus) : "
-                                "carte en cours archivée, nouvelle feuille calée sur ce phasage."
-                            )
-                            self._crop_sheet_rows(0, max(1, n_before - drop))
-                            if self.rx_current_line >= 200:
-                                self._finalize_completed_wefax_chart(
-                                    "Phasage de la carte suivante (fin de carte non reçue)"
-                                )
-                            self.pin_completed = False
-                            self._reset_blank_rx_sheet()
-                            self.rx_image_armed = True
-                            self.rx_sheet_had_start = True
-                            self._auto_record_chart_start()
-                            self._phase_run = 0
-                        if apt_tone == "PHASE" and self.rx_current_line < 65:
-                            if getattr(self, "waiting_after_stop", False):
-                                self.waiting_after_stop = False
-                                self.pin_completed = False
-                                self._reset_blank_rx_sheet()
-                            self.rx_image_armed = True  # phasage = début de carte normalisé
-                            self.rx_sheet_had_start = True  # 2.9.5 — carte prise depuis son début
-                            phase_pos = observation.get("phase_position")
-                            if phase_pos is not None and not getattr(self, "phase_locked_from_header", False):
-                                phase_px = int(round(float(phase_pos) * 1809.0)) % 1809
-                                self.line_phase_offset_px = phase_px
-                                self.phase_locked_from_header = True
-                                self.last_margin_confidence_pct = 96.0
-                                self.log_event(
-                                    f"🎯 [Synchro Phasage WEFAX] Origine de ligne verrouillée sur l'impulsion de phase (offset={phase_px} px)."
-                                )
-                                self._mark_banner_step("PHASE", f"Cale a {phase_px} px")
-                            continue
-
-                        # 3. Gestion de STOP : 2 lignes à 450 Hz sur 4 après L.100 -> sauvegarde + attente stricte du prochain START
-                        apt.stop_step(apt_tone, self.rx_decoding_active, self.rx_current_line)
-
-                        # STOP d'une carte qui n'a pas été suivie (feuille vide ou presque) : rien à archiver,
-                        # la station repasse au repos -> attente du prochain START (spécification OMM).
-                        if apt.stop_of_unfollowed_chart(self.rx_current_line, getattr(self, "waiting_after_stop", False)):
-                            self.log_event(
-                                "🏁 APT STOP d'une carte non suivie (feuille de "
-                                f"{self.rx_current_line} lignes non archivée) : attente du prochain START."
-                            )
-                            self._reset_blank_rx_sheet()
-                            self.rx_sheet_initialized_for_live = False
-                            self.waiting_after_stop = True
-                            continue
-
-                        if apt.stop_confirmed(self.rx_decoding_active, self.rx_current_line):
-                            self.log_event(
-                                "🏁 APT STOP : commutation FM 450 Hz confirmée ; sauvegarde et attente de la carte suivante."
-                            )
-                            self._finalize_completed_wefax_chart(trigger_reason="APT STOP 450Hz")
-                            self._reset_blank_rx_sheet()
-                            self.rx_sheet_initialized_for_live = False
-                            self.waiting_after_stop = True
-                            self.pin_completed = False
+                        if flow == "break":
                             break
 
                     # Tant que waiting_after_stop est actif, on n'empile aucune ligne parasite avant le prochain
@@ -457,20 +376,12 @@ class ReceptionMixin:
                     if getattr(self, "waiting_after_stop", False):
                         # 2.15.7 — salve START lue sur l'image pendant l'attente (démodulateur trop gêné par le
                         # fading pour la confirmer) : la carte suivante est prise avec son haut.
-                        wait_det = self.__dict__.setdefault("_apt_wait_image", AptImageDetector())
-                        if self.rx_decoding_active and wait_det.update(px_row, 0, min_line=0, names=("START",)):
-                            self.log_event(
-                                "🔔 APT START repéré sur l'image pendant l'attente (non confirmé par le démodulateur) : "
-                                "nouvelle feuille."
-                            )
-                            self.waiting_after_stop = False
-                            self.pin_completed = False
-                            self._reset_blank_rx_sheet()
-                            self.rx_image_armed = True
-                            self.rx_sheet_had_start = True
-                            self._auto_record_chart_start()
-                            self._mark_banner_step("START", "START repere sur l'image")
-                            continue
+                        if self.rx_decoding_active:
+                            flow = None
+                            for ev, data in self._chart_protocol().waiting_line(px_row):
+                                flow = self._apply_protocol_event(ev, data)
+                            if flow == "continue":
+                                continue
                         if image_evidence and self.rx_decoding_active and signal_above_squelch:
                             self.waiting_after_stop = False
                             self.pin_completed = False
@@ -607,34 +518,14 @@ class ReceptionMixin:
                             self._lock_phase_from_image()
 
                         # 2.15.1 — START / STOP non reconnus par le démodulateur, mais nets sur l'image
-                        tone = self.__dict__.setdefault("apt_image", AptImageDetector()).update(px_row, self.rx_current_line)
-                        if tone is not None and not getattr(self, "waiting_after_stop", False):
-                            n_now = int(self.rx_current_line)
-                            self._crop_sheet_rows(0, max(1, n_now - TONE_LINES - 2))
-                            if tone == "STOP":
-                                self.log_event(
-                                    f"🏁 APT STOP repéré sur l'image à L.{n_now} (non reconnu par le démodulateur) : "
-                                    "sauvegarde et attente de la carte suivante."
-                                )
-                                self._finalize_completed_wefax_chart(trigger_reason="APT STOP (repéré sur l'image)")
-                                self._reset_blank_rx_sheet()
-                                self.rx_sheet_initialized_for_live = False
-                                self.waiting_after_stop = True
-                                self.pin_completed = False
-                                break
-                            self.log_event(
-                                f"🔔 APT START de la carte suivante repéré sur l'image à L.{n_now} (STOP non reçu) : "
-                                "carte en cours archivée, nouvelle feuille."
-                            )
-                            self._finalize_completed_wefax_chart(
-                                trigger_reason="Nouveau START (repéré sur l'image) ; carte précédente archivée"
-                            )
-                            self.pin_completed = False
-                            self._reset_blank_rx_sheet()
-                            self.rx_image_armed = True
-                            self.rx_sheet_had_start = True
-                            self._auto_record_chart_start()
+                        flow = None
+                        if not getattr(self, "waiting_after_stop", False):
+                            for ev, data in self._chart_protocol().traced_line(px_row, self.rx_current_line):
+                                flow = self._apply_protocol_event(ev, data)
+                        if flow == "continue":
                             continue
+                        if flow == "break":
+                            break
 
                         det = getattr(self, "_chart_end_det", None)
                         if det is None:
@@ -710,12 +601,138 @@ class ReceptionMixin:
 
         self.root.after(180, self._realtime_rx_and_spectrum_loop)
 
+    # ------------------------------------------------ 2.15.8 : séquence APT (core/wefax_receiver.ChartProtocol)
+    def _chart_protocol(self):
+        p = self.__dict__.get("_chart_protocol_obj")
+        if p is None or p.apt is not self._apt_obj():
+            p = self.__dict__["_chart_protocol_obj"] = ChartProtocol(self._apt_obj())
+        return p
+
+    def _apply_protocol_event(self, ev, data):
+        """Exécute un événement de la séquence APT. Renvoie "continue" (ligne suivante), "break" (fin du
+        passage de boucle) ou None (la ligne continue son traitement)."""
+        if ev == EV_START:
+            # START : 3 lignes sur 4 au repos (4 sur 8 après un STOP), 5 consécutives en pleine carte
+            self.log_event("🔔 APT START : commutation FM 300 Hz confirmée ; nouvelle feuille initialisée.")
+            try:
+                arb_ = getattr(self, "hybrid_arbiter", None)
+                if arb_ is not None and hasattr(arb_, "note_chart_start"):
+                    arb_.note_chart_start()
+            except Exception:
+                pass
+            if data.get("finalize_previous"):
+                self._finalize_completed_wefax_chart("Nouveau START ; carte précédente archivée")
+            self.waiting_after_stop = False
+            self.pin_completed = False
+            self._reset_blank_rx_sheet()
+            self.rx_image_armed = True
+            self.rx_sheet_had_start = True
+            self._auto_record_chart_start()
+            if not self.rx_decoding_active:
+                self.rx_decoding_active = True
+                self.btn_rx_start.set_state(True)
+                self.btn_top_rx.set_state(True)
+            self._set_wefax_protocol_stage("START")
+            self._mark_banner_step("START", "START 300 Hz recu")
+            return "continue"
+        if ev == EV_PHASE_SPLIT:
+            # 2.8.3 / 2.11.0 — phasage de la carte suivante en pleine carte (STOP et START manqués) : 40 lignes
+            # de phasage dont l'impulsion ne bouge pas ; la carte en cours est close sans ses lignes de fin.
+            n_before = int(data["line"])
+            drop = int(data["phase_run"]) + 3 + int(getattr(self, "_low_snr_tail_lines", 0))
+            self.log_event(
+                f"🔔 Phasage de la carte suivante reçu à L.{n_before} (STOP et START non reçus) : "
+                "carte en cours archivée, nouvelle feuille calée sur ce phasage."
+            )
+            self._crop_sheet_rows(0, max(1, n_before - drop))
+            if self.rx_current_line >= 200:
+                self._finalize_completed_wefax_chart("Phasage de la carte suivante (fin de carte non reçue)")
+            self.pin_completed = False
+            self._reset_blank_rx_sheet()
+            self.rx_image_armed = True
+            self.rx_sheet_had_start = True
+            self._auto_record_chart_start()
+            self._phase_run = 0
+            return None
+        if ev == EV_PHASE_HEADER:
+            if data.get("was_waiting") and getattr(self, "waiting_after_stop", False):
+                self.waiting_after_stop = False
+                self.pin_completed = False
+                self._reset_blank_rx_sheet()
+            self.rx_image_armed = True  # phasage = début de carte normalisé
+            self.rx_sheet_had_start = True  # 2.9.5 — carte prise depuis son début
+            px = data.get("phase_px")
+            if px is not None and not getattr(self, "phase_locked_from_header", False):
+                self.line_phase_offset_px = px
+                self.phase_locked_from_header = True
+                self.last_margin_confidence_pct = 96.0
+                self.log_event(
+                    f"🎯 [Synchro Phasage WEFAX] Origine de ligne verrouillée sur l'impulsion de phase (offset={px} px)."
+                )
+                self._mark_banner_step("PHASE", f"Cale a {px} px")
+            return "continue"
+        if ev == EV_IMAGE_STOP:
+            self._crop_sheet_rows(0, data["keep"])
+            self.log_event(
+                f"🏁 APT STOP repéré sur l'image à L.{data['line']} (non reconnu par le démodulateur) : "
+                "sauvegarde et attente de la carte suivante."
+            )
+            self._finalize_completed_wefax_chart(trigger_reason="APT STOP (repéré sur l'image)")
+            self._reset_blank_rx_sheet()
+            self.rx_sheet_initialized_for_live = False
+            self.waiting_after_stop = True
+            self.pin_completed = False
+            return "break"
+        if ev == EV_IMAGE_START:
+            self._crop_sheet_rows(0, data["keep"])
+            self.log_event(
+                f"🔔 APT START de la carte suivante repéré sur l'image à L.{data['line']} (STOP non reçu) : "
+                "carte en cours archivée, nouvelle feuille."
+            )
+            self._finalize_completed_wefax_chart(
+                trigger_reason="Nouveau START (repéré sur l'image) ; carte précédente archivée"
+            )
+            self.pin_completed = False
+            self._reset_blank_rx_sheet()
+            self.rx_image_armed = True
+            self.rx_sheet_had_start = True
+            self._auto_record_chart_start()
+            return "continue"
+        if ev == EV_WAIT_START:
+            self.log_event(
+                "🔔 APT START repéré sur l'image pendant l'attente (non confirmé par le démodulateur) : nouvelle feuille."
+            )
+            self.waiting_after_stop = False
+            self.pin_completed = False
+            self._reset_blank_rx_sheet()
+            self.rx_image_armed = True
+            self.rx_sheet_had_start = True
+            self._auto_record_chart_start()
+            self._mark_banner_step("START", "START repere sur l'image")
+            return "continue"
+        if ev == EV_STOP_UNFOLLOWED:
+            self.log_event(
+                "🏁 APT STOP d'une carte non suivie (feuille de "
+                f"{self.rx_current_line} lignes non archivée) : attente du prochain START."
+            )
+            self._reset_blank_rx_sheet()
+            self.rx_sheet_initialized_for_live = False
+            self.waiting_after_stop = True
+            return "continue"
+        if ev == EV_STOP:
+            self.log_event("🏁 APT STOP : commutation FM 450 Hz confirmée ; sauvegarde et attente de la carte suivante.")
+            self._finalize_completed_wefax_chart(trigger_reason="APT STOP 450Hz")
+            self._reset_blank_rx_sheet()
+            self.rx_sheet_initialized_for_live = False
+            self.waiting_after_stop = True
+            self.pin_completed = False
+            return "break"
+        return None
+
     # ------------------------------------------------ feuille de réception
     def _reset_blank_rx_sheet(self):
         self._listening_clock().sheet_reset()
-        wait_det = self.__dict__.get("_apt_wait_image")
-        if wait_det is not None:
-            wait_det.reset()
+        self._chart_protocol().reset_wait()
         self._chart_end_det = ChartEndDetector()
         self.rx_image_armed = False
         self.rx_sheet_had_start = False
@@ -771,7 +788,7 @@ class ReceptionMixin:
         self.rx_sheet_initialized_for_live = True
         self.rx_sample_accumulator = np.zeros(0, dtype=np.float32)
         self._apt_obj().reset_sheet()  # fenêtres START/STOP et compteur de phasage
-        self.__dict__.setdefault("apt_image", AptImageDetector()).reset()
+        self._chart_protocol().reset_sheet()
         self._low_snr_tail_lines = 0
         self._chart_snr_sum = 0.0
         self._chart_traced_lines = 0

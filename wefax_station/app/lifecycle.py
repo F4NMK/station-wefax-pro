@@ -218,6 +218,23 @@ class LifecycleMixin:
         except OSError as exc:
             self._append_log_widget("ERREUR journal disque : " + str(exc))
 
+    # ------------------------------------------------- 2.15.8 : services de l'hôte (contrat d'interface)
+    # Ce que la logique (arbitre, planification, automatismes) demande à l'interface. Une autre interface
+    # (Qt…) fournit les mêmes méthodes ; voir INTERFACE.md.
+    def call_later(self, ms, fn):
+        """Exécute fn() sur le fil de l'interface dans ms millisecondes. Renvoie un identifiant annulable."""
+        return self.root.after(int(ms), fn)
+
+    def cancel_call(self, handle):
+        try:
+            self.root.after_cancel(handle)
+        except Exception:
+            pass
+
+    def notify_warning(self, title, text):
+        """Avertissement à l'opérateur (fenêtre modale sous Tkinter)."""
+        messagebox.showwarning(title, text)
+
     # ------------------------------------------------- 2.15.7 : erreurs des boucles
     LOOP_ERROR_REPEAT_S = 60.0
 

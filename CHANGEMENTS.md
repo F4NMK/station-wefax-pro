@@ -1,3 +1,19 @@
+# Version 2.15.8 (29/11/2026) — séquence APT en événements, contrat d'interface
+
+Préparation du passage à Qt (ou à toute autre interface). Comportement identique : aucune règle de
+réception ne change dans cette version.
+
+* `core/wefax_receiver.ChartProtocol` : pour chaque ligne démodulée, la séquence START → phasage → STOP
+  (et les salves START / STOP lues sur l'image) est rendue sous forme d'événements (`START`, `PHASE_SPLIT`,
+  `PHASE_HEADER`, `STOP_UNFOLLOWED`, `STOP`, `IMAGE_STOP`, `IMAGE_START`, `WAIT_START`). L'interface ne
+  fait plus qu'exécuter ces événements (`_apply_protocol_event`). Testé sans écran.
+* L'arbitre (`hybrid/arbiter.py`) n'importe plus Tkinter : minuteries et avertissements passent par
+  `call_later`, `cancel_call` et `notify_warning`, fournis par l'interface.
+* `INTERFACE.md` : ce qui est déjà dans le noyau, les événements et leur exécution, les services que toute
+  interface doit fournir, ce qui reste à séparer.
+* Autotest : le test de bascule RTTY ne dépend plus de l'heure à laquelle il est lancé (une carte due à
+  l'heure réelle ramenait parfois le poste sur DDH3).
+
 # Version 2.15.7 (29/11/2026) — cartes tronquées, START hachuré, erreurs des boucles
 
 ## Cartes prises en cours de route rangées parmi les cartes complètes

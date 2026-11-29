@@ -5,7 +5,6 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from tkinter import messagebox
 import numpy as np
 from wefax_station.core.stations import (
     RTTY_WEATHER_STATIONS,
@@ -726,7 +725,7 @@ class HybridModeArbiter:
             return
         if not self.app.radio.handshake_ok or not self.app.audio_live_connected:
             if not family_filter:
-                messagebox.showwarning(
+                self.app.notify_warning(
                     "Scan RTTY",
                     "Une liaison CAT vérifiée et un flux audio USB actif sont requis pour scanner les fréquences RTTY.",
                 )
@@ -792,7 +791,7 @@ class HybridModeArbiter:
                     self.app.bulletins_ui.refresh_status(scanning_station=st)
             except Exception:
                 pass
-            self.app.root.after(1450, lambda s=st: _measure(s, []))
+            self.app.call_later(1450, lambda s=st: _measure(s, []))
 
         def _measure(st, samples):
             if not self.rtty_scan_active:
@@ -806,7 +805,7 @@ class HybridModeArbiter:
             )
             samples.append(q)
             if len(samples) < 2:
-                self.app.root.after(550, lambda: _measure(st, samples))
+                self.app.call_later(550, lambda: _measure(st, samples))
                 return
             qual_pct, ok_fsk, med_m, med_s, weighted_score = self.rtty_quality_pct(samples, st["freq"])
             valid_cnt = 1 if ok_fsk else 0
@@ -830,7 +829,7 @@ class HybridModeArbiter:
                 f"SCAN_RTTY {st['id']} ({st['freq']:.1f} kHz) : Mark={med_m:+.1f}dB Space={med_s:+.1f}dB "
                 f"Qualité_Estimée={qual_pct}% ({tag})"
             )
-            self.app.root.after(120, _step)
+            self.app.call_later(120, _step)
 
         def _finish():
             self.prop.save()
@@ -909,7 +908,7 @@ class HybridModeArbiter:
             if "NAVTEX" in st.get("protocol", "")
             else ("RTTY_LF" if st["shift_hz"] < 200 else "RTTY")
         )
-        self.app.root.after(2500, lambda m=mode: self.app._check_audio_passband(m))
+        self.app.call_later(2500, lambda m=mode: self.app._check_audio_passband(m))
 
         self.current_activity = "RECEPTION_RTTY"
         if hasattr(self.app, "show_teleprinter"):
@@ -1839,7 +1838,7 @@ class HybridModeArbiter:
         lookup.update({s["id"]: ("RTTY", s) for s in RTTY_WEATHER_STATIONS})
         mode, st = lookup.get(sid, (None, None))
         if st is None:
-            self.app.root.after(10, done)
+            self.app.call_later(10, done)
             return
         try:
             self.app.set_busy_state(True, f"{label} : mesure de {sid} ({st['freq']:.1f} kHz)")
@@ -1861,7 +1860,7 @@ class HybridModeArbiter:
             except Exception:
                 pass
             if len(samples) < 2:
-                self.app.root.after(700, lambda: measure(samples))
+                self.app.call_later(700, lambda: measure(samples))
                 return
             if mode == "WEFAX":
                 mod = sum(1 for r in samples if r.get("candidate"))
@@ -1876,9 +1875,9 @@ class HybridModeArbiter:
                 self.prop.update(
                     sid, st["freq"], "RTTY", q, ok, f"M {m:+.1f} / S {sp:+.1f} dB", source="veille"
                 )
-            self.app.root.after(50, done)
+            self.app.call_later(50, done)
 
-        self.app.root.after(1400, lambda: measure([]))
+        self.app.call_later(1400, lambda: measure([]))
 
     def run_veille(self, station_ids=None, reason="Veille de propagation", max_stations=4):
         """Mesure rapide (≈ 3 s par fréquence, sans profil RF complet) de quelques fréquences périmées.
@@ -2050,10 +2049,9 @@ class HybridModeArbiter:
             f"💾 [BULLETIN RTTY SAUVEGARDÉ] {orig_path.name} ({len(raw_text)} car. | Fiabilité {rel['score_pct']}% [{rel['grade']}] | {seg['product']})"
         )
         # 2.10.0 — aperçu du secteur à 3-6 h recalculé avec ce nouveau bulletin (une minute plus tard)
-        root = getattr(self.app, "root", None)
-        if root is not None and hasattr(self.app, "_sector_outlook_tick"):
+        if hasattr(self.app, "_sector_outlook_tick"):
             try:
-                root.after(60000, lambda: self.app._sector_outlook_tick(force=True))
+                self.app.call_later(60000, lambda: self.app._sector_outlook_tick(force=True))
             except Exception:
                 pass
         return orig_path, trad_path
