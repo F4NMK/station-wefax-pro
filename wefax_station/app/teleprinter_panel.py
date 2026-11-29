@@ -112,6 +112,15 @@ class TeleprinterPanelMixin:
             self._tp_empty = False
         at_end = t.yview()[1] > 0.98
         t.insert("end", chars.replace("\r", ""))
+        # 2.15.1 — le DWD laisse passer des balises « <BR> » de ses textes : sans « < » ni « > » en
+        # télétype, elles arrivent en « ?BR? » (visible le 29/11 sur DDK9). Affichées comme un retour à la ligne
+        # (le fichier original garde le texte reçu tel quel). La marque peut arriver en plusieurs morceaux :
+        # on regarde la fin du texte affiché.
+        tail_start = t.index("end-12c")
+        tail = t.get(tail_start, "end-1c")
+        if "?BR?" in tail:
+            t.delete(tail_start, "end-1c")
+            t.insert("end", tail.replace("?BR?", "\n"))
         if int(t.index("end-1c").split(".")[0]) > 3000:
             t.delete("1.0", "500.0")
         if at_end:

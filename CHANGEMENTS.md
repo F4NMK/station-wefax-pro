@@ -1,3 +1,28 @@
+# Version 2.15.1 (29/11/2026) — START/STOP/phasage repérés sur l'image, historique lisible
+
+## Deux cartes fusionnées (DDH3 du 29/11, 07:04 UTC)
+* Constaté : signal faible (SNR d'enveloppe 0,8 dB), STOP et START suivants non reconnus par le démodulateur.
+  La carte « Température 850 hPa » a continué jusqu'à 2 400 lignes en englobant le STOP, le START, le
+  phasage et le début de la carte suivante (« Hauteur maximale »), puis un morceau de 209 Ko en partielle.
+* Sur l'image, ces signaux sont nets : le START (300 Hz) et le STOP (450 Hz) font 150 et 225 périodes par
+  ligne, toujours au même endroit. En moyennant 6 lignes : STOP ×31, START ×75 au-dessus du fond.
+* `core/apt_protocol.py` : `AptImageDetector` repère ces salves au-delà de la ligne 300 (raie forte sur la
+  ligne entière ET sur chacun de ses trois tiers). STOP → carte archivée sans les lignes de la salve ;
+  START → carte archivée et nouvelle feuille. Vérifié sur 24 cartes archivées : aucune fausse détection
+  après la ligne 300 ; sur la carte du 29/11, STOP trouvé à L.1304 et START à L.1497.
+* `phasing_offset` : si le démodulateur n'a pas reconnu le phasage d'une carte commencée par un START, les
+  lignes de phasage tracées en tête sont lues à la ligne 100 : origine de ligne calée sur l'impulsion
+  blanche, lignes de phasage et reste de START retirés. Vérifié : DDH3 du 28/11 18:00, impulsion trouvée à
+  599 px (le démodulateur avait calé à 598) ; carte suivante du 29/11 07:28 : 1 393 px.
+
+## Interface
+* Historique des cartes : fenêtre de 980 × 620 par défaut (noms de fichiers entiers). Cause de la
+  régression (2.14.4) : la taille d'une fenêtre encore vide était imposée au placement, ce qui la figeait.
+  Désormais la taille n'est imposée que pour réduire une fenêtre plus grande que l'écran ; la fenêtre est
+  recentrée une fois remplie. Corrige aussi les autres fenêtres placées avant d'être remplies.
+* Téléscripteur : les « ?BR? » envoyés par le DWD (balises de retour à la ligne de ses textes, sans « < »
+  ni « > » en télétype) s'affichent comme un retour à la ligne. Le fichier original n'est pas modifié.
+
 # Version 2.15.0 (29/11/2026) — séparation logique / interface, étapes 1 et 2
 
 Aucun changement visible ni de comportement : préparation de l'interface Qt (voir MODULES.md, « Séparation

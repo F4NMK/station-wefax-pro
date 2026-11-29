@@ -30,7 +30,7 @@ from wefax_station.weather.geometry import estimate_geometry
 from wefax_station.weather.reliability import WeatherReliabilityEstimator
 from wefax_station.dsp.chart_restore import find_frame_line, find_wrap_cut, trim_blank_rows, trim_phasing_rows
 from wefax_station.core.chart_sheet import ChartSheet
-from wefax_station.core.apt_protocol import AptTracker, phase_run_is_steady  # noqa: F401 (réexporté)
+from wefax_station.core.apt_protocol import AptTracker, AptImageDetector, TONE_LINES, phasing_offset, phase_run_is_steady  # noqa: F401
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
 from wefax_station.dsp.chart_end import ChartEndDetector
 
@@ -575,6 +575,40 @@ class ReceptionMixin:
                         # 2.14.5 — audio perdu en cours de carte : la suite est décalée d'un bloc ; on la remet en place
                         self._check_line_jump()
 
+                        # 2.15.1 — phasage non reconnu par le démodulateur : origine lue sur l'image à L.100
+                        if self.rx_current_line == 100:
+                            self._lock_phase_from_image()
+
+                        # 2.15.1 — START / STOP non reconnus par le démodulateur, mais nets sur l'image
+                        tone = self.__dict__.setdefault("apt_image", AptImageDetector()).update(px_row, self.rx_current_line)
+                        if tone is not None and not getattr(self, "waiting_after_stop", False):
+                            n_now = int(self.rx_current_line)
+                            self._crop_sheet_rows(0, max(1, n_now - TONE_LINES - 2))
+                            if tone == "STOP":
+                                self.log_event(
+                                    f"🏁 APT STOP repéré sur l'image à L.{n_now} (non reconnu par le démodulateur) : "
+                                    "sauvegarde et attente de la carte suivante."
+                                )
+                                self._finalize_completed_wefax_chart(trigger_reason="APT STOP (repéré sur l'image)")
+                                self._reset_blank_rx_sheet()
+                                self.rx_sheet_initialized_for_live = False
+                                self.waiting_after_stop = True
+                                self.pin_completed = False
+                                break
+                            self.log_event(
+                                f"🔔 APT START de la carte suivante repéré sur l'image à L.{n_now} (STOP non reçu) : "
+                                "carte en cours archivée, nouvelle feuille."
+                            )
+                            self._finalize_completed_wefax_chart(
+                                trigger_reason="Nouveau START (repéré sur l'image) ; carte précédente archivée"
+                            )
+                            self.pin_completed = False
+                            self._reset_blank_rx_sheet()
+                            self.rx_image_armed = True
+                            self.rx_sheet_had_start = True
+                            self._auto_record_chart_start()
+                            continue
+
                         det = getattr(self, "_chart_end_det", None)
                         if det is None:
                             det = self._chart_end_det = ChartEndDetector()
@@ -723,6 +757,7 @@ class ReceptionMixin:
         self.rx_sheet_initialized_for_live = True
         self.rx_sample_accumulator = np.zeros(0, dtype=np.float32)
         self._apt_obj().reset_sheet()  # fenêtres START/STOP et compteur de phasage
+        self.__dict__.setdefault("apt_image", AptImageDetector()).reset()
         self._low_snr_tail_lines = 0
         self._chart_snr_sum = 0.0
         self._chart_traced_lines = 0
@@ -1308,6 +1343,27 @@ class ReceptionMixin:
         self.log_event(
             f"↔️ Saut de ligne à L.{b} : suite de la carte décalée de {s:+d} px (≈ {ms:.0f} ms d'audio perdu), "
             "remise en place."
+        )
+
+    def _lock_phase_from_image(self):
+        """2.15.1 — Carte commencée par un START mais phasage non reconnu par le démodulateur (signal faible) :
+        les lignes de phasage sont pourtant tracées en tête de feuille. L'impulsion blanche y est repérée,
+        la feuille est calée dessus et ces lignes (avec le reste de la salve START) sont retirées."""
+        if getattr(self, "phase_locked_from_header", False) or not getattr(self, "rx_sheet_had_start", False):
+            return
+        n = int(self.rx_current_line)
+        start, end = phasing_offset(self.raw_wefax_img[:n])
+        if start is None or end < 10 or end >= n - 5:
+            return
+        sheet = self._sheet_obj()
+        if min(start, 1809 - start) > 3:
+            sheet.recenter(start)
+        sheet.crop(end, n)
+        self.phase_locked_from_header = True
+        self.last_margin_confidence_pct = max(self.last_margin_confidence_pct, 90.0)
+        self.log_event(
+            f"🎯 Phasage repéré sur l'image ({end} lignes en tête, non reconnu par le démodulateur) : "
+            f"origine de ligne calée ({start} px), lignes de phasage retirées."
         )
 
     def _roll_confidence(self, shift, rows=None):

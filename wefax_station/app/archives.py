@@ -156,11 +156,13 @@ class ArchivesMixin:
     def _history_window(self):
         win = tk.Toplevel(self.root)
         win.title("Historique des cartes")
-        show_over_root(win, self.root)
+        # 2.15.1 — taille par défaut lisible (noms de fichiers entiers) ; placée une fois remplie
+        win.geometry("980x620")
+        win.minsize(640, 320)
         tree = ttk.Treeview(win, columns=("name", "size"), show="headings")
         tree.heading("name", text="Carte (double-clic pour consulter)")
         tree.heading("size", text="Ko")
-        tree.column("name", width=800)
+        tree.column("name", width=820, stretch=True)
         tree.column("size", width=90)
         scroll = ttk.Scrollbar(win, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
@@ -189,6 +191,7 @@ class ArchivesMixin:
         tree.bind("<Double-1>", open_selected)
         tk.Button(win, text="Afficher", command=open_selected).pack(side="left", padx=8, pady=6)
         tk.Button(win, text="Dossier", command=self._open_archive).pack(side="left", padx=8)
+        show_over_root(win, self.root)
 
     def _load_wefax_file(self):
         path = filedialog.askopenfilename(

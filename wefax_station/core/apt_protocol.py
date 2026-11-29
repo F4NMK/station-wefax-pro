@@ -109,3 +109,107 @@ class AptTracker:
             self.stop_window = []
             return True
         return False
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 2.15.1 — START et STOP repérés SUR L'IMAGE (secours quand le démodulateur ne les reconnaît pas)
+#
+# DDH3 du 29/11 07:04 (SNR d'enveloppe 0,8 dB) : ni le STOP ni le START suivant n'ont été reconnus ; la carte
+# a continué jusqu'à la hauteur maximale (2 400 lignes) en englobant la fin de carte, le STOP, le START et le
+# phasage de la carte suivante, puis le début de celle-ci. Sur l'image, ces signaux sont pourtant nets : le
+# START (300 Hz) et le STOP (450 Hz) font exactement 150 et 225 périodes par ligne de 0,5 s, toujours au même
+# endroit d'une ligne à l'autre (bandes verticales de 12 et 8 px). En moyennant 6 lignes, ces raies
+# ressortent fortement du bruit (×31 pour le STOP de cette carte, ×75 pour le START) alors que le dessin
+# d'une carte ne présente jamais une telle périodicité sur toute la largeur.
+# Vérifié sur 24 cartes archivées : au-delà de la ligne 300, aucune fausse détection ; tous les STOP de fin
+# de carte présents sur l'image sont retrouvés.
+# ---------------------------------------------------------------------------------------------------------
+TONE_BINS = {"STOP": 225, "START": 150}  # périodes par ligne de 0,5 s : 450 Hz et 300 Hz
+TONE_LINES = 6
+TONE_RATIO = 30.0  # raie / fond, sur la moyenne de 6 lignes
+TONE_SEGMENT_RATIO = 10.0  # et sur chacun des trois tiers de la ligne
+TONE_MIN_LINE = 300  # avant : en-tête de carte (START et phasage déjà gérés par le démodulateur)
+
+
+def _line_peak_ratio(row, k):
+    import numpy as np
+
+    r = row - row.mean()
+    F = np.abs(np.fft.rfft(r)) ** 2
+    lo, hi = max(1, k - 20), min(len(F), k + 21)
+    ref = float(np.median(F[lo:hi])) + 1e-9
+    return float(F[max(1, k - 1) : k + 2].max()) / ref
+
+
+def tone_score(rows, name):
+    """(rapport sur la ligne entière, rapports sur chaque tiers) pour la moyenne des lignes données."""
+    import numpy as np
+
+    k = TONE_BINS[name]
+    m = np.asarray(rows, dtype=np.float64).mean(axis=0)
+    w = len(m)
+    total = _line_peak_ratio(m, k)
+    thirds = [_line_peak_ratio(m[i * w // 3 : (i + 1) * w // 3], k // 3) for i in range(3)]
+    return total, thirds
+
+
+class AptImageDetector:
+    """Repère sur les lignes tracées une salve START ou STOP que le démodulateur n'a pas reconnue."""
+
+    def __init__(self):
+        self.rows = []
+
+    def reset(self):
+        self.rows = []
+
+    def update(self, row, line):
+        """`row` : ligne tracée ; `line` : nombre de lignes de la feuille. Renvoie "STOP", "START" ou None."""
+        import numpy as np
+
+        self.rows = (self.rows + [np.asarray(row, dtype=np.float64)])[-TONE_LINES:]
+        if line < TONE_MIN_LINE or len(self.rows) < TONE_LINES:
+            return None
+        for name in ("STOP", "START"):
+            total, thirds = tone_score(self.rows, name)
+            if total >= TONE_RATIO and all(t >= TONE_SEGMENT_RATIO for t in thirds):
+                self.rows = []
+                return name
+        return None
+
+
+def phasing_offset(rows, min_rows=10, max_rows=200):
+    """2.15.1 — Origine de ligne lue sur les lignes de phasage tracées en tête de feuille (fond noir et
+    impulsion blanche de 5 % de la ligne, toujours à la même place). Renvoie (colonne du début de
+    l'impulsion, ligne de fin du phasage) ou (None, 0). Sert quand le démodulateur n'a pas reconnu le
+    phasage (signal faible) : la carte est alors calée comme si le phasage avait été reçu."""
+    import numpy as np
+
+    a = np.asarray(rows)[:max_rows]
+    if a.shape[0] < min_rows:
+        return None, 0
+    dark = (a < 128).mean(axis=1) >= 0.55
+    # plus longue suite de lignes noires (deux lignes manquantes tolérées)
+    best, cur_start, gap, run = (0, 0, 0), None, 0, 0
+    for i, d in enumerate(dark):
+        if d:
+            if cur_start is None:
+                cur_start, run = i, 0
+            run, gap = i - cur_start + 1, 0
+            if run > best[2] - best[0] + 0:
+                best = (cur_start, i + 1, i + 1)
+        elif cur_start is not None:
+            gap += 1
+            if gap > 2:
+                cur_start, gap = None, 0
+    s0, s1 = best[0], best[1]
+    sel = [i for i in range(s0, s1) if dark[i]]
+    if len(sel) < min_rows:
+        return None, 0
+    white = (a[sel] > 180).mean(axis=0).astype(np.float64)
+    w = len(white)
+    width = max(10, int(round(0.05 * w)))  # impulsion de 25 ms sur 500 ms
+    band = np.convolve(np.tile(white, 2), np.ones(width) / width, mode="valid")[:w]
+    start = int(np.argmax(band))  # début de la fenêtre qui contient le plus de blanc
+    if band[start] < 0.5 or float(np.median(white)) > 0.25:
+        return None, 0
+    return start % w, int(s1)

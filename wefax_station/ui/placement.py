@@ -99,6 +99,17 @@ def _wanted_size(win):
     return w, h
 
 
+def _has_fixed_size(win):
+    """Vrai si la taille de la fenêtre a été fixée (par le programme ou par l'opérateur) : elle diffère alors
+    de la taille demandée par son contenu."""
+    try:
+        win.update_idletasks()
+        gw, gh = (int(v) for v in win.geometry().split("+")[0].split("x"))
+        return (gw, gh) != (win.winfo_reqwidth(), win.winfo_reqheight())
+    except Exception:
+        return False
+
+
 def fit_on_screen(win, root, vertical=1 / 3):
     """Place `win` centrée sur la fenêtre principale, entièrement dans la zone utile de son écran ; si
     elle est plus grande que l'écran, elle est réduite à sa taille. Renvoie (x, y, w, h)."""
@@ -113,12 +124,38 @@ def fit_on_screen(win, root, vertical=1 / 3):
     x = rx + (rw - w) // 2
     y = ry + int(max(0, rh - h) * vertical)
     x, y = clamp_into(x, y, w, h + _TITLE_BAR_PX, (ax, ay, aw, ah))
-    win.geometry(f"{w}x{h}+{x}+{y}")
+    # 2.15.1 — la taille n'est imposée que si la fenêtre doit être réduite (plus grande que l'écran) ou si
+    # elle avait déjà une taille fixée. Imposer la taille d'une fenêtre encore vide la figeait à cette
+    # taille : historique des cartes réduit à une colonne étroite (capture F4NMK du 29/11).
+    if resized or _has_fixed_size(win):
+        win.geometry(f"{w}x{h}+{x}+{y}")
+    else:
+        win.geometry(f"+{x}+{y}")
+    try:
+        win._placement_size = (w, h)
+    except Exception:
+        pass
     try:
         win.minsize(min(win.minsize()[0], w), min(win.minsize()[1], h))
     except Exception:
         pass
     return x, y, w, h, resized
+
+
+def _recentre_once(win, root, vertical):
+    """2.15.1 — Une fois le contenu déployé, la fenêtre a sa vraie taille : on la recentre (une seule fois,
+    à l'ouverture) si elle a nettement grandi depuis son placement."""
+    try:
+        if not win.winfo_exists() or not win.winfo_ismapped():
+            return
+        pw, ph = getattr(win, "_placement_size", (0, 0))
+        w, h = win.winfo_width(), win.winfo_height()
+        if w > pw + 40 or h > ph + 40:
+            fit_on_screen(win, root, vertical)
+        else:
+            _recheck(win, root, vertical)
+    except Exception:
+        pass
 
 
 def _recheck(win, root, vertical):
@@ -157,11 +194,11 @@ def show_over_root(win, root, vertical=1 / 3):
         win.focus_force()
     except Exception:
         pass
-    for delay in (200, 900):
-        try:
-            win.after(delay, lambda: _recheck(win, root, vertical))
-        except Exception:
-            pass
+    try:
+        win.after(200, lambda: _recentre_once(win, root, vertical))
+        win.after(900, lambda: _recheck(win, root, vertical))
+    except Exception:
+        pass
     return x, y
 
 

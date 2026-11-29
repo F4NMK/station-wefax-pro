@@ -3588,6 +3588,51 @@ def test_2150(app, root):
     )
 
 
+def test_2151(app, root):
+    """2.15.1 — START / STOP / phasage repérés sur l'image quand le démodulateur ne les reconnaît pas."""
+    print("2.15.1 — START, STOP et phasage repérés sur l'image")
+    from wefax_station.core.apt_protocol import AptImageDetector, phasing_offset
+
+    rng = np.random.default_rng(7)
+    chart = np.asarray(app.reference_sim_chart, dtype=np.float64)
+    w = chart.shape[1]
+    x = np.arange(w)
+
+    def tone(cycles, n):  # salve APT tracée : bandes verticales, très bruitées (SNR faible)
+        row = 128 + 120 * np.sign(np.sin(2 * np.pi * cycles * x / w))
+        return np.clip(row[None, :] + rng.normal(0, 90, (n, w)), 0, 255)
+
+    noisy = np.clip(chart + rng.normal(0, 40, chart.shape), 0, 255)
+    seq = np.vstack([noisy[:700], tone(225, 12), np.full((80, w), 30.0), tone(150, 10)])
+    det = AptImageDetector()
+    hits = []
+    for i, row in enumerate(seq):
+        r = det.update(row, i + 1)
+        if r:
+            hits.append((i, r))
+    det2 = AptImageDetector()
+    false = [i for i, row in enumerate(noisy) if det2.update(row, i + 1)]
+    check(
+        "STOP et START noyés dans le bruit repérés sur l'image ; aucune fausse détection sur une carte bruitée",
+        # (en réception, la feuille est close ou renouvelée dès la première détection)
+        [h[1] for h in hits][:1] == ["STOP"] and 700 <= hits[0][0] <= 712
+        and any(h[1] == "START" and 792 <= h[0] <= 802 for h in hits) and not false,
+        f"{hits} ; fausses {false[:5]}",
+    )
+    # phasage : 60 lignes noires avec une impulsion blanche de 5 % à la colonne 1393, précédées d'un reste de START
+    ph = np.full((60, w), 20.0)
+    ph[:, 1393 : 1393 + 90] = 240
+    ph = np.clip(ph + rng.normal(0, 50, ph.shape), 0, 255)
+    head = np.vstack([tone(150, 4), ph, noisy[:60]])
+    start, end = phasing_offset(head)
+    sat = np.clip(rng.normal(60, 30, (120, w)), 0, 255)
+    check(
+        "Phasage repéré sur l'image : début d'impulsion et fin du phasage trouvés ; image sombre sans impulsion ignorée",
+        start is not None and abs(start - 1393) <= 6 and 62 <= end <= 66 and phasing_offset(sat)[0] is None,
+        f"impulsion {start}, fin {end}",
+    )
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3673,6 +3718,7 @@ def main():
             test_2146,
             test_2148,
             test_2150,
+            test_2151,
             test_scan,
             test_ui,
         )
