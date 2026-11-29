@@ -23,7 +23,13 @@ from wefax_station.weather.geometry import estimate_geometry
 from wefax_station.weather.reliability import WeatherReliabilityEstimator
 from wefax_station.dsp.chart_restore import find_wrap_cut
 from wefax_station.core.chart_sheet import ChartSheet
-from wefax_station.core.wefax_receiver import ARRIVAL_GRACE_S, ListeningClock, chart_is_fragment, signal_lost_limit
+from wefax_station.core.wefax_receiver import (
+    ARRIVAL_GRACE_S,
+    LineSlicer,
+    ListeningClock,
+    chart_is_fragment,
+    signal_lost_limit,
+)
 from wefax_station.core.chart_archive import finalize_sheet_geometry, reliable_pixels_pct, write_chart_files
 from wefax_station.core.apt_protocol import AptTracker, AptImageDetector, TONE_LINES, phasing_offset, phase_run_is_steady  # noqa: F401
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
@@ -59,6 +65,20 @@ class ReceptionMixin:
             lambda self, v: setattr(self._apt_obj(), attr, v),
         )
 
+    def _slicer(self):
+        sl = self.__dict__.get("slicer")
+        if sl is None:
+            sl = self.__dict__["slicer"] = LineSlicer()
+        return sl
+
+    # 2.15.7 — découpe de l'audio en lignes : core/wefax_receiver.LineSlicer (anciens noms conservés)
+    rx_sample_accumulator = property(
+        lambda self: self._slicer().acc, lambda self, v: setattr(self._slicer(), "acc", np.asarray(v, np.float32))
+    )
+    rx_fractional_rem = property(
+        lambda self: self._slicer().frac, lambda self, v: setattr(self._slicer(), "frac", float(v))
+    )
+
     apt_start_hits = _apt_alias("start_hits")
     apt_stop_hits = _apt_alias("stop_hits")
     _start_window = _apt_alias("start_window")
@@ -90,9 +110,7 @@ class ReceptionMixin:
                 except Exception:
                     break
             self.log_event("⚠️ Retard de traitement > 30 s : audio le plus ancien abandonné")
-        max_acc = int(self.audio_fs * 30.0)
-        if hasattr(self, "rx_sample_accumulator") and len(self.rx_sample_accumulator) > max_acc:
-            self.rx_sample_accumulator = self.rx_sample_accumulator[-max_acc:]
+        self._slicer().cap(int(self.audio_fs * 30.0))
 
         arb = getattr(self, "hybrid_arbiter", None)
         if arb is not None:
@@ -243,7 +261,7 @@ class ReceptionMixin:
                         break
                 if chunks:
                     new_audio = np.concatenate(chunks)
-                    self.rx_sample_accumulator = np.concatenate([self.rx_sample_accumulator, new_audio])
+                    self._slicer().push(new_audio)
             elif getattr(self, "demo_enabled", False):
                 if self.rx_decoding_active and self.rx_sheet_initialized_for_live:
                     ref_h = self.reference_sim_chart.shape[0]
@@ -251,7 +269,7 @@ class ReceptionMixin:
                     n_gen = int(round(exact_samples_per_line))
                     sim_audio = self.dsp.synthesize_wefax_fm_line(sim_line_px, n_gen)
                     self.audio_ring = sim_audio
-                    self.rx_sample_accumulator = np.concatenate([self.rx_sample_accumulator, sim_audio])
+                    self._slicer().push(sim_audio)
 
             if self.audio_live_connected or (self.rx_decoding_active and self.rx_sheet_initialized_for_live):
                 spec_info = self.dsp.analyze_live_audio_spectrum(
@@ -273,12 +291,9 @@ class ReceptionMixin:
                     self._set_wefax_protocol_stage("TEST_NOIR")
 
             lines_decoded_this_tick = 0
-            while len(self.rx_sample_accumulator) >= int(exact_samples_per_line):
-                n_take = int(exact_samples_per_line + self.rx_fractional_rem)
-                self.rx_fractional_rem = (exact_samples_per_line + self.rx_fractional_rem) - n_take
-
-                line_audio = self.rx_sample_accumulator[:n_take]
-                self.rx_sample_accumulator = self.rx_sample_accumulator[n_take:]
+            slicer = self._slicer()
+            while slicer.ready(exact_samples_per_line):
+                line_audio = slicer.next_line(exact_samples_per_line)
 
                 signal_above_squelch = (self.current_snr_db >= self.snr_squelch_threshold_db) or (
                     not self.audio_live_connected
@@ -655,10 +670,7 @@ class ReceptionMixin:
                         if self.rx_current_line >= 25 and (self.rx_current_line % 25 == 0):
                             self._live_restore()
                 else:
-                    if len(self.rx_sample_accumulator) > int(exact_samples_per_line * 2):
-                        self.rx_sample_accumulator = self.rx_sample_accumulator[
-                            -int(exact_samples_per_line) :
-                        ]
+                    slicer.trim_backlog(exact_samples_per_line)
                     break
 
             if lines_decoded_this_tick > 0:

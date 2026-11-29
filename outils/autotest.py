@@ -3916,6 +3916,17 @@ def test_2157(app, root):
         except ValueError as exc:
             app._report_loop_error("boucle d'essai", exc)
     lines = [x for x in LOG[n0:] if "boucle d'essai" in x]
+    from wefax_station.core.wefax_receiver import LineSlicer
+
+    sl = LineSlicer()
+    spl = 22050.1654
+    sl.push(np.zeros(int(spl * 100) + 10, np.float32))
+    taken = []
+    while sl.ready(spl):
+        taken.append(len(sl.next_line(spl)))
+    check("Découpe en lignes sans interface : 100 lignes, reste fractionnaire reporté (pas de dérive)",
+          len(taken) == 100 and abs(sum(taken) - spl * 100) < 1.0 and app.rx_sample_accumulator is app._slicer().acc,
+          f"{len(taken)} lignes, {sum(taken)} échantillons pour {spl * 100:.1f}")
     check("Erreur répétée d'une boucle : une ligne avec son emplacement, pas 50", len(lines) == 1 and "File " in lines[0],
           lines[0] if lines else "rien")
 

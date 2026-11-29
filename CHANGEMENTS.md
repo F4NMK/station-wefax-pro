@@ -28,7 +28,7 @@
 
 ## Séparation logique / interface, étape 3 commencée
 * `core/wefax_receiver.py` : règles de carte partielle, délai de fin de carte sans signal, suivi de
-  l'écoute ; testés sans écran.
+  l'écoute, découpe de l'audio en lignes (`LineSlicer`, reste fractionnaire reporté) ; testés sans écran.
 
 # Version 2.15.6 (29/11/2026) — scans une bande après l'autre ; archivage sans interface
 
