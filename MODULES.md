@@ -31,7 +31,7 @@ au vert, rien de visible ne change.
 | 1 | Feuille de réception : `core/chart_sheet.py` (`ChartSheet` : image, confiance, ligne, origine, recadrages, sauts de ligne) | fait (2.15.0) |
 | 2 | Protocole APT : `core/apt_protocol.py` (`AptTracker` : START, phasage en cours de carte, STOP) | fait (2.15.0) |
 | 3 | Boucle de réception : découpe de l'audio en lignes, démodulation, fins de carte (porteuse, silence, structure perdue) → `core/wefax_receiver.py`, qui émet des événements (ligne tracée, carte commencée, carte terminée, message) | à faire |
-| 4 | Restauration en direct dans un fil de calcul (aujourd'hui toutes les 25 lignes sur le fil de l'interface) | à faire |
+| 4 | Restauration en direct dans un fil de calcul (toutes les 25 lignes sur le fil de l'interface ; depuis 2.15.2 par bande, coût constant ~0,1 s : `chart_restore.restore_live_band`) | en partie |
 | 5 | Archivage d'une carte terminée (géométrie, fichiers, fiche JSON) → `core/chart_archive.py` | à faire |
 | 6 | Automatismes radio (P.AMP, gain RF, suivi VFO) et planification : contrôleur sans interface, l'interface ne fait qu'afficher | à faire |
 | 7 | Interface Qt mince sur ce noyau, en parallèle de Tkinter, même autotest | à faire |

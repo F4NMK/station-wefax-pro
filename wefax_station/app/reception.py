@@ -639,23 +639,9 @@ class ReceptionMixin:
                             and self.rx_current_line in (300, 600, 900)
                         ):
                             self._live_recenter_chart()
-                        # Restauration 2D temps réel toutes les 25 lignes
+                        # Restauration 2D temps réel toutes les 25 lignes (par bande, 2.15.2)
                         if self.rx_current_line >= 25 and (self.rx_current_line % 25 == 0):
-                            sub = self.raw_wefax_img[: self.rx_current_line, :].copy()
-                            sl = float(self.sld_slant.get())
-                            if abs(sl) > 1e-6:
-                                for rownum in range(len(sub)):
-                                    sub[rownum] = np.roll(sub[rownum], -int(round(rownum * sl * 25.0)))
-                            csub = None
-                            if abs(sl) <= 1e-6 and hasattr(self, "rx_confidence_img"):
-                                csub = self.rx_confidence_img[: self.rx_current_line]
-                            self.processed_wefax_img[: self.rx_current_line, :] = self.dsp.restore_image_v1_9(
-                                sub,
-                                use_fft_notch=self.fft_notch_var.get(),
-                                use_structure_tensor=self.tensor_var.get(),
-                                use_adaptive_bin=self.adapt_bin_var.get(),
-                                conf=csub,
-                            )
+                            self._live_restore()
                 else:
                     if len(self.rx_sample_accumulator) > int(exact_samples_per_line * 2):
                         self.rx_sample_accumulator = self.rx_sample_accumulator[
@@ -1084,6 +1070,30 @@ class ReceptionMixin:
 
     SLANT_MIN_PX_PER_LINE = 0.008  # en dessous (< 10 px sur une carte) : pente non corrigée
     SLANT_MIN_LINES = 400
+
+    def _live_restore(self):
+        """Aperçu restauré en direct : seule la fin de la carte est retraitée (dsp/chart_restore.restore_live_band)."""
+        from wefax_station.dsp.chart_restore import restore_live_band
+
+        sl = float(self.sld_slant.get())
+        conf = None
+        if abs(sl) <= 1e-6 and hasattr(self, "rx_confidence_img"):
+            conf = self.rx_confidence_img
+
+        def run(sub, csub, s0):
+            sub = sub.copy()
+            if abs(sl) > 1e-6:
+                for k in range(len(sub)):
+                    sub[k] = np.roll(sub[k], -int(round((s0 + k) * sl * 25.0)))
+            return self.dsp.restore_image_v1_9(
+                sub,
+                use_fft_notch=self.fft_notch_var.get(),
+                use_structure_tensor=self.tensor_var.get(),
+                use_adaptive_bin=self.adapt_bin_var.get(),
+                conf=csub,
+            )
+
+        restore_live_band(self.raw_wefax_img, conf, self.processed_wefax_img, self.rx_current_line, restore=run)
 
     def _finalize_geometry_and_save(self, trigger_reason="Fin de carte"):
         # Pente : mesurée sur toute la hauteur de la carte. L'horloge est déjà suivie par le démodulateur ;

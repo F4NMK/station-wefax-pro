@@ -19,6 +19,10 @@ import cv2
 import numpy as np
 
 
+INPAINT_CONF = 0.12
+INPAINT_RADIUS = 3
+
+
 def repair_low_confidence(img, conf, threshold=0.35, sigma_rows=1.6):
     """Remplace les pixels peu fiables par la moyenne verticale pondérée par la confiance des voisins."""
     f = np.asarray(img, dtype=np.float32)
@@ -38,7 +42,17 @@ def repair_low_confidence(img, conf, threshold=0.35, sigma_rows=1.6):
     # seuil bas (0,35) : au-dessus, le pixel est gardé tel quel. Un seuil plus haut effaçait des traits
     # horizontaux fins réels reçus faiblement (isobares GYA4 du 15/11 coupées en tirets).
     mix = np.clip((threshold - c) / threshold, 0.0, 1.0)  # 0 si fiable, 1 si confiance nulle
-    return f * (1.0 - mix) + est * mix
+    out = f * (1.0 - mix) + est * mix
+    # 2.15.2 — pixels quasiment perdus (creux de fading) : reconstruction par diffusion (Navier-Stokes)
+    # à partir de TOUS les voisins fiables, pas seulement de la verticale, ce qui prolonge mieux les
+    # traits obliques et les chiffres. Banc HF (2 graines) : fading modéré + 8 dB 0,747 → 0,751 (détail
+    # 0,363 → 0,373), flutter 0,853 → 0,857 ; signal propre et bruit seul inchangés. Gain modeste mais
+    # régulier ; un pixel fiable n'est toujours pas modifié.
+    lost = (c < INPAINT_CONF).astype(np.uint8)
+    if lost.any() and lost.mean() < 0.6:
+        rec = cv2.inpaint(np.clip(f, 0, 255).astype(np.uint8), lost, INPAINT_RADIUS, cv2.INPAINT_NS)
+        out = np.where(lost > 0, rec.astype(np.float32), out)
+    return out
 
 
 def destripe_rows(f, strength=0.85):
@@ -225,6 +239,29 @@ def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, den
     if binarize:
         out = cv2.adaptiveThreshold(out, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 25, 10)
     return out
+
+
+# 2.15.2 — restauration EN DIRECT par bande. L'aperçu était recalculé sur toute la carte reçue toutes les
+# 25 lignes : 1,8 s pour 2400 lignes sur le banc, de plus en plus long au fil de la carte et sur le fil de
+# l'interface. Toutes les étapes sont locales (noyaux ≤ 31 lignes) : on ne retraite que les dernières
+# lignes avec un contexte de LIVE_CONTEXT lignes au-dessus, et on recolle la moitié basse du contexte
+# (calculée la fois précédente sans les lignes du dessous). Coût constant (~0,1 s). L'image enregistrée
+# en fin de carte reste restaurée d'un seul tenant.
+LIVE_CONTEXT = 96
+
+
+def restore_live_band(raw, conf, processed, line, step=25, context=LIVE_CONTEXT, restore=None, **kw):
+    """Met à jour processed[:line] à partir de raw[:line] en ne retraitant que la fin. Renvoie la 1re ligne écrite."""
+    line = int(min(line, len(raw), len(processed)))
+    if line <= 0:
+        return 0
+    s0 = max(0, line - step - context)
+    p0 = max(0, line - step - context // 2)
+    c = None if conf is None else conf[s0:line]
+    fn = restore if restore is not None else (lambda a, cc, _s0: restore_chart(a, cc, **kw))
+    out = fn(raw[s0:line], c, s0)  # s0 : rang absolu de la 1re ligne (correction d'inclinaison)
+    processed[p0:line] = out[p0 - s0 :]
+    return p0
 
 
 # ---------------------------------------------------------------------------------- recadrage

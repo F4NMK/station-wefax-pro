@@ -1,3 +1,38 @@
+# Version 2.15.2 (29/11/2026) — netteté des cartes : diagnostic, aperçu en direct, pixels perdus
+
+## Diagnostic (« qualité et netteté très mauvaises »)
+* Mesuré sur les cartes du 28-29/11 (fiches JSON) : ce sont les cartes à signal faible ou en fading qui sont
+  mauvaises, pas la chaîne de traitement. SNR d'enveloppe : DDH3 3 855 kHz 0,8 à 8 dB (55 à 70 % de pixels
+  fiables) ; DDK3 7 880 kHz 0,4 à 13,5 dB (73 à 91 %) ; DDK6 13 882,5 kHz 16,7 dB (97 %, carte nette).
+  Filtre vidéo resté au profil le plus étroit (0) sur toutes ces cartes, ce qui est le bon choix à ce SNR.
+* Banc HF (carte DDK6 réelle émise puis décodée, 2 graines), corrélation carte restaurée / émise :
+  - courbe de tons plus douce (seuil d'encre 120 ou 100 au lieu de 150) : rien de mieux, un peu moins bien
+    dans le bruit (8 dB : 0,934 → 0,932 / 0,930) ;
+  - accentuation réduite de moitié : mieux en fading (0,763 → 0,772), moins bien dans le bruit
+    (14 dB 0,950 → 0,948) : pas de réglage meilleur partout, inchangé ;
+  - débruitage NLM plus fort (bruit mesuré entre lignes, gabarit 7×7, lissage vertical) : toujours moins
+    bien (3 dB : 0,893 → 0,865 à 0,826). Le réglage actuel est le meilleur des essais ;
+  - démodulateur à double filtre 1 500 / 2 300 Hz à la place du discriminateur : moins bon partout
+    (5 dB : 0,835 → 0,812 en image brute). Le discriminateur actuel est conservé ;
+  - égaliseur (CMA, essai précédent) : abandonné, il dégradait.
+* Conclusion : avec un seul récepteur, la chaîne est proche de ce que le signal permet ; la perte vient du
+  SNR et du fading multitrajet. Ce que confirment les cartes du 29/11 : DDH3 de 07:24 (0,8 dB) illisible par
+  endroits, DDK6 du 28/11 (16,7 dB) nette. Résultats du banc = simulateur ; seule la comparaison entre
+  stations vient des cartes réelles.
+
+## Pixels perdus reconstruits par diffusion
+* `chart_restore.repair_low_confidence` : les pixels de confiance < 0,12 (creux de fading) sont reconstruits
+  à partir de tous leurs voisins fiables (cv2.inpaint, Navier-Stokes), plus seulement de la verticale :
+  traits obliques et chiffres mieux prolongés. Banc : fading + 8 dB 0,747 → 0,751 (détail 0,363 → 0,373),
+  flutter 0,853 → 0,857 ; propre et bruit seul inchangés. Un pixel fiable n'est jamais modifié.
+
+## Aperçu restauré en direct : coût constant
+* L'aperçu était restauré sur toute la carte reçue toutes les 25 lignes, sur le fil de l'interface :
+  1,8 s par passage à 2 400 lignes sur le banc, et de plus en plus long au fil de la carte. Désormais seule
+  la fin est retraitée (contexte de 96 lignes) : ~0,1 s quel que soit l'avancement. Écart moyen avec la
+  restauration complète : 0,3 niveau sur l'autotest, aucune couture visible sur la réception en cours du
+  29/11. L'image enregistrée en fin de carte reste restaurée d'un seul tenant (inchangée).
+
 # Version 2.15.1 (29/11/2026) — START/STOP/phasage repérés sur l'image, historique lisible
 
 ## Deux cartes fusionnées (DDH3 du 29/11, 07:04 UTC)

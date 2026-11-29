@@ -3633,6 +3633,45 @@ def test_2151(app, root):
     )
 
 
+def test_2152(app, root):
+    """2.15.2 — aperçu restauré par bande (coût constant) et reconstruction des pixels perdus."""
+    print("2.15.2 — restauration en direct par bande, pixels perdus reconstruits")
+    import time as _t
+    from wefax_station.dsp.chart_restore import restore_chart, restore_live_band, repair_low_confidence
+
+    rng = np.random.default_rng(11)
+    chart = np.asarray(app.reference_sim_chart, dtype=np.float64)
+    raw = np.vstack([chart] * 3)[:900]
+    raw = np.clip(raw + rng.normal(0, 18, raw.shape), 0, 255).astype(np.uint8)
+    conf = (np.clip(rng.normal(0.75, 0.2, raw.shape), 0, 1) * 255).astype(np.uint8)
+    proc = np.full_like(raw, 255)
+    costs = []
+    for line in range(25, len(raw) + 1, 25):
+        t0 = _t.perf_counter()
+        restore_live_band(raw, conf, proc, line)
+        costs.append(_t.perf_counter() - t0)
+    full = restore_chart(raw, conf)
+    diff = np.abs(full.astype(int) - proc.astype(int)).mean()
+    first, last = np.mean(costs[:4]), np.mean(costs[-4:])
+    check(
+        "Aperçu par bande : coût constant au fil de la carte et rendu proche de la restauration complète",
+        last < 2.0 * first + 0.02 and diff < 8.0 and proc.min() < 128,
+        f"début {first*1000:.0f} ms, fin {last*1000:.0f} ms, écart moyen {diff:.1f}",
+    )
+    # trou de fading : 3 lignes perdues au milieu d'un trait oblique
+    img = np.full((40, 120), 245.0)
+    for y in range(40):
+        img[y, 20 + 2 * y : 24 + 2 * y] = 20.0
+    c = np.ones_like(img)
+    lost = img.copy()
+    lost[18:21] = 128.0
+    c[18:21] = 0.0
+    rec = repair_low_confidence(lost, c)
+    err = np.abs(rec[18:21] - img[18:21]).mean()
+    check("Lignes perdues reconstruites le long d'un trait oblique ; pixels fiables intacts",
+          err < 25.0 and np.array_equal(rec[:18], img[:18]), f"écart {err:.1f}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3719,6 +3758,7 @@ def main():
             test_2148,
             test_2150,
             test_2151,
+            test_2152,
             test_scan,
             test_ui,
         )
