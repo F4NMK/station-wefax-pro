@@ -218,6 +218,31 @@ class LifecycleMixin:
         except OSError as exc:
             self._append_log_widget("ERREUR journal disque : " + str(exc))
 
+    # ------------------------------------------------- 2.15.7 : erreurs des boucles
+    LOOP_ERROR_REPEAT_S = 60.0
+
+    def _report_loop_error(self, where, exc):
+        """Erreur dans une boucle périodique (réception, interface, arbitre). La 1re occurrence est écrite avec
+        sa pile d'appels (diagnostic) ; la même erreur répétée n'est rappelée qu'une fois par minute avec son
+        nombre d'occurrences, au lieu d'une ligne toutes les 180 ms qui noyait le journal."""
+        import traceback
+
+        key = (where, type(exc).__name__, str(exc)[:120])
+        seen = self.__dict__.setdefault("_loop_errors", {})
+        now = time.monotonic()
+        first, last, count = seen.get(key, (None, 0.0, 0))
+        count += 1
+        if first is None:
+            seen[key] = (now, now, count)
+            tb = traceback.format_exc().strip().splitlines()
+            where_line = next((ln.strip() for ln in reversed(tb) if ln.strip().startswith("File ")), "")
+            self.log_event(f"ERREUR {where} : {exc!r} ({where_line})")
+        elif now - last >= self.LOOP_ERROR_REPEAT_S:
+            seen[key] = (first, now, 0)
+            self.log_event(f"ERREUR {where} (répétée {count} fois depuis 1 min) : {exc!r}")
+        else:
+            seen[key] = (first, last, count)
+
     # ------------------------------------------------- événements / périodiques
     def _pump_events(self):
         for _ in range(30):
@@ -228,7 +253,7 @@ class LifecycleMixin:
             try:
                 action()
             except Exception as exc:
-                self.log_event("ERREUR interface : " + repr(exc))
+                self._report_loop_error("interface", exc)
         if not self.closing:
             self.root.after(100, self._pump_events)
 
@@ -251,7 +276,7 @@ class LifecycleMixin:
                 if hasattr(self, "bulletins_ui"):
                     self.bulletins_ui.refresh_status()
             except Exception as exc:
-                self.log_event("Arbitre hybride : " + repr(exc))
+                self._report_loop_error("arbitre hybride", exc)
         return res
 
     # ------------------------------------------------------------------ 2.10.0 : aperçu du secteur

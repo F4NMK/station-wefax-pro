@@ -53,7 +53,7 @@ class AptTracker:
     def start_step(self, tone, line, waiting_after_stop):
         """Une ligne observée. Renvoie True quand un START est confirmé (une seule fois par salve)."""
         is_start = tone == "START_576"
-        self.start_window = (self.start_window + [1 if is_start else 0])[-6:]
+        self.start_window = (self.start_window + [1 if is_start else 0])[-8:]
         if is_start:
             self.start_absent_lines = 0
             self.start_hits += 1
@@ -64,6 +64,11 @@ class AptTracker:
                 self.start_burst_handled = False
         in_mid_chart = (MID_CHART[0] <= line <= MID_CHART[1]) and not waiting_after_stop
         confirmed = (self.start_hits >= 5) if in_mid_chart else (self.start_hits >= 3 or sum(self.start_window[-4:]) >= 3)
+        # 2.15.7 — après un STOP (ou feuille vide), un START est attendu : 4 lignes START sur les 8 dernières
+        # suffisent. Le 29/11 à 19:04 (DDH3, 3,8 MHz) la salve alternait START / rien d'une ligne à l'autre :
+        # jamais 3 de suite, la carte suivante a été prise « sans START ».
+        if not confirmed and (waiting_after_stop or line == 0):
+            confirmed = sum(self.start_window[-8:]) >= 4
         if confirmed and not self.start_burst_handled:
             self.start_burst_handled = True
             self.start_hits = max(3, self.start_hits)
@@ -162,14 +167,15 @@ class AptImageDetector:
     def reset(self):
         self.rows = []
 
-    def update(self, row, line):
-        """`row` : ligne tracée ; `line` : nombre de lignes de la feuille. Renvoie "STOP", "START" ou None."""
+    def update(self, row, line, min_line=TONE_MIN_LINE, names=("STOP", "START")):
+        """`row` : ligne tracée ; `line` : nombre de lignes de la feuille. Renvoie "STOP", "START" ou None.
+        2.15.7 — `min_line=0, names=("START",)` : salve START cherchée pendant l'attente après un STOP."""
         import numpy as np
 
         self.rows = (self.rows + [np.asarray(row, dtype=np.float64)])[-TONE_LINES:]
-        if line < TONE_MIN_LINE or len(self.rows) < TONE_LINES:
+        if line < min_line or len(self.rows) < TONE_LINES:
             return None
-        for name in ("STOP", "START"):
+        for name in names:
             total, thirds = tone_score(self.rows, name)
             if total >= TONE_RATIO and all(t >= TONE_SEGMENT_RATIO for t in thirds):
                 self.rows = []

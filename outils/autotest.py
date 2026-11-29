@@ -3866,6 +3866,60 @@ def test_2156b(app, root):
           str(meta.get("files")))
 
 
+def test_2157(app, root):
+    """2.15.7 — cartes tronquées : arrivée en cours de carte, START hachuré par le fading."""
+    print("2.15.7 — cartes prises en cours de route, START après un STOP")
+    from wefax_station.core.apt_protocol import AptImageDetector, AptTracker
+    from wefax_station.core.wefax_receiver import ListeningClock, chart_is_fragment
+
+    now = [1000.0]
+    clk = ListeningClock(clock=lambda: now[0])
+    clk.tick(False, 8040.0)  # reprise du décodage à 17:01:25
+    now[0] += 8.0
+    clk.tick(True, 8040.0)
+    clk.line_traced()  # tracé à 17:01:33
+    h1 = clk.heard_before_trace_s()
+    gya = chart_is_fragment(1160, False, h1)
+    clk.sheet_reset()
+    now[0] += 97.0  # STOP à 19:02:24, carte suivante tracée à 19:04:09 sans START confirmé
+    clk.tick(True, 8040.0)
+    clk.line_traced()
+    h2 = clk.heard_before_trace_s()
+    ok_next = not chart_is_fragment(1200, False, h2)
+    clk.tick(True, 3855.0)  # QSY : l'écoute repart de zéro
+    check("Arrivée en cours de carte (tracé 8 s après la reprise) : carte partielle même à 1 160 lignes ; "
+          "à l'écoute depuis 105 s : carte complète",
+          gya and ok_next and abs(h1 - 8.0) < 0.01 and clk.since == now[0], f"{h1:.0f} s / {h2:.0f} s")
+
+    a = AptTracker()
+    pattern = ["START_576", None] * 5
+    got = [a.start_step(t, 0, True) for t in pattern]
+    b = AptTracker()
+    mid = [b.start_step(t, 500, False) for t in pattern]
+    check("START alterné START / rien après un STOP (DDH3 19:04) : confirmé ; même motif en pleine carte : ignoré",
+          any(got) and sum(got) == 1 and not any(mid), f"{got} / {mid}")
+
+    x = np.arange(1809)
+    start_row = np.where(np.sin(2 * np.pi * 150 * x / 1809) > 0, 255.0, 0.0)
+    det = AptImageDetector()
+    res = [det.update(start_row, 0, min_line=0, names=("START",)) for _ in range(6)]
+    det2 = AptImageDetector()
+    chart = np.asarray(app.reference_sim_chart, dtype=np.float64)
+    res2 = [det2.update(chart[k], 0, min_line=0, names=("START",)) for k in range(40)]
+    check("Salve START lue sur l'image pendant l'attente ; une carte ordinaire n'est pas prise pour un START",
+          res[-1] == "START" and not any(res2), f"{res} / {sum(1 for r in res2 if r)}")
+
+    n0 = len(LOG)
+    for _ in range(50):
+        try:
+            raise ValueError("essai")
+        except ValueError as exc:
+            app._report_loop_error("boucle d'essai", exc)
+    lines = [x for x in LOG[n0:] if "boucle d'essai" in x]
+    check("Erreur répétée d'une boucle : une ligne avec son emplacement, pas 50", len(lines) == 1 and "File " in lines[0],
+          lines[0] if lines else "rien")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3958,6 +4012,7 @@ def main():
             test_2155,
             test_2156,
             test_2156b,
+            test_2157,
             test_scan,
             test_ui,
         )

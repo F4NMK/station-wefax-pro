@@ -1,3 +1,35 @@
+# Version 2.15.7 (29/11/2026) — cartes tronquées, START hachuré, erreurs des boucles
+
+## Cartes prises en cours de route rangées parmi les cartes complètes
+* Constaté (journaux du 29/11) : la carte GYA3 de 17:11 (1 160 lignes, sans START) est rangée dans
+  « cartes » alors que son haut manque. Le décodage avait été repris à 17:01:25 et le tracé a commencé
+  8 s plus tard, au milieu de la carte. La règle ne regardait que la longueur (92 % de 1 250 lignes =
+  1 150) : une carte Northwood (≈ 1 300 lignes) prise 1 min 30 après son début passait.
+* Nouveau : le logiciel note depuis quand il écoute la fréquence sans interruption (QSY, scan, reprise du
+  décodage ou audio absent remettent ce compteur à zéro). Tracé commencé moins de 25 s après l'arrivée et
+  sans START : haut manquant, carte rangée dans « partielles », quelle que soit sa longueur. À l'écoute
+  depuis plus longtemps (START manqué par fading, le haut est là) : règle des cartes avec START. Le
+  journal dit pourquoi une carte est jugée incomplète.
+
+## START hachuré par le fading
+* Le 29/11 à 19:04 (DDH3, 3,8 MHz), juste après un STOP, la salve START alternait START / rien d'une ligne
+  à l'autre : jamais 3 lignes de suite, START non confirmé, carte prise « sans START ». Après un STOP (ou
+  sur feuille vide), 4 lignes START sur les 8 dernières suffisent désormais ; en pleine carte, la règle
+  stricte (5 de suite) est inchangée.
+* Pendant l'attente après un STOP, la salve START est aussi cherchée sur l'image (même détecteur que
+  2.15.1), au cas où le démodulateur ne la confirme pas.
+
+## Robustesse
+* Erreur dans une boucle périodique (réception, RTTY, interface, arbitre) : la 1re occurrence est écrite
+  avec l'endroit du code en cause ; la même erreur répétée n'est rappelée qu'une fois par minute avec son
+  nombre, au lieu d'une ligne toutes les 180 ms.
+* Aucun message d'erreur ni blocage de l'interface dans les journaux du 29/11 (enregistreur de blocages :
+  uniquement des lignes « vivant »).
+
+## Séparation logique / interface, étape 3 commencée
+* `core/wefax_receiver.py` : règles de carte partielle, délai de fin de carte sans signal, suivi de
+  l'écoute ; testés sans écran.
+
 # Version 2.15.6 (29/11/2026) — scans une bande après l'autre ; archivage sans interface
 
 ## Scans : une bande après l'autre, WEFAX et RTTY ensemble

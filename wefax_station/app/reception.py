@@ -23,6 +23,7 @@ from wefax_station.weather.geometry import estimate_geometry
 from wefax_station.weather.reliability import WeatherReliabilityEstimator
 from wefax_station.dsp.chart_restore import find_wrap_cut
 from wefax_station.core.chart_sheet import ChartSheet
+from wefax_station.core.wefax_receiver import ARRIVAL_GRACE_S, ListeningClock, chart_is_fragment, signal_lost_limit
 from wefax_station.core.chart_archive import finalize_sheet_geometry, reliable_pixels_pct, write_chart_files
 from wefax_station.core.apt_protocol import AptTracker, AptImageDetector, TONE_LINES, phasing_offset, phase_run_is_steady  # noqa: F401
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
@@ -145,7 +146,7 @@ class ReceptionMixin:
                     if hasattr(self, "bulletins_ui"):
                         self.bulletins_ui.refresh_status()
             except Exception as exc:
-                self.log_event("ERREUR boucle RTTY : " + repr(exc))
+                self._report_loop_error("boucle RTTY", exc)
             # 2.8.5 — en mode bulletins, le bandeau ne parle plus de carte (« WEFAX non identifié ») : il dit
             # ce que fait réellement le poste.
             b = getattr(self, "rx_step_banner", None)
@@ -219,6 +220,7 @@ class ReceptionMixin:
            en attente (`waiting_after_stop = True`) jusqu'au prochain vrai START/PHASE pour ne jamais empiler deux cartes.
         """
         try:
+            self._tick_listening_clock()
             if self.carrier_scan_active or getattr(self, "connection_busy", False):
                 while not self.rx_audio_queue.empty():
                     try:
@@ -438,6 +440,22 @@ class ReceptionMixin:
                     # START/PHASE — sauf si une vraie carte est déjà en cours (START manqué pendant un fading) :
                     # 8 lignes consécutives avec la structure d'une carte.
                     if getattr(self, "waiting_after_stop", False):
+                        # 2.15.7 — salve START lue sur l'image pendant l'attente (démodulateur trop gêné par le
+                        # fading pour la confirmer) : la carte suivante est prise avec son haut.
+                        wait_det = self.__dict__.setdefault("_apt_wait_image", AptImageDetector())
+                        if self.rx_decoding_active and wait_det.update(px_row, 0, min_line=0, names=("START",)):
+                            self.log_event(
+                                "🔔 APT START repéré sur l'image pendant l'attente (non confirmé par le démodulateur) : "
+                                "nouvelle feuille."
+                            )
+                            self.waiting_after_stop = False
+                            self.pin_completed = False
+                            self._reset_blank_rx_sheet()
+                            self.rx_image_armed = True
+                            self.rx_sheet_had_start = True
+                            self._auto_record_chart_start()
+                            self._mark_banner_step("START", "START repere sur l'image")
+                            continue
                         if image_evidence and self.rx_decoding_active and signal_above_squelch:
                             self.waiting_after_stop = False
                             self.pin_completed = False
@@ -515,11 +533,10 @@ class ReceptionMixin:
                         # au lieu de 80 s. La nuit du 16-17/11, cinq cartes ont été coupées en deux morceaux
                         # (le premier jeté s'il faisait moins de 200 lignes) alors que l'enregistrement,
                         # décodé d'un trait, donne la carte entière.
-                        tail_limit = (
-                            480
-                            if (getattr(self, "rx_sheet_had_start", False) or getattr(self, "rx_sheet_had_evidence", False))
-                            and self.rx_current_line < self.EXPECTED_CHART_LINES
-                            else 160
+                        tail_limit = signal_lost_limit(
+                            getattr(self, "rx_sheet_had_start", False) or getattr(self, "rx_sheet_had_evidence", False),
+                            self.rx_current_line,
+                            self.EXPECTED_CHART_LINES,
                         )
                         if self._low_snr_tail_lines >= tail_limit or self.rx_current_line >= self.MAX_CHART_LINES:
                             reason = (
@@ -561,6 +578,7 @@ class ReceptionMixin:
                         px_row, _conf = self._sheet_obj().add_line(
                             px_row, getattr(self.dsp, "last_row_confidence", None)
                         )
+                        self._listening_clock().line_traced()
                         lines_decoded_this_tick += 1
 
                         # 2.11.0 — STOP manqué : fin de carte quand la structure disparaît (bruit seul
@@ -676,12 +694,16 @@ class ReceptionMixin:
             self._draw_three_quality_bargraphs()
             self._draw_permanent_top_signal_curve()
         except Exception as exc:
-            self.log_event("ERREUR boucle reception: " + repr(exc))
+            self._report_loop_error("boucle réception", exc)
 
         self.root.after(180, self._realtime_rx_and_spectrum_loop)
 
     # ------------------------------------------------ feuille de réception
     def _reset_blank_rx_sheet(self):
+        self._listening_clock().sheet_reset()
+        wait_det = self.__dict__.get("_apt_wait_image")
+        if wait_det is not None:
+            wait_det.reset()
         self._chart_end_det = ChartEndDetector()
         self.rx_image_armed = False
         self.rx_sheet_had_start = False
@@ -903,6 +925,8 @@ class ReceptionMixin:
         # (arrivée au milieu de la carte) étaient rangées parmi les cartes : l'opérateur les a crues tronquées.
         # Les fragments sont gardés à part (cartes_partielles) et « Dernière carte » reste la dernière complète.
         fragment = self._is_chart_fragment()
+        frag_heard = self._listening_clock().heard_before_trace_s()
+        frag_had_start = bool(getattr(self, "rx_sheet_had_start", False))
         if hasattr(self, "portable_ws"):
             start_utc = self.portable_ws.active_rx_start_utc or datetime.now(timezone.utc)
             day_dir = self.portable_ws.reception_day_dir(start_utc)
@@ -921,10 +945,18 @@ class ReceptionMixin:
         if fragment:
             if prev_completed[0] is not None:
                 self.completed_rgb, self.completed_raw = prev_completed
+            heard = frag_heard if not frag_had_start else None
+            why = (
+                f"tracé commencé {heard:.0f} s après l'arrivée sur la fréquence, sans START : haut de carte manquant"
+                if heard is not None and heard < ARRIVAL_GRACE_S
+                else ("signal perdu avant la moitié de la carte" if frag_had_start
+                      else "sans START : haut de carte manquant")
+            )
             self.log_event(
-                f"🧩 Carte prise en cours de route ({n_lines} lignes sur ≈ {self.EXPECTED_CHART_LINES}, sans START : "
-                "haut de carte manquant) : rangée dans cartes/partielles, pas parmi les cartes ; « Dernière carte » reste la dernière carte "
-                "complète. La carte suivante sera prise dès son START."
+                f"🧩 {'Carte incomplète' if frag_had_start else 'Carte prise en cours de route'} "
+                f"({n_lines} lignes sur ≈ {self.EXPECTED_CHART_LINES}, {why}) : rangée dans "
+                "cartes/partielles, pas parmi les cartes ; « Dernière carte » reste la dernière carte complète. "
+                "La carte suivante sera prise dès son START."
             )
             if hasattr(self, "portable_ws"):
                 self.archive_dir = str(layout.cards_dir(day_dir))
@@ -1009,13 +1041,30 @@ class ReceptionMixin:
     START_FRAGMENT_FRACTION = 0.5
 
     def _is_chart_fragment(self):
-        """Carte incomplète ? Sans START : moins de 92 % de la durée normale. 2.11.0 — avec START mais signal
-        perdu avant la moitié de la carte (DDK6 du 20/11 à 15:12 : 327 lignes) : rangée aussi parmi les
-        cartes partielles au lieu de passer pour une carte complète."""
-        n = int(self.rx_current_line)
-        if not getattr(self, "rx_sheet_had_start", False):
-            return n < int(self.FRAGMENT_MAX_FRACTION * self.EXPECTED_CHART_LINES)
-        return n < int(self.START_FRAGMENT_FRACTION * self.EXPECTED_CHART_LINES)
+        """Carte incomplète ? Règles : core/wefax_receiver.chart_is_fragment (2.15.7 : arrivée en cours de carte
+        repérée d'après la durée d'écoute avant le tracé, plus seulement d'après la longueur)."""
+        clock = self.__dict__.get("_listen_clock") if hasattr(self, "__dict__") else None
+        heard = clock.heard_before_trace_s() if clock is not None else None
+        return chart_is_fragment(
+            int(self.rx_current_line), bool(getattr(self, "rx_sheet_had_start", False)), heard, self.EXPECTED_CHART_LINES
+        )
+
+    def _listening_clock(self):
+        c = self.__dict__.get("_listen_clock")
+        if c is None:
+            c = self._listen_clock = ListeningClock()
+        return c
+
+    def _tick_listening_clock(self):
+        """Écoute continue de la fréquence ? (scan, QSY, décodage arrêté ou audio absent : non)."""
+        replay = bool(getattr(self, "replay_active", False) or getattr(self, "demo_enabled", False))
+        listening = bool(
+            self.rx_decoding_active
+            and (self.audio_live_connected or replay)
+            and not self.carrier_scan_active
+            and not getattr(self, "connection_busy", False)
+        )
+        self._listening_clock().tick(listening, getattr(self.radio, "actual_freq_khz", None))
 
     FLAT_CARRIER_END_LINES = 240  # 2 min de porteuse uniforme : repos entre deux cartes
     MAX_CHART_LINES = 2400  # 20 min : aucune carte DWD / Northwood n'est plus longue

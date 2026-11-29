@@ -30,7 +30,7 @@ au vert, rien de visible ne change.
 |---|---|---|
 | 1 | Feuille de réception : `core/chart_sheet.py` (`ChartSheet` : image, confiance, ligne, origine, recadrages, sauts de ligne) | fait (2.15.0) |
 | 2 | Protocole APT : `core/apt_protocol.py` (`AptTracker` : START, phasage en cours de carte, STOP) | fait (2.15.0) |
-| 3 | Boucle de réception : découpe de l'audio en lignes, démodulation, fins de carte (porteuse, silence, structure perdue) → `core/wefax_receiver.py`, qui émet des événements (ligne tracée, carte commencée, carte terminée, message) | à faire |
+| 3 | Boucle de réception → `core/wefax_receiver.py`. Fait (2.15.7) : règles de fin et de carte partielle (`chart_is_fragment`, `signal_lost_limit`), suivi de l'écoute (`ListeningClock`). Reste : découpe de l'audio en lignes et séquence START / phasage / STOP sous forme d'événements (ligne tracée, carte commencée, carte terminée, message) | en cours |
 | 4 | Restauration en direct dans un fil de calcul (toutes les 25 lignes sur le fil de l'interface ; depuis 2.15.2 par bande, coût constant ~0,1 s : `chart_restore.restore_live_band`) | en partie |
 | 5 | Archivage d'une carte terminée → `core/chart_archive.py` : nettoyage de la géométrie (`finalize_sheet_geometry`) et écriture des fichiers + fiche JSON (`write_chart_files`) ; restent dans l'interface : curseur de pente, restauration, signature visuelle | fait (2.15.6) |
 | 5b | Ordre des scans « une bande après l'autre » : `core/band_order.py` ; historique de qualité par fréquence : `core/reception_history.py` | fait (2.15.3, 2.15.6) |
