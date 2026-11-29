@@ -697,7 +697,10 @@ class HybridModeArbiter:
             default_freq = 8040.0 if is_day else 4610.0
         self.app.scan_origin = default_freq
         self.app.scan_offset = bool(self.app.apply_usb_offset.get())
-        self.app.scan_candidates = list(family_stations)
+        # 2.15.6 — une bande après l'autre, en partant de celle du poste
+        from wefax_station.core.band_order import order_by_band
+
+        self.app.scan_candidates = order_by_band(family_stations, lambda s: s["freq"], cur_f)
         self.app.scan_results = []
         self.wefax_quality_map.clear()
         self.app.rx_current_line = 0
@@ -710,7 +713,7 @@ class HybridModeArbiter:
         )
         self.app.log_event(
             f"🔍 [Scan WEFAX Qualité {target_family}] Recherche de la porteuse blanche 2300 Hz parmi "
-            f"{[s['id'] for s in family_stations]} avant [{code}] ({when_str})..."
+            f"{[s['id'] for s in self.app.scan_candidates]} avant [{code}] ({when_str})..."
         )
         self.app._scan_next()
 
@@ -758,6 +761,11 @@ class HybridModeArbiter:
         else:
             candidates = list(RTTY_WEATHER_STATIONS)
 
+        from wefax_station.core.band_order import order_by_band
+
+        candidates = order_by_band(
+            candidates, lambda s: s["freq"], float(getattr(self.app.radio, "actual_freq_khz", 0.0) or 0.0)
+        )
         self.rtty_scan_active = True
         self.app.carrier_scan_active = True
         self.scan_started_mono = time.monotonic()
@@ -1816,6 +1824,62 @@ class HybridModeArbiter:
             )
             self.prop.save()
 
+    # ------------------------------------------------------------------ 2.15.6 : mesure rapide d'une fréquence
+    def order_ids_by_band(self, ids, start_khz=None):
+        """Identifiants de stations (WEFAX ou RTTY) remis dans l'ordre « une bande après l'autre »."""
+        from wefax_station.core.band_order import order_by_band
+
+        freq = {s["id"]: s["freq"] for s in RTTY_WEATHER_STATIONS}
+        freq.update({s["id"]: s["freq"] for s in WEFAX_STATIONS})
+        return order_by_band(list(ids), lambda sid: freq.get(sid, 0.0), start_khz)
+
+    def measure_quick(self, sid, done, label="VEILLE"):
+        """QSY puis ≈ 3 s de mesure (WEFAX ou RTTY selon la station), table de propagation mise à jour, puis done()."""
+        lookup = {s["id"]: ("WEFAX", s) for s in WEFAX_STATIONS}
+        lookup.update({s["id"]: ("RTTY", s) for s in RTTY_WEATHER_STATIONS})
+        mode, st = lookup.get(sid, (None, None))
+        if st is None:
+            self.app.root.after(10, done)
+            return
+        try:
+            self.app.set_busy_state(True, f"{label} : mesure de {sid} ({st['freq']:.1f} kHz)")
+            self.app.radio.set_wefax_frequency(st["freq"], apply_usb_offset=True)
+        except Exception:
+            pass
+
+        def measure(samples):
+            try:
+                ring = self.app.audio_ring.copy()
+                if mode == "WEFAX":
+                    samples.append(assess_scan_audio(ring, self.app.audio_fs))
+                else:
+                    samples.append(
+                        RTTYITA2Decoder.evaluate_rtty_quality_on_chunk(
+                            ring, self.app.audio_fs, center_hz=st["center_hz"], shift_hz=st["shift_hz"]
+                        )
+                    )
+            except Exception:
+                pass
+            if len(samples) < 2:
+                self.app.root.after(700, lambda: measure(samples))
+                return
+            if mode == "WEFAX":
+                mod = sum(1 for r in samples if r.get("candidate"))
+                proxy = float(np.median([r.get("proxy_db") or 0.0 for r in samples]))
+                q = int(min(90, 40 + 2 * proxy)) if mod else int(max(5, min(30, proxy)))
+                self.prop.update(
+                    sid, st["freq"], "WEFAX", q, mod >= 1, f"veille · {proxy:+.1f} dB", source="veille"
+                )
+            elif samples:
+                q, ok, m, sp, _w = self.rtty_quality_pct(samples, st["freq"])
+                self.rtty_snr_map[sid] = f"M:{m:+.1f}/S:{sp:+.1f}dB (veille {q}%)"
+                self.prop.update(
+                    sid, st["freq"], "RTTY", q, ok, f"M {m:+.1f} / S {sp:+.1f} dB", source="veille"
+                )
+            self.app.root.after(50, done)
+
+        self.app.root.after(1400, lambda: measure([]))
+
     def run_veille(self, station_ids=None, reason="Veille de propagation", max_stations=4):
         """Mesure rapide (≈ 3 s par fréquence, sans profil RF complet) de quelques fréquences périmées.
 
@@ -1839,61 +1903,20 @@ class HybridModeArbiter:
         if not station_ids or getattr(self.app, "carrier_scan_active", False):
             return
         origin_freq = float(getattr(self.app.radio, "actual_freq_khz", 0.0))
+        # 2.15.6 — une bande après l'autre, en partant de celle du poste
+        station_ids = self.order_ids_by_band(station_ids, origin_freq)
         self.veille_active = True
         self.app.carrier_scan_active = True
         self.scan_started_mono = time.monotonic()
         self.flush_audio_backlogs()
         self.app.log_event(f"🛰️ {reason} : {', '.join(station_ids)} (≈ 3 s par fréquence).")
         todo = list(station_ids)
-        lookup = {s["id"]: ("WEFAX", s) for s in WEFAX_STATIONS}
-        lookup.update({s["id"]: ("RTTY", s) for s in RTTY_WEATHER_STATIONS})
 
         def step():
             if not todo or self.app.closing:
                 finish()
                 return
-            sid = todo.pop(0)
-            mode, st = lookup.get(sid, (None, None))
-            if st is None:
-                self.app.root.after(10, step)
-                return
-            try:
-                self.app.set_busy_state(True, f"VEILLE : mesure de {sid} ({st['freq']:.1f} kHz)")
-                self.app.radio.set_wefax_frequency(st["freq"], apply_usb_offset=True)
-            except Exception:
-                pass
-            self.app.root.after(1400, lambda: measure(sid, mode, st, []))
-
-        def measure(sid, mode, st, samples):
-            try:
-                ring = self.app.audio_ring.copy()
-                if mode == "WEFAX":
-                    samples.append(assess_scan_audio(ring, self.app.audio_fs))
-                else:
-                    samples.append(
-                        RTTYITA2Decoder.evaluate_rtty_quality_on_chunk(
-                            ring, self.app.audio_fs, center_hz=st["center_hz"], shift_hz=st["shift_hz"]
-                        )
-                    )
-            except Exception:
-                pass
-            if len(samples) < 2:
-                self.app.root.after(700, lambda: measure(sid, mode, st, samples))
-                return
-            if mode == "WEFAX":
-                mod = sum(1 for r in samples if r.get("candidate"))
-                proxy = float(np.median([r.get("proxy_db") or 0.0 for r in samples]))
-                q = int(min(90, 40 + 2 * proxy)) if mod else int(max(5, min(30, proxy)))
-                self.prop.update(
-                    sid, st["freq"], "WEFAX", q, mod >= 1, f"veille · {proxy:+.1f} dB", source="veille"
-                )
-            elif samples:
-                q, ok, m, sp, _w = self.rtty_quality_pct(samples, st["freq"])
-                self.rtty_snr_map[sid] = f"M:{m:+.1f}/S:{sp:+.1f}dB (veille {q}%)"
-                self.prop.update(
-                    sid, st["freq"], "RTTY", q, ok, f"M {m:+.1f} / S {sp:+.1f} dB", source="veille"
-                )
-            self.app.root.after(50, step)
+            self.measure_quick(todo.pop(0), step, label="VEILLE")
 
         def finish():
             try:

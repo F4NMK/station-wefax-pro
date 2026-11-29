@@ -61,7 +61,7 @@ class ScannerMixin:
         self.waiting_after_stop = False
         self.scan_origin = self.radio.actual_freq_khz
         self.scan_offset = bool(self.apply_usb_offset.get())
-        self.scan_candidates = list(WEFAX_STATIONS)
+        self.scan_candidates = self._band_ordered_scan_list(arb)
         self.scan_results = []
         self.rx_current_line = 0
         self.rx_sheet_initialized_for_live = False
@@ -69,7 +69,35 @@ class ScannerMixin:
         self.last_periodic_scan_ts = time.monotonic()
         self.set_busy_state(True, "SCAN : toutes les fréquences, plusieurs mesures par fréquence")
         self.log_event("Debut scan integral ; reception image suspendue")
+        self._log_scan_order(self.scan_candidates)
         self._scan_next()
+
+    def _band_ordered_scan_list(self, arb):
+        """2.15.6 — WEFAX, plus les fréquences RTTY du programme, une bande après l'autre (F4NMK, 29/11 :
+        « tout tester sur une même bande avant de passer à une autre », pour ménager le poste)."""
+        from wefax_station.core.band_order import order_by_band
+
+        cands = [dict(s) for s in WEFAX_STATIONS]
+        if arb is not None and arb.plan.get("rtty_enabled"):
+            try:
+                for sid in arb.program_station_ids(programs=(1, 2)):
+                    st = arb._rtty_station(sid)
+                    if st is not None:
+                        cands.append(dict(st, _quick="RTTY"))
+            except Exception:
+                pass
+        start = float(getattr(self.radio, "actual_freq_khz", 0.0) or 0.0)
+        return order_by_band(cands, lambda s: s["freq"], start)
+
+    def _log_scan_order(self, cands):
+        from wefax_station.core.band_order import band_changes
+
+        start = float(getattr(self.radio, "actual_freq_khz", 0.0) or 0.0)
+        freqs = ([start] if start else []) + [s["freq"] for s in cands]
+        self.log_event(
+            "SCAN_ORDER " + " → ".join(f"{s['id']}{'(RTTY)' if s.get('_quick') else ''}" for s in cands)
+            + f" ; {band_changes(freqs)} changements de bande"
+        )
 
     # ------------------------------------------------- station suivante
     def _scan_next(self):
@@ -103,6 +131,15 @@ class ScannerMixin:
             self._finish_scan()
             return
         self.scan_station = self.scan_candidates.pop(0)
+        if self.scan_station.get("_quick"):
+            # 2.15.6 — fréquence RTTY de la même bande : mesure rapide (table de propagation), sans profil RF
+            arb = getattr(self, "hybrid_arbiter", None)
+            if arb is not None:
+                arb.startup_survey_pending = False
+                arb.measure_quick(self.scan_station["id"], self._scan_next, label="SCAN")
+            else:
+                self.root.after(10, self._scan_next)
+            return
         self.set_busy_state(True, "SCAN : QSY / verification RF")
         auto = bool(self.auto_rf_loop_active)
         station = self.scan_station.copy()
@@ -270,6 +307,12 @@ class ScannerMixin:
     # ------------------------------------------------- sélection finale
     def _finish_scan(self):
         eligible = [r for r in self.scan_results if np.isfinite(r[0])]
+        _arb = getattr(self, "hybrid_arbiter", None)
+        if _arb is not None:
+            try:
+                _arb.prop.save()  # 2.15.6 : mesures RTTY faites pendant le scan
+            except Exception:
+                pass
         ranks = getattr(self, "_scan_signal_ranks", {})
         best = max(eligible, key=lambda r: (ranks.get(r[1]["id"], 0), r[0])) if eligible else None
         # 2.9.1 — aucune modulation WEFAX reconnue nulle part (rang < 2 : au mieux une porteuse fixe à 1900 Hz) :

@@ -1,3 +1,25 @@
+# Version 2.15.6 (29/11/2026) — scans une bande après l'autre ; archivage sans interface
+
+## Scans : une bande après l'autre, WEFAX et RTTY ensemble
+* Demande de F4NMK : ménager le poste, « tout tester sur une même bande avant de passer à une autre ».
+  Le scan de démarrage du 29/11 allait 3 855 → 7 880 → 13 882 → 2 618 → 4 610 → 8 040 → 11 086 → 8 105 →
+  4 481 kHz (8 changements de bande pour 9 fréquences), puis repartait mesurer les fréquences RTTY.
+* `core/band_order.py` (sans interface, valable pour tout poste) : les fréquences voisines (écart < 12 %)
+  forment une bande ; la bande du poste passe en premier, puis les autres dans l'ordre des fréquences
+  (côté le plus proche d'abord, aucune bande visitée deux fois). Sur le scan ci-dessus : 5 changements
+  au lieu de 8 (le minimum pour 6 bandes).
+* Appliqué partout : scan intégral, scan de qualité d'une famille avant une carte, scan RTTY, veille de
+  propagation entre deux cartes.
+* Scan intégral : les fréquences RTTY du programme (DDH7, DDK9, DDK2…) sont mesurées au passage sur leur
+  bande (mesure rapide de 3 s, sans profil RF), au lieu d'une seconde tournée. La mesure RTTY de démarrage
+  séparée n'a plus lieu si le scan l'a faite. Le journal donne l'ordre suivi (« SCAN_ORDER … ; N
+  changements de bande »).
+
+## Séparation logique / interface, étape 5 (préparation de l'interface Qt)
+* `core/chart_archive.py` : nettoyage de la géométrie d'une carte terminée (lignes de phasage, lignes
+  vides, recadrage, bord replié) et écriture des fichiers (carte, décodée, confiance, copie Winlink, fiche
+  JSON), repris tels quels de l'interface. Comportement identique ; testé sans écran dans l'autotest.
+
 # Version 2.15.5 (29/11/2026) — horloge UTC agrandie
 
 * Demande de F4NMK : « augmente la taille de l'heure UTC, il y a de la place ». L'horloge est désormais

@@ -15,21 +15,15 @@ from tkinter import messagebox
 import numpy as np
 import cv2
 from wefax_station.core.stations import is_rtty_frequency
-from wefax_station.storage.atomic import (
-    CONFIDENCE_LEVELS,
-    atomic_card,
-    atomic_compact_chart,
-    atomic_json,
-    atomic_png,
-    atomic_png_levels,
-)
+from wefax_station.storage.atomic import atomic_json
 from wefax_station.storage import layout
 from wefax_station.ui.theme import UITheme
 from wefax_station.version import SOFTWARE_VERSION
 from wefax_station.weather.geometry import estimate_geometry
 from wefax_station.weather.reliability import WeatherReliabilityEstimator
-from wefax_station.dsp.chart_restore import find_frame_line, find_wrap_cut, trim_blank_rows, trim_phasing_rows
+from wefax_station.dsp.chart_restore import find_wrap_cut
 from wefax_station.core.chart_sheet import ChartSheet
+from wefax_station.core.chart_archive import finalize_sheet_geometry, reliable_pixels_pct, write_chart_files
 from wefax_station.core.apt_protocol import AptTracker, AptImageDetector, TONE_LINES, phasing_offset, phase_run_is_steady  # noqa: F401
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
 from wefax_station.dsp.chart_end import ChartEndDetector
@@ -1107,49 +1101,13 @@ class ReceptionMixin:
                     f"Pente résiduelle {slope_full:+.4f} px/ligne (score {score_full:.0f}/100) : "
                     "carte laissée droite."
                 )
-        n = int(self.rx_current_line)
-        conf = self.rx_confidence_img[:n] if hasattr(self, "rx_confidence_img") else None
-        # 1. lignes uniformes en tête / queue (porteuse de repos avant le START ou après le STOP manqué) ;
-        #    une ligne contenant du dessin n'est jamais retirée.
-        if n >= 200:
-            # 2.14.5 — lignes de phasage tracées en tête (bande noire de 45 lignes, DDH3 du 28/11)
-            ph = trim_phasing_rows(self.raw_wefax_img[:n])
-            if ph > 0:
-                self._crop_sheet_rows(ph, n)
-                self.log_event(f"✂️ {ph} lignes de phasage retirées en tête de carte.")
-                n = int(self.rx_current_line)
-                conf = self.rx_confidence_img[:n] if hasattr(self, "rx_confidence_img") else None
-            top, bottom = trim_blank_rows(self.raw_wefax_img[:n], conf)
-            if top > 0 or bottom < n:
-                self._crop_sheet_rows(top, bottom)
-                self.log_event(f"✂️ Lignes vides retirées : {top} en tête, {n - bottom} en queue.")
-                n = int(self.rx_current_line)
-                conf = self.rx_confidence_img[:n] if hasattr(self, "rx_confidence_img") else None
-        # 2. recadrage horizontal final (carte sans phasage) sur toute la hauteur
-        if n >= 200 and not getattr(self, "phase_locked_from_header", False):
-            cut, width, score = find_wrap_cut(self.raw_wefax_img[:n], conf)
-            if cut is not None and score >= 60.0 and min(cut, 1809 - cut) > 10:
-                self.raw_wefax_img[:n] = np.roll(self.raw_wefax_img[:n], -cut, axis=1)
-                self._roll_confidence(-cut, n)
-                self.line_phase_offset_px = (self.line_phase_offset_px + cut) % 1809
-                self.log_event(
-                    f"📐 Recadrage final : coupe au milieu d'une bande blanche de {width} px "
-                    f"(décalage {cut} px, confiance {score:.0f} %)."
-                )
-        # 3. 2.9.7 — bord droit replié à gauche du trait de cadre (Northwood dessine jusque dans l'impulsion
-        #    de phasage : 82 px de la carte GYA3 du 19/11 17:12 étaient à gauche du cadre). La marge blanche
-        #    des cartes DWD n'est jamais concernée (aucun dessin à gauche).
-        if n >= 400:
-            k, fscore = find_frame_line(self.raw_wefax_img[:n], float(self.sld_slant.get()) * 25.0)
-            if k is not None and fscore >= 70.0:
-                cut = max(0, k - 2)
-                self.raw_wefax_img[:n] = np.roll(self.raw_wefax_img[:n], -cut, axis=1)
-                self._roll_confidence(-cut, n)
-                self.line_phase_offset_px = (self.line_phase_offset_px + cut) % 1809
-                self.log_event(
-                    f"📐 Bord droit replié à gauche du cadre ({cut} px) : carte remise d'un seul tenant "
-                    f"(trait de cadre net, confiance {fscore:.0f} %)."
-                )
+        # 2.15.6 — nettoyage de la géométrie : core/chart_archive.finalize_sheet_geometry (sans interface)
+        for msg in finalize_sheet_geometry(
+            self._sheet_obj(),
+            phase_locked_from_header=bool(getattr(self, "phase_locked_from_header", False)),
+            slant_px_per_line=float(self.sld_slant.get()) * 25.0,
+        ):
+            self.log_event(msg)
         self.auto_margin_locked_for_chart = True
         self._save_completed_chart(trigger_reason)
 
@@ -1192,42 +1150,8 @@ class ReceptionMixin:
                     stamp.strftime("%Y%m%d_%H%M%S_%f") + "_" + self.radio.active_station_id
                 )
                 confidence = self.rx_confidence_img[:n].copy() if hasattr(self, "rx_confidence_img") else None
-                # 2.14.1 — fichiers réduits (F4NMK, 28/11) : « …_traitee.png » n'est plus écrit (même contenu que
-                # la carte, recalculable depuis la décodée) ; confiance sur 4 niveaux ; carte codée en palette
-                # (atomic_card). La décodée, source de tout retraitement, reste sans perte.
-                outputs = [("_decodee.png", raw)]
-                if confidence is not None and len(confidence) == n:
-                    # carte de confiance : blanc = pixel mesuré de façon fiable, noir = pixel reconstitué / absent
-                    outputs.append(("_confiance.png", confidence))
-                outputs.append(("_carte.png", signed))
-                # 2.11.0 — seule la carte finale reste à côté de sa fiche ; les images techniques
-                # (décodée, confiance) vont dans le sous-dossier « details »
-                det_dir = Path(self.archive_dir) / layout.DETAILS
-                files = []
-                for suffix, array in outputs:
-                    target = (det_dir / (stem.name + suffix)) if layout.is_tech_file(suffix) else Path(str(stem) + suffix)
-                    if target.parent != stem.parent:
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                    if suffix == "_carte.png":
-                        files.append(Path(atomic_card(str(target), array, map_height=body.shape[0])))
-                    elif suffix == "_confiance.png":
-                        files.append(Path(atomic_png_levels(str(target), array, CONFIDENCE_LEVELS)))
-                    else:
-                        files.append(Path(atomic_png(str(target), array)))
-                # 2.14.1 — copie compacte pour Winlink / VARA HF (Réglages › Image), dans cartes/winlink/
                 compact_var = getattr(self, "winlink_copy_var", None)
                 compact_mode = str(compact_var.get()) if compact_var is not None else "OFF"
-                compact_path = None
-                if compact_mode in ("FULL", "1200"):
-                    try:
-                        compact_path = atomic_compact_chart(
-                            stem.parent / layout.WINLINK / (stem.name + "_winlink.png"),
-                            signed,
-                            map_height=body.shape[0],
-                            max_width=1200 if compact_mode == "1200" else None,
-                        )
-                    except Exception as exc:  # la carte de référence est déjà enregistrée
-                        self.log_event("⚠️ Copie compacte Winlink non écrite : " + repr(exc))
                 meta = {
                     "version": SOFTWARE_VERSION,
                     "station": self.radio.active_station_id,
@@ -1254,21 +1178,16 @@ class ReceptionMixin:
                     "margin_px": self.line_phase_offset_px,
                     "rotation_quarters": self.rotation_quarters,
                     "weather_confidence": None,
-                    "pixels_fiables_pct": (
-                        round(float(np.mean(confidence >= 128)) * 100.0, 1)
-                        if confidence is not None
-                        else None
-                    ),
+                    "pixels_fiables_pct": reliable_pixels_pct(confidence),
                     "ioc": getattr(self, "rx_detected_ioc", 576),
                     "horloge_audio_ppm": round(float(self.dsp.clock_ppm), 2),
                     "afc_hz": round(float(getattr(self.dsp.stream, "afc_hz", 0.0)), 1),
                     "source": "image demodulee/corrigee ; non audio brut",
-                    "files": [str(Path(p).relative_to(stem.parent)).replace("\\", "/") for p in files],
-                    "copie_winlink": (
-                        str(Path(compact_path).relative_to(stem.parent)).replace("\\", "/") if compact_path else None
-                    ),
                 }
-                atomic_json(str(stem) + ".json", meta)
+                # 2.15.6 — écriture des fichiers : core/chart_archive.write_chart_files (sans interface)
+                files, compact_path = write_chart_files(
+                    stem, raw, confidence, signed, body.shape[0], compact_mode, meta, on_warning=self.log_event
+                )
                 arb = getattr(self, "hybrid_arbiter", None)
                 if arb is not None and not getattr(self, "replay_active", False):
                     arb.record_chart_received(

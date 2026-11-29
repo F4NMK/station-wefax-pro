@@ -3798,6 +3798,74 @@ def test_2155(app, root):
         win.destroy()
 
 
+def test_2156(app, root):
+    """2.15.6 — scans une bande après l'autre, WEFAX et RTTY ensemble."""
+    print("2.15.6 — scans une bande après l'autre (WEFAX et RTTY ensemble)")
+    from wefax_station.core.band_order import band_changes, band_groups, order_by_band
+    from wefax_station.core.stations import WEFAX_STATIONS as _W
+
+    # scan de démarrage du 29/11 : 8 changements de bande pour 9 fréquences
+    old = [s["freq"] for s in _W]
+    groups = band_groups(old)
+    new = order_by_band(old, lambda f: f, 13880.6)
+    check("Ordre par bande : changements de bande ramenés au minimum (une visite par bande)",
+          band_changes([13880.6] + old) > band_changes([13880.6] + new) == len(groups) - 1,
+          f"avant {band_changes([13880.6] + old)}, après {band_changes([13880.6] + new)} : {new}")
+    o2 = order_by_band([7646.0, 3855.0, 8040.0, 10100.8, 7880.0, 13882.5], lambda f: f, 7878.1)
+    check("La bande du poste passe en premier (7 646 / 7 880 / 8 040 kHz avant toute autre)",
+          set(o2[:3]) == {7646.0, 7880.0, 8040.0}, str(o2))
+
+    arb = app.hybrid_arbiter
+    saved_f = app.radio.actual_freq_khz
+    try:
+        app.radio.actual_freq_khz = 7878.1
+        lst = app._band_ordered_scan_list(arb)
+        kinds = {s.get("_quick", "WEFAX") for s in lst}
+        fr = [7878.1] + [s["freq"] for s in lst]
+        check("Scan intégral : fréquences RTTY du programme mesurées au passage sur leur bande",
+              "RTTY" in kinds and band_changes(fr) == len(band_groups(fr)) - 1,
+              f"{[s['id'] for s in lst]} ; {band_changes(fr)} changements")
+        ids = arb.order_ids_by_band(["DDK6", "DDH7", "DDK9", "DDK3"], 7878.1)
+        check("Veille : DDH7 et DDK3 (même bande que le poste) d'abord", ids[:2] in (["DDK3", "DDH7"], ["DDH7", "DDK3"]),
+              str(ids))
+    finally:
+        app.radio.actual_freq_khz = saved_f
+
+
+def test_2156b(app, root):
+    """2.15.6 — archivage d'une carte sans interface (core/chart_archive)."""
+    print("2.15.6 — archivage sans interface (core/chart_archive)")
+    import json as _json
+    import tempfile
+    from wefax_station.core.chart_archive import finalize_sheet_geometry, write_chart_files
+    from wefax_station.core.chart_sheet import ChartSheet
+
+    sh = ChartSheet()
+    chart = np.asarray(app.reference_sim_chart, dtype=np.uint8)
+    phasing = np.full((30, 1809), 255, np.uint8)
+    phasing[:, 60:1780] = 0  # lignes de phasage : noires sauf une bande blanche de 5 %
+    for row in phasing:
+        sh.add_line(row, np.full(1809, 255, np.uint8))
+    for k in range(400):
+        sh.add_line(chart[k % len(chart)], np.full(1809, 255, np.uint8))
+    msgs = finalize_sheet_geometry(sh)
+    check("Géométrie sans interface : lignes de phasage retirées en tête de la feuille",
+          sh.line <= 400 and any("phasage" in m for m in msgs), f"{sh.line} lignes ; {msgs}")
+    tmp = Path(tempfile.mkdtemp(prefix="arch_")) / "cartes"
+    tmp.mkdir()
+    stem = tmp / "20261129_133126_000000_DDK3"
+    raw = sh.raw[: sh.line].copy()
+    conf = sh.conf[: sh.line].copy()
+    signed = np.dstack([raw] * 3)
+    files, compact = write_chart_files(stem, raw, conf, signed, raw.shape[0], "1200",
+                                       {"station": "DDK3", "lines": int(sh.line)})
+    meta = _json.loads((tmp / (stem.name + ".json")).read_text(encoding="utf-8"))
+    check("Fichiers sans interface : carte, décodée et confiance (details), copie Winlink, fiche JSON complétée",
+          len(files) == 3 and all(Path(f).exists() for f in files) and compact is not None
+          and meta["files"][-1].endswith("_carte.png") and meta["copie_winlink"].startswith("winlink/"),
+          str(meta.get("files")))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3888,6 +3956,8 @@ def main():
             test_2153,
             test_2154,
             test_2155,
+            test_2156,
+            test_2156b,
             test_scan,
             test_ui,
         )
