@@ -27,6 +27,16 @@ Donc on ne suppose rien : on ESSAIE et on MESURE.
    2.14.5 : le démodulateur FM est insensible au niveau ; essai possible toutes les 60 s après 2 mesures
    en fading, toujours gardé seulement au-delà de 3 dB, descente permise (mesurée, annulée si le SNR baisse).
 
+7. 2.15.4 — mesure encadrée. Comparer le SNR avant / après une commutation mélange l'effet du préampli et
+   celui du fading (le 29/11 à 10:46 et 10:48 sur DDK3 : « P.AMP 2 gardé, +3,5 dB », puis « inutile » quelques
+   minutes plus tard ; à 7,9 MHz le bruit de bande domine, le préampli ne peut presque rien). Tout résultat
+   qui donnerait raison au cran le plus HAUT est vérifié : retour au cran précédent, nouvelle mesure, et
+   l'écart est pris par rapport à la moyenne des deux mesures qui encadrent l'essai (une pente de fading
+   s'annule). À écart égal, le cran le plus bas est gardé (moins de bruit amplifié, moins d'intermodulation).
+8. 2.15.4 — signal stable au cran de base : essai du cran inférieur (jusqu'à P.AMP 0) au plus une fois par
+   demi-heure et par station ; gardé s'il ne fait pas perdre 1,5 dB (perte vérifiée par mesure encadrée).
+   Le réglage de l'opérateur reste la référence : il est rétabli au changement de station.
+
 Le module est purement logique (aucune E/S) : `step()` renvoie le cran à appliquer ou None.
 """
 
@@ -34,6 +44,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field
+from statistics import median as _median
 
 THRESHOLD_DB = {"RTTY": 12.0, "WEFAX": 10.0}  # SNR en dessous duquel le décodage devient fragile
 FADE_DROP_DB = 4.0
@@ -70,6 +81,8 @@ COMFORT_MARGIN_DB = 10.0
 FUTILE_MEMORY_S = 1800.0
 STRONG_RAW = 150  # ≈ S9+20 sur l'IC-705
 OVERLOAD_RAW = 185
+BELOW_TRIAL_DELAY_S = 120.0  # 2.15.4 — signal stable depuis 2 min avant d'essayer le cran sous la base
+BELOW_RETRY_S = 1800.0
 
 
 @dataclass
@@ -94,6 +107,10 @@ class AutoPreamp:
     recent: deque = field(default_factory=lambda: deque(maxlen=3))  # SNR bruts récents
     faded_ticks: int = 0
     trial_in_chart: bool = False
+    trial_snr: float = 0.0  # 2.15.4 — mesure au cran essayé, avant vérification au cran précédent
+    trial_level: int = 1
+    trial_dir: str = ""
+    no_below_until: float = -1e9
     futile_times: deque = field(default_factory=lambda: deque(maxlen=10))  # 2.9.7 : (t, mode) des essais inutiles, gardés au changement de mode
 
     # ------------------------------------------------------------ utilitaires
@@ -113,6 +130,7 @@ class AutoPreamp:
         self.recovered_since = None
         self.expected_level = None
         self.boosted_by_auto = False
+        self.no_below_until = -1e9
 
     def reference(self) -> float | None:
         """SNR « normal » de la station : médiane haute des 5 dernières minutes."""
@@ -163,17 +181,19 @@ class AutoPreamp:
             return None
 
         # ---- essai en cours ------------------------------------------------
-        if self.phase in ("SETTLE_UP", "SETTLE_DOWN"):
+        if self.phase.startswith("SETTLE_"):
             if now - self.phase_t >= SETTLE_S:
-                self.phase = "MEASURE_UP" if self.phase == "SETTLE_UP" else "MEASURE_DOWN"
+                self.phase = "MEASURE_" + self.phase[len("SETTLE_"):]
                 self.phase_t = now
                 self.samples = []
             return None
-        if self.phase in ("MEASURE_UP", "MEASURE_DOWN"):
+        if self.phase in ("MEASURE_UP", "MEASURE_DOWN", "MEASURE_BACK"):
             self.samples.append(snr_db)
             if now - self.phase_t < MEASURE_S or len(self.samples) < 2:
                 return None
             after = sorted(self.samples)[len(self.samples) // 2]
+            if self.phase == "MEASURE_BACK":
+                return self._conclude_bracket(now, after)
             gain = after - self.before_snr
             up = self.phase == "MEASURE_UP"
             self.phase = "IDLE"
@@ -211,10 +231,12 @@ class AutoPreamp:
                         f"remonte → retour P.AMP {self.before_level}",
                     )
                 if gain >= keep_db:
-                    self.boosted_by_auto = True
-                    self._log(now, f"P.AMP {level} gardé : SNR {self.before_snr:.1f} → {after:.1f} dB (+{gain:.1f})")
-                    self.last_action_t = now
-                    return None
+                    # 2.15.4 — résultat favorable au cran haut : vérifié au cran précédent (mesure encadrée)
+                    return self._start_bracket(
+                        now, after, level, "UP",
+                        f"P.AMP {level} : SNR {self.before_snr:.1f} → {after:.1f} dB (+{gain:.1f}) → vérification "
+                        f"au P.AMP {self.before_level} (le fading peut fausser l'écart)",
+                    )
                 self.no_up_until = now + FUTILE_COOLDOWN_S
                 self.futile_times.append((now, self.mode))
                 self.boosted_by_auto = self.before_level > self.base_level
@@ -226,15 +248,16 @@ class AutoPreamp:
                 )
             # descente
             if gain <= -KEEP_GAIN_DB:
-                self.no_down_until = now + STEPDOWN_HOLD_S
-                self.boosted_by_auto = True
-                return self._act(
-                    now,
-                    self.before_level,
-                    f"Descente refusée (SNR {gain:+.1f} dB) → retour P.AMP {self.before_level} pour 10 min",
+                # 2.15.4 — la perte peut venir du fading : vérifiée en remontant (mesure encadrée)
+                return self._start_bracket(
+                    now, after, level, "DOWN",
+                    f"P.AMP {level} : SNR {gain:+.1f} dB → vérification au P.AMP {self.before_level}",
                 )
             self.boosted_by_auto = level > self.base_level
-            self._log(now, f"Signal revenu : P.AMP {level} conservé (SNR {after:.1f} dB)")
+            if level < self.base_level:
+                self._log(now, f"P.AMP {level} suffit (SNR {gain:+.1f} dB) : bruit de bande dominant, préampli inutile")
+            else:
+                self._log(now, f"Signal revenu : P.AMP {level} conservé (SNR {after:.1f} dB)")
             self.last_action_t = now
             return None
 
@@ -282,4 +305,68 @@ class AutoPreamp:
                     return self._act(now, level - 1, f"Signal revenu → essai retour P.AMP {level - 1}")
             else:
                 self.recovered_since = None
+
+        # ---- 2.15.4 : signal stable au cran de base → essai du cran inférieur ----
+        if (
+            level == self.base_level
+            and level > 0
+            and not faded
+            and now >= self.no_below_until
+            and ref is not None
+            and len(self.history) >= 6
+            and now - self.history[0][0] >= BELOW_TRIAL_DELAY_S
+            and self.ema >= ref - 1.0
+            and now - self.last_action_t >= BELOW_TRIAL_DELAY_S
+        ):
+            self.no_below_until = now + BELOW_RETRY_S
+            self.recovered_since = None
+            self.before_snr = float(_median(list(self.recent)[-2:])) if len(self.recent) >= 2 else float(snr_db)
+            self.before_level = level
+            self.trial_in_chart = bool(chart_active)
+            self.phase = "SETTLE_DOWN"
+            self.phase_t = now
+            return self._act(
+                now, level - 1,
+                f"Signal stable (SNR {self.ema:.1f} dB) → essai P.AMP {level - 1} : un préampli inutile amplifie "
+                "le bruit de bande et l'intermodulation",
+            )
         return None
+
+    # ------------------------------------------------------- mesure encadrée
+    def _start_bracket(self, now, trial_snr, trial_level, direction, text):
+        self.trial_snr = float(trial_snr)
+        self.trial_level = int(trial_level)
+        self.trial_dir = direction
+        self.phase = "SETTLE_BACK"
+        self.phase_t = now
+        return self._act(now, self.before_level, text)
+
+    def _conclude_bracket(self, now, back_snr):
+        """Cran essayé comparé à la moyenne des deux mesures au cran précédent (avant et après l'essai)."""
+        self.phase = "IDLE"
+        self.ema = back_snr
+        diff = self.trial_snr - 0.5 * (self.before_snr + back_snr)
+        lv, tl = self.before_level, self.trial_level
+        seen = f"P.AMP {lv} : {self.before_snr:.1f} puis {back_snr:.1f} dB, P.AMP {tl} : {self.trial_snr:.1f} dB"
+        if self.trial_dir == "UP":
+            keep_db = CHART_KEEP_GAIN_DB if self.trial_in_chart else KEEP_GAIN_DB
+            if keep_db <= diff <= MAX_PREAMP_GAIN_DB:
+                self.boosted_by_auto = True
+                return self._act(now, tl, f"P.AMP {tl} gardé : {diff:+.1f} dB confirmés ({seen})")
+            self.no_up_until = now + FUTILE_COOLDOWN_S
+            self.futile_times.append((now, self.mode))
+            self.boosted_by_auto = lv > self.base_level
+            self._log(now, f"P.AMP {tl} inutile après vérification ({diff:+.1f} dB ; {seen}) : c'était le fading → "
+                           f"P.AMP {lv} gardé, nouvel essai dans 5 min")
+            self.last_action_t = now
+            return None
+        if diff <= -KEEP_GAIN_DB:
+            self.no_down_until = now + STEPDOWN_HOLD_S
+            self.boosted_by_auto = lv > self.base_level
+            self._log(now, f"Descente refusée : P.AMP {tl} confirmé moins bon ({diff:+.1f} dB ; {seen}) → P.AMP {lv} "
+                           "pour 10 min")
+            self.last_action_t = now
+            return None
+        self.boosted_by_auto = tl > self.base_level
+        return self._act(now, tl, f"P.AMP {tl} suffit après vérification ({diff:+.1f} dB ; {seen}) : la perte venait "
+                                  "du fading")

@@ -1064,7 +1064,7 @@ def test_288(app, root):
         ap, lvl = AutoPreamp(mode="RTTY"), 1
         for t in range(0, 900, 6):
             base = 20 if t < 120 or t > 400 else 8
-            snr = base + (3 if (lvl == 2 and helps) else 0)
+            snr = base + (3 * (lvl - 1) if helps else 0)  # 2.15.4 : le préampli utile l'est à chaque cran
             if manual_at and t == manual_at:
                 lvl = 0
             raw = 190 if ovf_at and ovf_at <= t < ovf_at + 6 else 80
@@ -1080,8 +1080,8 @@ def test_288(app, root):
     ev = lambda ap: " | ".join(e[1] for e in ap.events)  # noqa: E731
     check("P.AMP auto : fading → P.AMP 2 gardé quand il améliore le SNR", "gardé" in ev(ap_h) and l_h == 2, ev(ap_h)[:160])
     check(
-        "P.AMP auto : P.AMP 2 inutile (bruit de bande) → retour P.AMP 1 et pas d'essai avant 5 min",
-        "inutile" in ev(ap_f) and l_f == 1 and ev(ap_f).count("essai P.AMP 2") == 1,
+        "P.AMP auto : préampli inutile (bruit de bande) → cran le plus bas gardé, un seul essai de montée en 5 min",
+        "inutile" in ev(ap_f) and l_f == 0 and ev(ap_f).count("Fading") == 1,
         ev(ap_f)[:160],
     )
     check("P.AMP auto : surcharge → descente immédiate", "Surcharge" in ev(ap_o) and l_o < 2, ev(ap_o)[:160])
@@ -3340,6 +3340,7 @@ def test_2143(app, root):
     ap = AutoPreamp()
     ap.set_mode("WEFAX")
     ap.base_level = ap.expected_level = 1
+    ap.no_below_until = 1e12  # 2.15.4 : essai du cran inférieur hors sujet ici
     t, lvl = 0.0, 1
     for _ in range(40):
         r = ap.step(t, 24.0, lvl, s_raw=120)
@@ -3717,6 +3718,52 @@ def test_2153(app, root):
         arb.reception_history = saved
 
 
+def test_2154(app, root):
+    """2.15.4 — P.AMP auto : mesure encadrée (le fading ne passe plus pour un gain), essai du cran inférieur."""
+    print("2.15.4 — P.AMP auto : mesure encadrée, cran le plus bas")
+    from wefax_station.radio.auto_preamp import AutoPreamp
+
+    def run(snr_of, n=200, below=True):
+        ap, lvl = AutoPreamp(mode="WEFAX", base_level=1), 1
+        ap.expected_level = 1
+        if not below:
+            ap.no_below_until = 1e12
+        for k in range(n):
+            t = 6.0 * k
+            r = ap.step(t, snr_of(t, lvl), lvl, 80, False)
+            if r is not None:
+                lvl = ap.expected_level = r
+        return ap, lvl
+
+    # 29/11 10:45 (DDK3) : fading puis remontée PENDANT l'essai ; préampli sans effet (bruit de bande dominant)
+    def ramp(t, lvl):
+        if t < 300:
+            return 18.0
+        if t < 318:
+            return 3.0
+        return min(18.0, 3.0 + (t - 318) * 0.4)  # remontée pendant la mesure (2.15.3 : « gardé, +2,4 dB »)
+
+    ap1, l1 = run(ramp, 120, below=False)
+    ev1 = " | ".join(e[1] for e in ap1.events)
+    # ancien comportement : « P.AMP 2 gardé » sur la seule remontée du signal
+    check("Fading qui remonte pendant l'essai : pas attribué au préampli, cran le plus bas gardé",
+          "gardé :" not in ev1 and "inutile après vérification" in ev1 and l1 == 1, ev1[-300:])
+
+    # préampli réellement utile (bruit propre du récepteur dominant, bande haute) : confirmé et gardé
+    def useful(t, lvl):
+        return (6.0 if 300 <= t < 700 else 18.0) + 4.0 * (lvl - 1)
+
+    ap2, l2 = run(useful, 110)
+    ev2 = " | ".join(e[1] for e in ap2.events)
+    check("Préampli utile : P.AMP 0 refusé, P.AMP 2 confirmé par la mesure encadrée et gardé dans le fading",
+          "Descente refusée" in ev2 and "confirmés" in ev2 and l2 == 2, ev2[-300:])
+
+    # signal stable, préampli sans effet : P.AMP 0 essayé puis gardé
+    ap3, l3 = run(lambda t, lvl: 18.0, 60)
+    ev3 = " | ".join(e[1] for e in ap3.events)
+    check("Signal stable, préampli sans effet : P.AMP 0 essayé après 2 min et gardé", l3 == 0 and "suffit" in ev3, ev3)
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3805,6 +3852,7 @@ def main():
             test_2151,
             test_2152,
             test_2153,
+            test_2154,
             test_scan,
             test_ui,
         )

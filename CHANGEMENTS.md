@@ -1,3 +1,24 @@
+# Version 2.15.4 (29/11/2026) — P.AMP automatique : mesure encadrée, cran le plus bas
+
+* Constaté le 29/11 sur DDK3 (7 880 kHz, S9+12) : P.AMP 2 enclenché, bruit visiblement plus fort, et aucun
+  changement en repassant à la main en P.AMP 1. Au journal : « P.AMP 2 gardé : SNR 2,2 → 5,7 dB (+3,5) » à
+  10:46, puis « P.AMP 2 inutile » à 10:51 et 10:57. Cause : l'essai comparait le SNR AVANT et APRÈS la
+  commutation ; si le fading remonte pendant la mesure, le gain est attribué au préampli. À 7,9 MHz, le
+  bruit de bande domine le bruit propre du récepteur : le préampli monte signal et bruit d'autant.
+* Mesure encadrée : un résultat qui donne raison au cran le plus HAUT (montée réussie, ou descente qui
+  semble faire perdre) est vérifié en revenant au cran précédent et en mesurant de nouveau. L'écart est pris
+  par rapport à la moyenne des deux mesures qui encadrent l'essai : une remontée ou une chute régulière du
+  signal s'annule. Autotest, scénario du 29/11 (fading qui remonte de 0,4 dB/s pendant l'essai) : avant
+  « P.AMP 2 gardé (+2,4 dB) », maintenant « inutile après vérification (−3,6 dB) ».
+* À écart égal, le cran le plus bas est gardé. Signal stable depuis 2 min au cran de base : essai du cran
+  inférieur (jusqu'à P.AMP 0), au plus une fois par demi-heure et par station, gardé s'il ne fait pas
+  perdre 1,5 dB (perte vérifiée par mesure encadrée). Le préampli reste utilisé là où il sert (bandes
+  hautes, petite antenne, site calme) : la décision vient de la mesure, pour tout poste et tout lieu.
+* Le réglage P.AMP de l'opérateur reste la référence : rétabli au changement de station ; une action de
+  l'opérateur met l'automatisme en pause 15 min (inchangé).
+* Coût : une ou deux commutations de plus par essai. Le démodulateur FM n'y est pas sensible (une ligne
+  marquée au plus, voir 2.14.5).
+
 # Version 2.15.3 (29/11/2026) — fréquence choisie d'après la qualité réelle de vos cartes
 
 * Constat : le choix entre les fréquences d'une même famille (par exemple DDH3 / DDK3 / DDK6) reposait sur
