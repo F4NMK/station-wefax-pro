@@ -3764,6 +3764,40 @@ def test_2154(app, root):
     check("Signal stable, préampli sans effet : P.AMP 0 essayé après 2 min et gardé", l3 == 0 and "suffit" in ev3, ev3)
 
 
+def test_2155(app, root):
+    """2.15.5 — horloge UTC agrandie : aussi haute que la fréquence quand la place le permet."""
+    print("2.15.5 — horloge UTC agrandie")
+    from datetime import datetime, timezone
+    from wefax_station.ui.vfo_display import VfoDisplay
+
+    win = tk.Toplevel(root)
+    try:
+        res = {}
+        for width in (1900, 900):
+            win.geometry(f"{width}x64+0+0")
+            for w in win.winfo_children():
+                w.destroy()
+            v = VfoDisplay(win, height=64)
+            v.pack(fill="x")
+            v.state.update(dict(cat=True, rf_gain=255, s_raw=150, s_label="S9+12dB", quality="Fiabilité 75 % [B]",
+                                options=[("AUTO P.AMP/ATT", 1), ("AUTO GAIN RF", 1), ("ANTI-QRM", 1)]))
+            v.clock_now = lambda: datetime(2026, 11, 29, 17, 22, 56, tzinfo=timezone.utc)
+            pump(root, 0.3)
+            v.redraw()
+            pump(root, 0.1)
+            W = max(200, v.winfo_width())
+            res[width] = (v._clock_box, v.bbox("clock"), W - (200 if W >= 900 else 130) - 10)
+        box, clk, sm_left = res[1900]
+        check("Grand écran : horloge HH:MM:SS à la hauteur de la fréquence, sans empiéter sur le S-mètre",
+              box is not None and box[2] >= 30 and box[3] and clk is not None and clk[2] <= sm_left,
+              f"boîte {box}, emprise {clk}, S-mètre à {sm_left}")
+        box2 = res[900][0]
+        check("Écran étroit : l'horloge se réduit (ou passe en HH:MM) au lieu de chevaucher",
+              box2 is None or box2[2] < box[2], str(box2))
+    finally:
+        win.destroy()
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3853,6 +3887,7 @@ def main():
             test_2152,
             test_2153,
             test_2154,
+            test_2155,
             test_scan,
             test_ui,
         )

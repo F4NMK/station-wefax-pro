@@ -34,7 +34,7 @@ BG = "#0a0f16"
 BEZEL = "#2b3a4f"
 LCD = "#ffb000"  # ambre, comme les afficheurs des postes
 LCD_OFF = "#1a1409"
-CLOCK = "#7fb4cf"  # 2.10.0 : bleu acier pâle, plus discret que l'ambre de la fréquence
+CLOCK = "#9fd3ee"  # 2.10.0 : bleu acier pâle, distinct de l'ambre de la fréquence ; 2.15.5 : plus lumineux
 CLOCK_OFF = "#0f1b25"
 CHIP_BG = "#16263a"
 CHIP_FG = "#cbd5e1"
@@ -202,7 +202,7 @@ class VfoDisplay(tk.Canvas):
         self._tag = ("clock",)
         try:
             self.create_text(
-                x, y - 2, text="UTC", anchor="sw", fill="#5b7f95", font=("Segoe UI", 7, "bold"), tags=self._tag
+                x, y - 2, text="UTC", anchor="sw", fill="#7fa3b8", font=("Segoe UI", 9, "bold"), tags=self._tag
             )
             self._seg_text(x, y, h, self.clock_text(), CLOCK, CLOCK_OFF)
         finally:
@@ -343,7 +343,9 @@ class VfoDisplay(tk.Canvas):
         self._clock_box = None
         right = sx - 18
         left = (cx + 12) if not tiny else (x0 + 90)
-        for ch_h, secs in ((min(24, dh * 0.62), True), (min(20, dh * 0.55), False)):
+        # 2.15.5 — horloge aussi haute que la fréquence quand la place le permet (F4NMK, 29/11 : « augmente
+        # la taille de l'heure UTC, il y a de la place »), puis de plus en plus petite si la place manque
+        for ch_h, secs in ((dh, True), (dh * 0.8, True), (min(24, dh * 0.62), True), (min(20, dh * 0.55), False)):
             need = self.seg_text_width(ch_h, "00:00:00" if secs else "00:00")
             if right - left >= need:
                 self._clock_box = (right - need, H - ch_h - 7, ch_h, secs)

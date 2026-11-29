@@ -1,3 +1,10 @@
+# Version 2.15.5 (29/11/2026) — horloge UTC agrandie
+
+* Demande de F4NMK : « augmente la taille de l'heure UTC, il y a de la place ». L'horloge est désormais
+  aussi haute que la fréquence (≈ 37 px au lieu de 24 sur un écran de 1 900 px), chiffres plus lumineux,
+  libellé « UTC » plus grand. Si la place manque, elle se réduit par paliers puis passe en HH:MM, comme
+  avant ; les puces d'automatismes restent prioritaires et ne sont jamais recouvertes.
+
 # Version 2.15.4 (29/11/2026) — P.AMP automatique : mesure encadrée, cran le plus bas
 
 * Constaté le 29/11 sur DDK3 (7 880 kHz, S9+12) : P.AMP 2 enclenché, bruit visiblement plus fort, et aucun
