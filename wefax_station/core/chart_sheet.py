@@ -1,0 +1,118 @@
+"""Feuille de réception WEFAX : la carte en cours, sans interface graphique (2.15.0).
+
+Premier morceau de la séparation « logique / interface » : tout ce qui concerne les lignes reçues vit ici,
+en numpy pur, et peut être utilisé par Tkinter aujourd'hui comme par Qt demain, ou par un test sans écran.
+
+Contenu :
+* raw : lignes démodulées (niveaux 0..255), processed : vue retraitée, conf : confiance par pixel (0..255) ;
+* line : nombre de lignes tracées ; phase_offset_px : origine de ligne (calage sur le phasage) ;
+* add_line : ajoute une ligne (calée sur l'origine, feuille agrandie au besoin) ;
+* crop, roll, recenter : recadrages ;
+* check_line_jump : saut de ligne dû à de l'audio perdu, remis en place (dsp/line_jump.py).
+
+L'interface ne fait qu'afficher ces tableaux et transmettre les actions de l'opérateur.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from wefax_station.dsp.line_jump import LineJumpDetector
+
+WIDTH = 1809
+BLANK = 248
+START_HEIGHT = 1200
+GROW = 250
+
+
+class ChartSheet:
+    def __init__(self, width: int = WIDTH, height: int = START_HEIGHT):
+        self.width = int(width)
+        self.start_height = int(height)
+        self.reset()
+
+    # ------------------------------------------------------------------ état
+    def reset(self):
+        """Feuille vierge : rien de tracé, origine de ligne à 0, détecteur de saut remis à zéro."""
+        self.raw = np.full((self.start_height, self.width), BLANK, dtype=np.uint8)
+        self.processed = self.raw.copy()
+        self.conf = np.zeros((self.start_height, self.width), dtype=np.uint8)
+        self.line = 0
+        self.phase_offset_px = 0
+        self.jump_detector = LineJumpDetector()
+        self.jumps_fixed = 0
+
+    @property
+    def height(self) -> int:
+        return int(self.raw.shape[0])
+
+    # ------------------------------------------------------------------ tracé
+    def _grow(self):
+        pad = np.full((GROW, self.width), BLANK, np.uint8)
+        self.raw = np.vstack((self.raw, pad))
+        self.processed = np.vstack((self.processed, pad.copy()))
+        self.conf = np.vstack((self.conf, np.zeros((GROW, self.width), np.uint8)))
+
+    def add_line(self, px_row, conf_row=None):
+        """Ajoute une ligne démodulée (largeur self.width), calée sur l'origine de ligne. Renvoie la ligne
+        effectivement écrite (après calage) et sa confiance (0..1)."""
+        px = np.asarray(px_row)
+        if self.line >= self.raw.shape[0]:
+            self._grow()
+        c = np.ones(self.width) if conf_row is None else np.asarray(conf_row, dtype=np.float64)
+        if len(c) != self.width:
+            c = np.ones(self.width)
+        shift = int(self.phase_offset_px) % self.width
+        if shift:
+            px = np.roll(px, -shift)
+            c = np.roll(c, -shift)
+        self.conf[self.line, :] = np.clip(c * 255.0, 0, 255).astype(np.uint8)
+        self.raw[self.line, :] = px
+        self.processed[self.line, :] = px
+        self.line += 1
+        return px, c
+
+    # ------------------------------------------------------------------ recadrages
+    def crop(self, top: int, bottom: int):
+        """Ne garde que les lignes [top, bottom) (image, vue retraitée, confiance)."""
+        top, bottom = int(top), int(bottom)
+        for name in ("raw", "processed", "conf"):
+            arr = getattr(self, name)
+            if arr is not None and len(arr) >= bottom:
+                setattr(self, name, np.ascontiguousarray(arr[top:bottom]))
+        self.line = int(bottom - top)
+        self.jump_detector = LineJumpDetector()  # numéros de ligne changés
+
+    def roll_conf(self, shift: int, rows=None):
+        if rows is None:
+            self.conf = np.roll(self.conf, shift, axis=1)
+        else:
+            self.conf[:rows, :] = np.roll(self.conf[:rows, :], shift, axis=1)
+
+    def recenter(self, cut: int):
+        """Recadrage en cours de carte : la colonne `cut` devient le début de ligne, pour les lignes déjà
+        tracées et pour les suivantes."""
+        n = int(self.line)
+        self.raw[:n, :] = np.roll(self.raw[:n, :], -cut, axis=1)
+        self.roll_conf(-cut, n)
+        self.phase_offset_px = (int(self.phase_offset_px) + int(cut)) % self.width
+
+    # ------------------------------------------------------------------ saut de ligne
+    def check_line_jump(self):
+        """Saut de phase de ligne (audio perdu) : la suite est remise d'un seul tenant. Renvoie
+        (frontière, décalage) quand une correction vient d'être faite, sinon None."""
+        n = int(self.line)
+        try:
+            hit = self.jump_detector.update(self.raw, n)
+        except Exception:
+            return None
+        if hit is None:
+            return None
+        b, s = hit
+        self.raw[b:n] = np.roll(self.raw[b:n], -s, axis=1)
+        self.processed[b:n] = np.roll(self.processed[b:n], -s, axis=1)
+        self.conf[b:n] = np.roll(self.conf[b:n], -s, axis=1)
+        self.phase_offset_px = (int(self.phase_offset_px) + s) % self.width
+        self.jump_detector.applied(b, s)
+        self.jumps_fixed += 1
+        return b, s

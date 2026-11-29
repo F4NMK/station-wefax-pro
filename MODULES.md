@@ -19,6 +19,26 @@
          └ _save_completed_chart    restauration, signature, PNG + JSON vérifiés
   ```
 
+## Séparation logique / interface (en cours depuis la 2.15.0)
+
+Objectif : Tkinter aujourd'hui, Qt demain, ne font qu'**afficher et transmettre les actions de
+l'opérateur**. Toute la logique (réception, protocole, automatismes, planification) vit dans des objets
+sans interface, testables sans écran. Règle de chaque étape : comportement identique, autotest complet
+au vert, rien de visible ne change.
+
+| Étape | Contenu | État |
+|---|---|---|
+| 1 | Feuille de réception : `core/chart_sheet.py` (`ChartSheet` : image, confiance, ligne, origine, recadrages, sauts de ligne) | fait (2.15.0) |
+| 2 | Protocole APT : `core/apt_protocol.py` (`AptTracker` : START, phasage en cours de carte, STOP) | fait (2.15.0) |
+| 3 | Boucle de réception : découpe de l'audio en lignes, démodulation, fins de carte (porteuse, silence, structure perdue) → `core/wefax_receiver.py`, qui émet des événements (ligne tracée, carte commencée, carte terminée, message) | à faire |
+| 4 | Restauration en direct dans un fil de calcul (aujourd'hui toutes les 25 lignes sur le fil de l'interface) | à faire |
+| 5 | Archivage d'une carte terminée (géométrie, fichiers, fiche JSON) → `core/chart_archive.py` | à faire |
+| 6 | Automatismes radio (P.AMP, gain RF, suivi VFO) et planification : contrôleur sans interface, l'interface ne fait qu'afficher | à faire |
+| 7 | Interface Qt mince sur ce noyau, en parallèle de Tkinter, même autotest | à faire |
+
+Les anciens noms (`raw_wefax_img`, `rx_current_line`, `apt_start_hits`…) restent valables dans
+l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`).
+
 ## Fenêtre principale (`wefax_station/app/`)
 
 | Fichier | Domaine |
@@ -57,6 +77,8 @@
 | `core/schedules.py` | Programmes UTC WEFAX (DWD d'après la NOAA, 2.9.0) et bulletins texte, révision des programmes enregistrés, priorité des cartes, prochaines diffusions | part01, part06, part08, hf_bulletins |
 | `core/web_charts.py` | Sources Internet des cartes | part01 |
 | `core/bulletin_text.py` | Rédaction du bulletin documentaire | part06 |
+| `core/chart_sheet.py` | Feuille de réception WEFAX sans interface (2.15.0) | — |
+| `core/apt_protocol.py` | Règles START / phasage / STOP sans interface (2.15.0) | — |
 | `radio/controller.py` | `UnifiedRadioController` (+ fréquences RTTY, polling CI-V limité à 2 s) | part02 + patch hf_bulletins |
 | `radio/yaesu.py` | Commandes CAT Yaesu réception seule : ASCII (FT-991A, FT-891, FT-710, FTDX10/101…) et 5 octets (FT-817/818/857/897), identification du modèle | nouveau (2.8) |
 | `radio/rf_verify.py` | `RFVerified705` : écriture + relecture CI-V, liste blanche RX ; P.AMP de référence imposé pendant les scans (2.9.0) | part10 |

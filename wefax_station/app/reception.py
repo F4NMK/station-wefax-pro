@@ -29,25 +29,57 @@ from wefax_station.version import SOFTWARE_VERSION
 from wefax_station.weather.geometry import estimate_geometry
 from wefax_station.weather.reliability import WeatherReliabilityEstimator
 from wefax_station.dsp.chart_restore import find_frame_line, find_wrap_cut, trim_blank_rows, trim_phasing_rows
-from wefax_station.dsp.line_jump import LineJumpDetector
+from wefax_station.core.chart_sheet import ChartSheet
+from wefax_station.core.apt_protocol import AptTracker, phase_run_is_steady  # noqa: F401 (réexporté)
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
 from wefax_station.dsp.chart_end import ChartEndDetector
 
 
-def phase_run_is_steady(positions, tol=0.03):
-    """2.11.0 — Vrai si l'impulsion de phasage reste au même endroit sur toute la série (± tol de la ligne).
-
-    Un vrai phasage WEFAX place son impulsion toujours à la même position ; une légende, un cadre ou un
-    aplat de carte qui ressemble par hasard à une ligne de phasage ne le fait pas. Positions inconnues
-    (None) : on ne peut pas confirmer, la carte continue."""
-    pos = [float(p) % 1.0 for p in positions if p is not None]
-    if len(pos) < max(3, int(0.8 * len(positions))):
-        return False
-    ref = pos[0]
-    return all(min(abs(p - ref), 1.0 - abs(p - ref)) <= tol for p in pos)
-
-
 class ReceptionMixin:
+
+    # ------------------------------------------------ feuille de réception (2.15.0 : core/chart_sheet.py)
+    # La carte en cours vit dans un objet sans interface (self.sheet). Les anciens noms restent valables
+    # pour tout le reste de l'application : ce sont des raccourcis vers la feuille.
+    def _sheet_obj(self):
+        s = self.__dict__.get("sheet")
+        if s is None:
+            s = self.__dict__["sheet"] = ChartSheet()
+        return s
+
+    def _sheet_alias(attr):  # noqa: N805 — fabrique de propriétés, utilisée dans le corps de la classe
+        return property(
+            lambda self: getattr(self._sheet_obj(), attr),
+            lambda self, v: setattr(self._sheet_obj(), attr, v),
+        )
+
+    def _apt_obj(self):
+        a = self.__dict__.get("apt")
+        if a is None:
+            a = self.__dict__["apt"] = AptTracker()
+        return a
+
+    def _apt_alias(attr):  # noqa: N805
+        return property(
+            lambda self: getattr(self._apt_obj(), attr),
+            lambda self, v: setattr(self._apt_obj(), attr, v),
+        )
+
+    apt_start_hits = _apt_alias("start_hits")
+    apt_stop_hits = _apt_alias("stop_hits")
+    _start_window = _apt_alias("start_window")
+    _stop_window = _apt_alias("stop_window")
+    _phase_run = _apt_alias("phase_run")
+    _phase_run_pos = _apt_alias("phase_run_pos")
+    del _apt_alias
+
+    raw_wefax_img = _sheet_alias("raw")
+    processed_wefax_img = _sheet_alias("processed")
+    rx_confidence_img = _sheet_alias("conf")
+    rx_current_line = _sheet_alias("line")
+    line_phase_offset_px = _sheet_alias("phase_offset_px")
+    line_jumps_fixed = _sheet_alias("jumps_fixed")
+    del _sheet_alias
+
     # ------------------------------------------------- boucle temps réel
     def _realtime_rx_and_spectrum_loop(self):
         cur_h = datetime.now(timezone.utc).hour
@@ -301,30 +333,9 @@ class ReceptionMixin:
                     if self.apt_auto_start_active:
                         # 1. Gestion de START : 3 lignes sur 4 en début/veille, mais 5 lignes consécutives exigées
                         # si une carte est déjà en cours (>90 lignes) pour interdire tout split intempestif !
-                        self._start_window = (
-                            getattr(self, "_start_window", []) + [1 if apt_tone == "START_576" else 0]
-                        )[-6:]
-                        if apt_tone == "START_576":
-                            self._start_absent_lines = 0
-                            self.apt_start_hits += 1
-                        else:
-                            self.apt_start_hits = 0
-                            self._start_absent_lines = getattr(self, "_start_absent_lines", 0) + 1
-                            if self._start_absent_lines >= 4:
-                                self._start_burst_handled = False
-
-                        in_mid_chart = (90 <= self.rx_current_line <= 1050) and not getattr(
-                            self, "waiting_after_stop", False
-                        )
-                        start_confirmed = (
-                            (self.apt_start_hits >= 5)
-                            if in_mid_chart
-                            else (self.apt_start_hits >= 3 or sum(self._start_window[-4:]) >= 3)
-                        )
-
-                        if start_confirmed and not getattr(self, "_start_burst_handled", False):
-                            self._start_burst_handled = True
-                            self.apt_start_hits = max(3, self.apt_start_hits)
+                        # (règles : core/apt_protocol.py)
+                        apt = self._apt_obj()
+                        if apt.start_step(apt_tone, self.rx_current_line, getattr(self, "waiting_after_stop", False)):
                             self.log_event(
                                 "🔔 APT START : commutation FM 300 Hz confirmée ; nouvelle feuille initialisée."
                             )
@@ -364,19 +375,9 @@ class ReceptionMixin:
                         # phasage dure 30 s (60 lignes) avec une impulsion TOUJOURS au même endroit : il faut
                         # désormais PHASE_SPLIT_LINES lignes de phasage consécutives dont l'impulsion ne bouge
                         # pas (± 3 % de la ligne) pour clore la carte en cours.
-                        if apt_tone == "PHASE":
-                            self._phase_run = getattr(self, "_phase_run", 0) + 1
-                            pos = observation.get("phase_position")
-                            self._phase_run_pos = (getattr(self, "_phase_run_pos", []) + [pos])[-self.PHASE_SPLIT_LINES :]
-                        else:
-                            self._phase_run = 0
-                            self._phase_run_pos = []
-                        if (
-                            self._phase_run >= self.PHASE_SPLIT_LINES
-                            and self.rx_current_line > 100
-                            and not getattr(self, "waiting_after_stop", False)
-                            and phase_run_is_steady(self._phase_run_pos)
-                        ):
+                        apt.PHASE_SPLIT_LINES = self.PHASE_SPLIT_LINES
+                        apt.phase_step(apt_tone, observation.get("phase_position"))
+                        if apt.phase_split_due(self.rx_current_line, getattr(self, "waiting_after_stop", False)):
                             n_before = int(self.rx_current_line)
                             drop = self._phase_run + 3 + int(getattr(self, "_low_snr_tail_lines", 0))
                             self.log_event(
@@ -414,22 +415,11 @@ class ReceptionMixin:
                             continue
 
                         # 3. Gestion de STOP : 2 lignes à 450 Hz sur 4 après L.100 -> sauvegarde + attente stricte du prochain START
-                        self._stop_window = (
-                            getattr(self, "_stop_window", []) + [1 if apt_tone == "STOP" else 0]
-                        )[-4:]
-                        if apt_tone == "STOP" and self.rx_decoding_active and self.rx_current_line > 100:
-                            self.apt_stop_hits += 1
-                        elif sum(self._stop_window) == 0:
-                            self.apt_stop_hits = 0
+                        apt.stop_step(apt_tone, self.rx_decoding_active, self.rx_current_line)
 
                         # STOP d'une carte qui n'a pas été suivie (feuille vide ou presque) : rien à archiver,
                         # la station repasse au repos -> attente du prochain START (spécification OMM).
-                        if (
-                            sum(self._stop_window) >= 2
-                            and self.rx_current_line <= 100
-                            and not getattr(self, "waiting_after_stop", False)
-                        ):
-                            self._stop_window = []
+                        if apt.stop_of_unfollowed_chart(self.rx_current_line, getattr(self, "waiting_after_stop", False)):
                             self.log_event(
                                 "🏁 APT STOP d'une carte non suivie (feuille de "
                                 f"{self.rx_current_line} lignes non archivée) : attente du prochain START."
@@ -439,13 +429,7 @@ class ReceptionMixin:
                             self.waiting_after_stop = True
                             continue
 
-                        if (
-                            self.rx_decoding_active
-                            and self.rx_current_line > 100
-                            and (self.apt_stop_hits >= 2 or sum(self._stop_window) >= 2)
-                        ):
-                            self.apt_stop_hits = 0
-                            self._stop_window = []
+                        if apt.stop_confirmed(self.rx_decoding_active, self.rx_current_line):
                             self.log_event(
                                 "🏁 APT STOP : commutation FM 450 Hz confirmée ; sauvegarde et attente de la carte suivante."
                             )
@@ -566,23 +550,6 @@ class ReceptionMixin:
                             self.pin_completed = False
                             break
 
-                        if self.rx_current_line >= self.raw_wefax_img.shape[0]:
-                            pad = np.full((250, 1809), 248, np.uint8)
-                            self.raw_wefax_img = np.vstack((self.raw_wefax_img, pad))
-                            self.processed_wefax_img = np.vstack((self.processed_wefax_img, pad.copy()))
-                            self.rx_confidence_img = np.vstack(
-                                (self.rx_confidence_img, np.zeros((250, 1809), np.uint8))
-                            )
-
-                        total_shift = int(self.line_phase_offset_px) % 1809
-                        if total_shift != 0:
-                            px_row = np.roll(px_row, -total_shift)
-
-                        conf_row = np.asarray(getattr(self.dsp, "last_row_confidence", np.ones(1809)))
-                        if len(conf_row) != 1809:
-                            conf_row = np.ones(1809)
-                        if total_shift != 0:
-                            conf_row = np.roll(conf_row, -total_shift)
                         # 2.8.3 — Une ligne démodulée n'est PLUS JAMAIS remplacée par du gris. L'indicateur
                         # de squelch (SNR spectral moins pénalité de fading) passait sous le seuil sur un
                         # tiers des lignes d'une carte reçue S9 (15/11, GYA3 19:36 UTC : 404 lignes sur 1250
@@ -596,13 +563,10 @@ class ReceptionMixin:
                             self._chart_valid_lines = getattr(self, "_chart_valid_lines", 0) + 1
                         if apt_tone is None and self.current_wefax_stage != "IMAGE":
                             self._set_wefax_protocol_stage("IMAGE")
-                        self.rx_confidence_img[self.rx_current_line, :] = np.clip(
-                            conf_row * 255.0, 0, 255
-                        ).astype(np.uint8)
-                        self.raw_wefax_img[self.rx_current_line, :] = px_row
-                        self.processed_wefax_img[self.rx_current_line, :] = px_row
-
-                        self.rx_current_line += 1
+                        # ligne calée sur l'origine et écrite dans la feuille (core/chart_sheet.py)
+                        px_row, _conf = self._sheet_obj().add_line(
+                            px_row, getattr(self.dsp, "last_row_confidence", None)
+                        )
                         lines_decoded_this_tick += 1
 
                         # 2.11.0 — STOP manqué : fin de carte quand la structure disparaît (bruit seul
@@ -705,8 +669,6 @@ class ReceptionMixin:
     # ------------------------------------------------ feuille de réception
     def _reset_blank_rx_sheet(self):
         self._chart_end_det = ChartEndDetector()
-        self._line_jump_det = LineJumpDetector()
-        self.line_jumps_fixed = 0
         self.rx_image_armed = False
         self.rx_sheet_had_start = False
         self.rx_sheet_had_evidence = False
@@ -754,20 +716,14 @@ class ReceptionMixin:
         self.last_good_audio = time.monotonic()
 
     def _reset_sheet_blank_image(self):
-        self.rx_confidence_img = np.zeros((1200, 1809), dtype=np.uint8)
-        self.raw_wefax_img = np.full((1200, 1809), 248, dtype=np.uint8)
-        self.processed_wefax_img = self.raw_wefax_img.copy()
-        self.rx_current_line = 0
-        self.line_phase_offset_px = 0
+        self._sheet_obj().reset()  # image, confiance, ligne, origine de ligne, détecteur de saut
         self.auto_margin_locked_for_chart = False
         self.phase_locked_from_header = False
         self.last_margin_confidence_pct = 0.0
         self.rx_sheet_initialized_for_live = True
         self.rx_sample_accumulator = np.zeros(0, dtype=np.float32)
-        self._start_window = []
-        self._stop_window = []
+        self._apt_obj().reset_sheet()  # fenêtres START/STOP et compteur de phasage
         self._low_snr_tail_lines = 0
-        self._phase_run = 0
         self._chart_snr_sum = 0.0
         self._chart_traced_lines = 0
         self._chart_valid_lines = 0
@@ -1053,12 +1009,7 @@ class ReceptionMixin:
 
     def _crop_sheet_rows(self, top, bottom):
         """Ne garde que les lignes [top, bottom) de la feuille en cours (image, image traitée, confiance)."""
-        for name in ("raw_wefax_img", "processed_wefax_img", "rx_confidence_img"):
-            arr = getattr(self, name, None)
-            if arr is not None and len(arr) >= bottom:
-                setattr(self, name, np.ascontiguousarray(arr[top:bottom]))
-        self.rx_current_line = int(bottom - top)
-        self._line_jump_det = LineJumpDetector()  # numéros de ligne changés
+        self._sheet_obj().crop(top, bottom)
 
     def _live_recenter_chart(self):
         n = int(self.rx_current_line)
@@ -1079,9 +1030,7 @@ class ReceptionMixin:
         self.auto_margin_locked_for_chart = True
         if min(cut, 1809 - cut) <= 10:
             return
-        self.raw_wefax_img[:n, :] = np.roll(self.raw_wefax_img[:n, :], -cut, axis=1)
-        self._roll_confidence(-cut, n)
-        self.line_phase_offset_px = (self.line_phase_offset_px + cut) % 1809
+        self._sheet_obj().recenter(cut)
         self.log_event(
             f"📐 Recadrage automatique : coupe au milieu d'une bande blanche de {width} px "
             f"(décalage {cut} px, confiance {score:.0f} %)."
@@ -1349,30 +1298,12 @@ class ReceptionMixin:
         return is_chart_structure(float(np.median(corrs)), float(np.median(stds)))
 
     def _check_line_jump(self):
-        """2.14.5 — Saut de phase de ligne (audio perdu) : la suite de la carte est remise d'un seul tenant.
-
-        Carte DDH3 du 28/11 18:00 : −32 px à la ligne 798 puis −38 px à la ligne 833, sans signalement de la
-        carte son. Détection sur l'image (voir dsp/line_jump.py), 12 lignes après le saut ; les lignes déjà
-        tracées depuis le saut sont décalées, et l'origine de ligne corrigée pour la suite."""
-        det = getattr(self, "_line_jump_det", None)
-        if det is None:
-            det = self._line_jump_det = LineJumpDetector()
-        n = int(self.rx_current_line)
-        try:
-            hit = det.update(self.raw_wefax_img, n)
-        except Exception:
-            return
+        """2.14.5 — Saut de phase de ligne (audio perdu) : la suite de la carte est remise d'un seul tenant
+        (voir core/chart_sheet.py et dsp/line_jump.py). Ici, seulement le message au journal."""
+        hit = self._sheet_obj().check_line_jump()
         if hit is None:
             return
         b, s = hit
-        self.raw_wefax_img[b:n] = np.roll(self.raw_wefax_img[b:n], -s, axis=1)
-        self.processed_wefax_img[b:n] = np.roll(self.processed_wefax_img[b:n], -s, axis=1)
-        conf = getattr(self, "rx_confidence_img", None)
-        if conf is not None:
-            conf[b:n] = np.roll(conf[b:n], -s, axis=1)
-        self.line_phase_offset_px = (int(self.line_phase_offset_px) + s) % 1809
-        det.applied(b, s)
-        self.line_jumps_fixed = getattr(self, "line_jumps_fixed", 0) + 1
         ms = abs(s) / 1809.0 * 500.0
         self.log_event(
             f"↔️ Saut de ligne à L.{b} : suite de la carte décalée de {s:+d} px (≈ {ms:.0f} ms d'audio perdu), "
@@ -1380,13 +1311,7 @@ class ReceptionMixin:
         )
 
     def _roll_confidence(self, shift, rows=None):
-        conf = getattr(self, "rx_confidence_img", None)
-        if conf is None:
-            return
-        if rows is None:
-            self.rx_confidence_img = np.roll(conf, shift, axis=1)
-        else:
-            conf[:rows, :] = np.roll(conf[:rows, :], shift, axis=1)
+        self._sheet_obj().roll_conf(shift, rows)
 
     def _log_new_navtex_messages(self):
         """Journalise chaque message NAVTEX complet (ZCZC … NNNN) avec son taux d'erreur."""

@@ -1,3 +1,17 @@
+# Version 2.15.0 (29/11/2026) — séparation logique / interface, étapes 1 et 2
+
+Aucun changement visible ni de comportement : préparation de l'interface Qt (voir MODULES.md, « Séparation
+logique / interface »).
+
+* `core/chart_sheet.py` (nouveau) : la carte en cours (image, confiance, ligne courante, origine de ligne,
+  recadrages, correction des sauts de ligne) dans un objet sans interface. `app/reception.py` s'en sert ;
+  les anciens noms restent des raccourcis.
+* `core/apt_protocol.py` (nouveau) : les règles START / phasage en cours de carte / STOP, sorties de la
+  boucle Tkinter, identiques à la 2.14.8.
+* Autotest : contrôle 2110 aligné sur le plafond de 16 min de la 2.11.3 (seul échec restant) ; nouveaux
+  contrôles 2.15.0 (le noyau se charge sans Tkinter, feuille et protocole testés sans fenêtre).
+  254/254 conformes.
+
 # Version 2.14.8 (28/11/2026) — parasites secteur (VMC) : effaceur de stries, ANTI-QRM réévalué
 
 ## Constaté (F4NMK, 28/11)

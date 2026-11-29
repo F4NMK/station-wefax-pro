@@ -3542,6 +3542,52 @@ def test_2148(app, root):
     )
 
 
+def test_2150(app, root):
+    """2.15.0 — noyau sans interface : feuille de réception et protocole APT utilisables sans Tkinter."""
+    print("2.15.0 — séparation logique / interface : core/chart_sheet.py, core/apt_protocol.py")
+    import subprocess
+    import sys as _sys
+
+    from wefax_station.core.apt_protocol import AptTracker
+    from wefax_station.core.chart_sheet import ChartSheet
+
+    # 1. les modules du noyau ne chargent pas Tkinter (utilisables par Qt ou un test sans écran)
+    code = (
+        "import sys; import wefax_station.core.chart_sheet, wefax_station.core.apt_protocol; "
+        "print('tkinter' in sys.modules)"
+    )
+    r = subprocess.run([_sys.executable, "-c", code], capture_output=True, text=True, cwd=str(Path(__file__).resolve().parents[1]))
+    check("Noyau (feuille, protocole APT) chargé sans Tkinter", r.stdout.strip() == "False", (r.stdout + r.stderr).strip()[-200:])
+
+    # 2. feuille : calage sur l'origine, agrandissement, recadrage
+    sh = ChartSheet(height=4)
+    sh.phase_offset_px = 100
+    row = np.arange(1809) % 256
+    for _ in range(6):
+        sh.add_line(row, np.full(1809, 0.5))
+    check(
+        "Feuille : lignes calées sur l'origine de ligne, feuille agrandie au-delà de sa hauteur",
+        sh.line == 6 and sh.height >= 6 and int(sh.raw[5, 0]) == 100 and int(sh.conf[5, 0]) == 127,
+        f"lignes {sh.line}, hauteur {sh.height}, 1er pixel {int(sh.raw[5, 0])}",
+    )
+    sh.crop(1, 5)
+    check("Feuille : recadrage des lignes", sh.line == 4 and sh.raw.shape[0] == 4)
+
+    # 3. protocole APT : START au repos (3 lignes), en pleine carte (5 consécutives), STOP (2 sur 4)
+    a = AptTracker()
+    got = [a.start_step("START_576", 0, False) for _ in range(4)]
+    b2 = AptTracker()
+    mid = [b2.start_step("START_576", 500, False) for _ in range(5)]
+    c = AptTracker()
+    for t in ("STOP", None, "STOP", None):
+        c.stop_step(t, True, 800)
+    check(
+        "Protocole APT sans interface : START 3 lignes au repos, 5 en pleine carte, une fois par salve ; STOP 2 sur 4",
+        got == [False, False, True, False] and mid == [False, False, False, False, True] and c.stop_confirmed(True, 800),
+        f"repos {got}, en carte {mid}",
+    )
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3626,6 +3672,7 @@ def main():
             test_2145,
             test_2146,
             test_2148,
+            test_2150,
             test_scan,
             test_ui,
         )
