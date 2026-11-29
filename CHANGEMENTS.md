@@ -1,3 +1,21 @@
+# Version 2.15.3 (29/11/2026) — fréquence choisie d'après la qualité réelle de vos cartes
+
+* Constat : le choix entre les fréquences d'une même famille (par exemple DDH3 / DDK3 / DDK6) reposait sur
+  des règles générales (fréquence « de jour » / « de nuit », bonus fixe selon la bande). La bonne fréquence
+  dépend en fait du lieu d'écoute, de la saison, du cycle solaire, de l'antenne et du bruit local : elle
+  n'est pas la même pour chaque utilisateur. Le 29/11 au Cannet : DDH3 0,8 à 8 dB de SNR d'enveloppe,
+  DDK6 16,7 dB la veille.
+* `core/reception_history.py` (logique seule) : note de chaque fréquence par heure UTC, tirée des fiches
+  JSON enregistrées avec chaque carte de l'opérateur (% de pixels fiables ; 45 derniers jours, les plus
+  récentes comptant davantage ; ±1 h 30 autour de l'heure ; au moins 2 cartes ; morceaux de moins de
+  300 lignes ignorés).
+* L'automatisme s'en sert quand aucune émission n'a été reconnue récemment dans la famille : la fréquence
+  la mieux notée à cette heure est prise si elle dépasse la suivante d'au moins 8 points. Sinon (pas assez
+  de cartes, notes proches), les règles générales décident comme avant. La raison est écrite au journal.
+* Menu Réception › « Qualité des cartes par fréquence et par heure… » : tableau par tranche de 2 h.
+* Limite : une fréquence jamais écoutée à une heure n'a pas de note ; les mesures de propagation (veille,
+  scan) continuent de la faire essayer. Le bilan se remplit au fil des réceptions, pour chaque utilisateur.
+
 # Version 2.15.2 (29/11/2026) — netteté des cartes : diagnostic, aperçu en direct, pixels perdus
 
 ## Diagnostic (« qualité et netteté très mauvaises »)

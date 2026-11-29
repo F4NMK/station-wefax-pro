@@ -3672,6 +3672,51 @@ def test_2152(app, root):
           err < 25.0 and np.array_equal(rec[:18], img[:18]), f"écart {err:.1f}")
 
 
+def test_2153(app, root):
+    """2.15.3 — choix de la fréquence d'après la qualité réelle des cartes de l'opérateur."""
+    print("2.15.3 — conseil de fréquence tiré de l'historique des cartes")
+    import json as _json
+    import tempfile
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from wefax_station.core.reception_history import ReceptionHistory
+
+    now = _dt(2026, 11, 29, 12, 0, tzinfo=_tz.utc)
+    tmp = Path(tempfile.mkdtemp(prefix="hist_"))
+    n = 0
+    for back in range(6):
+        day = now - _td(days=back)
+        d = tmp / day.strftime("%Y-%m-%d") / "cartes"
+        d.mkdir(parents=True)
+        for st, hour, pct, lines in (("DDK3", 8, 90, 1200), ("DDH3", 8, 55, 1200), ("DDK3", 20, 70, 1200),
+                                     ("DDH3", 20, 72, 1200), ("DDK6", 8, 99, 120)):
+            t = day.replace(hour=hour, minute=10)
+            n += 1
+            (d / f"{t:%Y%m%d_%H%M%S}_{n}_{st}.json").write_text(_json.dumps(
+                {"station": st, "utc_reception_fin": t.isoformat(), "pixels_fiables_pct": pct, "lines": lines}),
+                encoding="utf-8")
+    h = ReceptionHistory(tmp)
+    h.reload(now=now)
+    ids = ["DDH3", "DDK3", "DDK6"]
+    best8, why8 = h.advice(ids, 8.2, now=now)
+    best20, why20 = h.advice(ids, 20.0, now=now)
+    best3, _ = h.advice(ids, 3.0, now=now)
+    check("Historique : DDK3 conseillée à 08 h (90 % contre 55 %), aucun conseil à 20 h (équivalentes) "
+          "ni à 03 h (pas de cartes) ; les morceaux de 120 lignes ne comptent pas",
+          best8 == "DDK3" and best20 is None and best3 is None and h.score("DDK6", 8, now)[0] is None,
+          f"08 h : {best8} ({why8}) ; 20 h : {best20} ({why20})")
+    arb = app.hybrid_arbiter
+    saved = arb.reception_history
+    try:
+        arb.reception_history = lambda: h
+        sid = arb.suited_family_station(ids, now_ts=now.replace(hour=8).timestamp())
+        txt = app.history_quality_text()
+        check("L'automatisme suit l'historique et le bilan s'affiche par tranche horaire",
+              sid == "DDK3" and "historique" in arb.last_history_reason and "08-10 h" in txt and "90 %" in txt,
+              f"{sid} — {arb.last_history_reason}")
+    finally:
+        arb.reception_history = saved
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -3759,6 +3804,7 @@ def main():
             test_2150,
             test_2151,
             test_2152,
+            test_2153,
             test_scan,
             test_ui,
         )

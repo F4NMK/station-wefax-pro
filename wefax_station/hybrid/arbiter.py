@@ -1613,7 +1613,9 @@ class HybridModeArbiter:
             # c'était la dernière mesurée). On prend la fréquence adaptée à l'heure (jour / nuit).
             suited = self.suited_family_station(ids, now_ts=now_ts)
             if suited and suited != best:
-                reason = f"{suited} : aucune émission reconnue récemment, fréquence adaptée à l'heure"
+                reason = f"{suited} : aucune émission reconnue récemment, " + (
+                    getattr(self, "last_history_reason", "") or "fréquence adaptée à l'heure"
+                )
                 best = suited
         st = next((s for s in WEFAX_STATIONS if s["id"] == best), None) if best else None
         self.last_family_choice_reason = reason.strip()
@@ -1627,11 +1629,39 @@ class HybridModeArbiter:
             return None
         return 100.0 * int(getattr(app, "_chart_valid_lines", 0) or 0) / traced
 
+    def reception_history(self):
+        """2.15.3 — qualité des cartes par fréquence et par heure, apprise sur les fiches de l'opérateur."""
+        from wefax_station.core.reception_history import ReceptionHistory
+
+        try:
+            root = Path(self.workspace.operator_dir()) / "receptions"
+        except Exception:
+            root = None
+        h = getattr(self, "_reception_history", None)
+        if h is None or h.root != root:
+            h = self._reception_history = ReceptionHistory(root)
+        try:
+            h.reload()
+        except Exception:
+            pass
+        return h
+
     def suited_family_station(self, ids, now_ts=None):
-        """Station de la famille la mieux adaptée à l'heure UTC (période JOUR / NUIT, bonus de propagation)."""
+        """Station de la famille la mieux adaptée à l'heure UTC.
+
+        2.15.3 — d'abord l'historique des cartes de l'opérateur à cette heure (core/reception_history), s'il
+        départage nettement les fréquences ; sinon période JOUR / NUIT et bonus de propagation généraux."""
         from datetime import datetime, timezone
 
         when = datetime.fromtimestamp(now_ts, timezone.utc) if now_ts else datetime.now(timezone.utc)
+        self.last_history_reason = ""
+        try:
+            sid, why = self.reception_history().advice(ids, when.hour + when.minute / 60.0, now=when)
+        except Exception:
+            sid, why = None, ""
+        if sid is not None:
+            self.last_history_reason = why
+            return sid
         is_day = 7 <= when.hour <= 17
         current = getattr(self, "wefax_return_freq_khz", None)
 
@@ -1771,6 +1801,9 @@ class HybridModeArbiter:
 
     def record_chart_received(self, station_id, freq_khz, pixels_pct):
         self.charts_received_count = int(getattr(self, "charts_received_count", 0)) + 1
+        h = getattr(self, "_reception_history", None)
+        if h is not None:
+            h._loaded_at = 0.0  # la nouvelle fiche sera lue au prochain choix de fréquence
         if station_id and pixels_pct is not None:
             self.prop.update(
                 station_id,

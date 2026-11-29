@@ -301,6 +301,48 @@ class ReceptionPlanMixin:
 
         win.after(5000, tick)
 
+    def history_quality_text(self):
+        """2.15.3 — texte du bilan : note de chaque fréquence WEFAX par tranche de 2 h UTC (historique)."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is None:
+            return "Plan de réception indisponible."
+        h = arb.reception_history()
+        L = [
+            "Qualité de VOS cartes (% de pixels fiables, moyenne des 45 derniers jours, les plus récentes",
+            "comptant davantage). « · » : aucune carte ; « (n) » : trop peu de cartes pour une note.",
+            "L'automatisme choisit la fréquence la mieux notée à l'heure de la carte quand l'écart dépasse",
+            "8 points ; sinon les règles générales (jour / nuit) et les mesures de propagation décident.",
+            "",
+        ]
+        fams = []
+        for st in WEFAX_STATIONS:
+            if st.get("family") and st["family"] not in fams:
+                fams.append(st["family"])
+        shown = 0
+        for fam in fams:
+            ids = [st["id"] for st in WEFAX_STATIONS if st.get("family") == fam]
+            if not any(r[0] in ids for r in h.records):
+                continue
+            shown += 1
+            L.append(f"== {fam} : " + ", ".join(f"{st['id']} {st['freq']:g} kHz" for st in WEFAX_STATIONS if st['id'] in ids))
+            L += h.table(ids)
+            L.append("")
+        if not shown:
+            L.append("Aucune carte archivée pour l'instant : le bilan se remplit au fil des réceptions.")
+        return "\n".join(L)
+
+    def _open_history_quality(self):
+        win = tk.Toplevel(self.root)
+        win.title("Qualité des cartes par fréquence et par heure")
+        win.configure(bg=UITheme.BG_PANEL)
+        win.geometry("760x560")
+        win.minsize(480, 300)
+        txt = tk.Text(win, font=("Consolas", 10), bg="#0f172a", fg="#e2e8f0", wrap="none")
+        txt.pack(fill="both", expand=True, padx=8, pady=8)
+        txt.insert("1.0", self.history_quality_text())
+        txt.configure(state="disabled")
+        show_over_root(win, self.root)
+
     # ------------------------------------------------------------- onglet Réglages
     def _build_tab_plan(self, parent):
         arb = getattr(self, "hybrid_arbiter", None)

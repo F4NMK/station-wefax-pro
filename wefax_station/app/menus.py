@@ -139,6 +139,7 @@ class MenusMixin:
         m.add_separator()
         m.add_command(label="Chercher la meilleure fréquence des cartes (scan WEFAX)", command=self._trigger_carrier_scan)
         m.add_command(label="Résultats du dernier scan / choisir la fréquence…", command=self._open_scan_results)
+        m.add_command(label="Qualité des cartes par fréquence et par heure…", command=self._open_history_quality)
         if arb is not None:
             m.add_separator()
             if not hasattr(self, "_mode_var"):
