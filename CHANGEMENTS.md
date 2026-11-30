@@ -1,3 +1,23 @@
+# Version 2.15.9 (30/11/2026) — corrections après la nuit du 29 au 30/11 (2.15.7)
+
+Bilan de la nuit (journaux de F4NMK, lus sans rien modifier) : aucune erreur, aucun blocage de
+l'interface ; scan de démarrage dans l'ordre des bandes (WEFAX et RTTY ensemble) ; STOP et START lus sur
+l'image utilisés 4 fois ; P.AMP : mesures encadrées correctes (P.AMP 0 gardé ou refusé selon la mesure).
+Quatre défauts corrigés :
+
+* Contrôle de fréquences sans aucune émission (porteuse coupée entre deux cartes) : la fréquence gardée
+  était celle dont le bruit mesurait le plus haut. Le 29/11 à 21:55 et le 30/11 à 04:28 le poste est parti
+  sur DDK3 (7 880 kHz) en pleine nuit ; les analyses de 22:00 et 04:30, émises sur DDH3, ont été manquées.
+  Désormais : fréquence de la dernière carte reçue (moins de 1 h 30), sinon historique des cartes / règle
+  jour-nuit. Journal : « SCAN_QUIET … retenu (…) ».
+* Carte des glaces DWD de 21:15 coupée à la hauteur maximale (2 400 lignes) avant sa fin : hauteur portée
+  à 2 800 lignes (23 min 20 s).
+* START lu sur l'image puis confirmé une seconde après par le démodulateur : deux « nouvelle feuille » pour
+  une seule salve (1 à 2 lignes perdues). La salve n'est plus traitée deux fois.
+* Nuit sans réception de Northwood (15 contrôles de 4 fréquences de 22:11 à 04:09, aucune émission
+  reconnue) : après plus d'une heure sans aucune carte, les contrôles passent de 16 à 32 min, pour ménager
+  le poste. Le retour vers DWD pour ses cartes programmées n'est pas concerné.
+
 # Version 2.15.8 (29/11/2026) — séquence APT en événements, contrat d'interface
 
 Préparation du passage à Qt (ou à toute autre interface). Comportement identique : aucune règle de

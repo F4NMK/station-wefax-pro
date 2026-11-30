@@ -1808,6 +1808,7 @@ class HybridModeArbiter:
 
     def record_chart_received(self, station_id, freq_khz, pixels_pct):
         self.charts_received_count = int(getattr(self, "charts_received_count", 0)) + 1
+        self.last_chart_station = (station_id, time.monotonic())
         h = getattr(self, "_reception_history", None)
         if h is not None:
             h._loaded_at = 0.0  # la nouvelle fiche sera lue au prochain choix de fréquence
@@ -1822,6 +1823,30 @@ class HybridModeArbiter:
                 source="réception",
             )
             self.prop.save()
+
+    LAST_CHART_KEEP_S = 5400.0
+
+    def quiet_scan_choice(self, ids):
+        """2.15.9 — contrôle de fréquences sans aucune émission reconnue (porteuse coupée entre deux cartes) :
+        fréquence à garder pour la carte suivante. Ordre : station de la dernière carte reçue dans cette famille
+        (moins de 1 h 30), puis historique / jour-nuit (suited_family_station). Avant : la mesure de bruit la plus
+        haute décidait, au hasard des parasites — le 29/11 à 21:55 et le 30/11 à 04:28 le poste est parti sur
+        DDK3 (7 880 kHz) en pleine nuit, et les analyses de 22:00 et 04:30 sur DDH3 ont été manquées.
+        Renvoie (id, raison) ou (None, "")."""
+        ids = list(ids)
+        if not ids:
+            return None, ""
+        last = getattr(self, "last_chart_station", None)
+        if last and last[0] in ids and time.monotonic() - last[1] < self.LAST_CHART_KEEP_S:
+            return last[0], f"dernière carte reçue sur {last[0]}"
+        try:
+            sid = self.suited_family_station(ids)
+        except Exception:
+            sid = None
+        if sid in ids:
+            why = getattr(self, "last_history_reason", "") or "fréquence adaptée à l'heure"
+            return sid, why
+        return None, ""
 
     # ------------------------------------------------------------------ 2.15.6 : mesure rapide d'une fréquence
     def order_ids_by_band(self, ids, start_khz=None):

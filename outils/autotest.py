@@ -3972,6 +3972,47 @@ def test_2158(app, root):
           f"{img[-1]} / {wait[-1]}")
 
 
+def test_2159(app, root):
+    """2.15.9 — nuit du 29 au 30/11 : contrôle sans émission, contrôles espacés, cartes longues, START en double."""
+    print("2.15.9 — corrections de la nuit du 29 au 30/11")
+    from wefax_station.hybrid.scheduler import ReceptionScheduler
+
+    arb = app.hybrid_arbiter
+    saved = getattr(arb, "last_chart_station", None)
+    try:
+        arb.last_chart_station = ("DDH3", time.monotonic() - 480)
+        sid, why = arb.quiet_scan_choice(["DDH3", "DDK3", "DDK6"])
+        arb.last_chart_station = ("DDH3", time.monotonic() - 9000)
+        sid2, why2 = arb.quiet_scan_choice(["DDH3", "DDK3", "DDK6"])
+        check("Contrôle sans aucune émission : on garde la fréquence de la dernière carte (DDH3), "
+              "sinon historique / jour-nuit, jamais la mesure de bruit",
+              sid == "DDH3" and "dernière carte" in why and sid2 in ("DDH3", "DDK3", "DDK6") and why2,
+              f"{sid} ({why}) ; sans carte récente : {sid2} ({why2})")
+    finally:
+        arb.last_chart_station = saved
+    sch = ReceptionScheduler()
+    iv = []
+    for _ in range(8):
+        iv.append(sch.recheck_interval() // 60)
+        sch.recheck_streak += 1
+    check("Contrôles : 8, 16, 16, 16, 16 min puis 32 min après plus d'une heure sans rien",
+          iv == [8, 16, 16, 16, 16, 32, 32, 32], str(iv))
+    check("Hauteur maximale : la carte des glaces DWD (≈ 2 450 lignes) n'est plus coupée",
+          app.MAX_CHART_LINES >= 2600, str(app.MAX_CHART_LINES))
+    apt = app._apt_obj()
+    apt.start_burst_handled = False
+    saved_wait = getattr(app, "waiting_after_stop", False)
+    app.waiting_after_stop = True
+    app._apply_protocol_event("WAIT_START", {})
+    n0 = len(LOG)
+    for _ in range(4):
+        for ev, data in app._chart_protocol().step("START_576", 0, False, True):
+            app._apply_protocol_event(ev, data)
+    check("START lu sur l'image puis confirmé par le démodulateur : une seule nouvelle feuille",
+          apt.start_burst_handled and not any("APT START : commutation" in x for x in LOG[n0:]), str(LOG[n0:][:2]))
+    app.waiting_after_stop = saved_wait
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4066,6 +4107,7 @@ def main():
             test_2156b,
             test_2157,
             test_2158,
+            test_2159,
             test_scan,
             test_ui,
         )

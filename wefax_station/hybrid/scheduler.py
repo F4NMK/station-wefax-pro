@@ -429,9 +429,16 @@ class ReceptionScheduler:
     # résultat. 16 min max est un compromis raisonnable : on évite les allers-retours incessants tout en
     # gardant une réactivité correcte sur les fréquences DWD.
     RECHECK_MAX_STEPS = 1
+    # 2.15.9 — longue nuit sans rien : après LONG_SILENCE_STREAK contrôles de suite sans aucune carte (≈ 1 h 10),
+    # les contrôles passent à 32 min. Nuit du 29 au 30/11 : 15 contrôles de Northwood (4 fréquences, 3 bandes
+    # chacun) de 22:11 à 04:09 sans une émission reconnue — commutations du poste inutiles. Les retours vers la
+    # famille de référence pour ses cartes programmées ne dépendent pas de ce délai.
+    LONG_SILENCE_STREAK = 5
 
     def recheck_interval(self):
-        return self.WEFAX_SILENCE_RECHECK_S * (2 ** min(int(getattr(self, "recheck_streak", 0)), self.RECHECK_MAX_STEPS))
+        streak = int(getattr(self, "recheck_streak", 0))
+        steps = self.RECHECK_MAX_STEPS + (1 if streak >= self.LONG_SILENCE_STREAK else 0)
+        return self.WEFAX_SILENCE_RECHECK_S * (2 ** min(streak, steps))
 
     def _allowed(self, it, now=None):
         f = self.station_filter

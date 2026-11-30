@@ -337,6 +337,16 @@ class ScannerMixin:
                 arb.note_family_scan(fams.pop(), ranks.get(best[1]["id"], 0) if best else 0)
             except Exception:
                 pass
+        # 2.15.9 — aucune émission reconnue nulle part (rang 0) : la mesure de bruit ne dit rien de la carte
+        # suivante ; on garde la fréquence de la dernière carte, sinon l'historique ou la règle jour / nuit.
+        if arb is not None and eligible and (best is None or ranks.get(best[1]["id"], 0) == 0):
+            fam = best[1].get("family") if best else None
+            ids = [r[1]["id"] for r in eligible if r[1].get("family") == fam]
+            sid, why = arb.quiet_scan_choice(ids)
+            row = next((r for r in eligible if r[1]["id"] == sid), None)
+            if row is not None and row is not best:
+                self.log_event(f"SCAN_QUIET aucune émission reconnue : {sid} retenu ({why}) au lieu de {best[1]['id']}")
+                best = row
         target = best[1]["freq"] if best else self.scan_origin
         auto = bool(self.auto_rf_loop_active)
         self.connection_busy = True

@@ -699,6 +699,9 @@ class ReceptionMixin:
             self._auto_record_chart_start()
             return "continue"
         if ev == EV_WAIT_START:
+            # 2.15.9 — la même salve confirmée ensuite par le démodulateur ne rouvre pas une 2e feuille
+            # (29/11 21:15:02 puis 21:15:03 : deux « nouvelle feuille » pour un seul START)
+            self._apt_obj().start_burst_handled = True
             self.log_event(
                 "🔔 APT START repéré sur l'image pendant l'attente (non confirmé par le démodulateur) : nouvelle feuille."
             )
@@ -1096,7 +1099,10 @@ class ReceptionMixin:
         self._listening_clock().tick(listening, getattr(self.radio, "actual_freq_khz", None))
 
     FLAT_CARRIER_END_LINES = 240  # 2 min de porteuse uniforme : repos entre deux cartes
-    MAX_CHART_LINES = 2400  # 20 min : aucune carte DWD / Northwood n'est plus longue
+    # 2.15.9 — 2 800 lignes (23 min 20 s). 2 400 était trop court : la carte des glaces DWD de 21:15 le 29/11
+    # (START 21:15:03, START suivant 21:36:01) a été coupée à 2 400 lignes avant sa fin ; l'analyse ASXX de
+    # 05:25 fait 2 317 lignes. Les cartes fusionnées sont désormais séparées par les salves lues sur l'image.
+    MAX_CHART_LINES = 2800
     PHASE_SPLIT_LINES = 40  # 2.11.0 — 20 s de phasage stable pour clore une carte en cours (vrai phasage : 30 s)
     EXPECTED_CHART_LINES = 1250  # durée habituelle d'une carte (Northwood ≈ 1 300 lignes, DWD ≈ 1 200)
 
