@@ -134,6 +134,12 @@ TONE_LINES = 6
 TONE_RATIO = 30.0  # raie / fond, sur la moyenne de 6 lignes
 TONE_SEGMENT_RATIO = 10.0  # et sur chacun des trois tiers de la ligne
 TONE_MIN_LINE = 300  # avant : en-tête de carte (START et phasage déjà gérés par le démodulateur)
+# 2.15.11 — ronflement secteur. Le 30/11 de 08:33 à 09:38 (DDK3), une raie à 150 périodes par ligne présente
+# en permanence (300 Hz = 6e harmonique du 50 Hz : redresseur, moteur de VMC…) a été prise pour un START
+# toutes les 300 lignes : 19 cartes coupées en morceaux. Une vraie salve dure 5 s (10 lignes) et va du noir
+# au blanc ; un ronflement dure, et reste faible. Deux conditions en plus :
+TONE_HISTORY = 18  # la raie ne doit pas être déjà là 12 lignes plus tôt (une salve de 10 lignes ne dure pas 18)
+TONE_MIN_AMPLITUDE = 40.0  # amplitude de la raie (sur 0–255) : 162 pour une salve noir/blanc parfaite
 
 
 def _line_peak_ratio(row, k):
@@ -144,6 +150,16 @@ def _line_peak_ratio(row, k):
     lo, hi = max(1, k - 20), min(len(F), k + 21)
     ref = float(np.median(F[lo:hi])) + 1e-9
     return float(F[max(1, k - 1) : k + 2].max()) / ref
+
+
+def tone_amplitude(rows, name):
+    """Amplitude (0–255) de la raie START / STOP sur la moyenne des lignes données."""
+    import numpy as np
+
+    k = TONE_BINS[name]
+    m = np.asarray(rows, dtype=np.float64).mean(axis=0)
+    F = np.abs(np.fft.rfft(m - m.mean()))
+    return float(2.0 * F[max(1, k - 1) : k + 2].max() / len(m))
 
 
 def tone_score(rows, name):
@@ -163,23 +179,35 @@ class AptImageDetector:
 
     def __init__(self):
         self.rows = []
+        self.cooldown = 0
 
     def reset(self):
         self.rows = []
+        self.cooldown = 0
 
     def update(self, row, line, min_line=TONE_MIN_LINE, names=("STOP", "START")):
         """`row` : ligne tracée ; `line` : nombre de lignes de la feuille. Renvoie "STOP", "START" ou None.
         2.15.7 — `min_line=0, names=("START",)` : salve START cherchée pendant l'attente après un STOP."""
         import numpy as np
 
-        self.rows = (self.rows + [np.asarray(row, dtype=np.float64)])[-TONE_LINES:]
+        self.rows = (self.rows + [np.asarray(row, dtype=np.float64)])[-TONE_HISTORY:]
+        if self.cooldown > 0:
+            self.cooldown -= 1  # même salve, déjà signalée
+            return None
         if line < min_line or len(self.rows) < TONE_LINES:
             return None
+        window = self.rows[-TONE_LINES:]
+        earlier = self.rows[:TONE_LINES] if len(self.rows) >= TONE_HISTORY else None
         for name in names:
-            total, thirds = tone_score(self.rows, name)
-            if total >= TONE_RATIO and all(t >= TONE_SEGMENT_RATIO for t in thirds):
-                self.rows = []
-                return name
+            total, thirds = tone_score(window, name)
+            if not (total >= TONE_RATIO and all(t >= TONE_SEGMENT_RATIO for t in thirds)):
+                continue
+            if tone_amplitude(window, name) < TONE_MIN_AMPLITUDE:
+                continue  # raie trop faible : ronflement ou parasite, pas une salve noir / blanc
+            if earlier is not None and tone_score(earlier, name)[0] >= TONE_RATIO / 2:
+                continue  # raie déjà présente 12 lignes plus tôt : signal permanent, pas une salve de 5 s
+            self.cooldown = TONE_HISTORY  # l'historique est gardé : un signal permanent sera reconnu comme tel
+            return name
         return None
 
 

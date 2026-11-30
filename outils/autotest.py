@@ -4040,6 +4040,50 @@ def test_2160(app, root):
           "notify_warning")), str(private))
 
 
+def test_2161(app, root):
+    """2.15.11 — ronflement secteur : faux START sur l'image, feuilles de bruit qui bloquaient l'automatisme."""
+    print("2.15.11 — ronflement secteur, feuilles de bruit")
+    from wefax_station.core.apt_protocol import AptImageDetector
+    from wefax_station.core.wefax_receiver import NoiseSheetDetector
+    from wefax_station.dsp.wefax_signature import line_structure
+
+    rng = np.random.default_rng(30)
+    x = np.arange(1809)
+    hum = 60 * np.sin(2 * np.pi * 150 * x / 1809) + 30 * np.sin(2 * np.pi * 50 * x / 1809)
+    d = AptImageDetector()
+    false_hits = 0
+    for k in range(900):  # 7 min 30 de ronflement 100 / 300 Hz sur du bruit (DDK3, 30/11 08:33-09:38)
+        row = np.clip(215 + rng.normal(0, 35, 1809) + hum, 0, 255)
+        if d.update(row, 300 + k):
+            false_hits += 1
+    start = np.where(np.sin(2 * np.pi * 150 * x / 1809) > 0, 255.0, 0.0)
+    d2 = AptImageDetector()
+    got = [d2.update(np.clip(215 + rng.normal(0, 35, 1809), 0, 255), 400) for _ in range(30)]
+    got += [d2.update(np.clip(start + rng.normal(0, 50, 1809), 0, 255), 430) for _ in range(10)]
+    check("Ronflement permanent à 300 Hz : au plus une fausse salve (au début), au lieu d'une toutes les 300 lignes ; "
+          "une vraie salve START est toujours reconnue, une seule fois",
+          false_hits <= 1 and [g for g in got if g] == ["START"], f"{false_hits} fausse(s), {[g for g in got if g]}")
+
+    def run(rows, had_start):
+        det = NoiseSheetDetector()
+        for i in range(8, len(rows)):
+            c, sd = line_structure(rows[i - 8 : i], np.ones((8, 1809)))
+            det.update(i, c, sd)
+            ev = det.end_event(i, had_start)
+            if ev:
+                return i, ev
+        return None, None
+
+    noise = np.clip(215 + rng.normal(0, 40, (900, 1809)) + 25 * np.sin(2 * np.pi * 50 * x / 1809), 0, 255)
+    n_end, ev = run(noise, True)
+    chart = np.asarray(app.reference_sim_chart, dtype=np.float64)
+    real = np.clip(np.vstack([chart] * 8)[:1200] + rng.normal(0, 25, (1200, 1809)), 0, 255)
+    r_end, _ = run(real, True)
+    check("Feuille de bruit rayé après un (faux) START : close après 4 min, rien d'archivé ; une vraie carte bruitée "
+          "n'est jamais close", n_end is not None and n_end <= 760 and ev[1]["keep"] < 200 and r_end is None,
+          f"bruit clos à L.{n_end} ; carte : {r_end}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4136,6 +4180,7 @@ def main():
             test_2158,
             test_2159,
             test_2160,
+            test_2161,
             test_scan,
             test_ui,
         )

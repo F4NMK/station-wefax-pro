@@ -36,6 +36,7 @@ from wefax_station.core.wefax_receiver import (
     EV_WAIT_START,
     ChartProtocol,
     LineSlicer,
+    NoiseSheetDetector,
     ListeningClock,
     chart_is_fragment,
     end_by_flat_carrier,
@@ -508,6 +509,16 @@ class ReceptionMixin:
                         end = end_by_structure(det, self.rx_current_line, self.EXPECTED_CHART_LINES)
                         if end is not None and self._apply_protocol_event(*end) == "break":
                             break
+                        # 2.15.11 — feuille de bruit (ronflement, porteuse coupée, station perdue sous le bruit)
+                        noise_det = self.__dict__.get("_noise_sheet_det")
+                        if noise_det is None:
+                            noise_det = self._noise_sheet_det = NoiseSheetDetector()
+                        fresh = getattr(self, "_structure_fresh", None)
+                        if fresh is not None:
+                            noise_det.update(self.rx_current_line, *fresh)
+                        end = noise_det.end_event(self.rx_current_line, getattr(self, "rx_sheet_had_start", False))
+                        if end is not None and self._apply_protocol_event(*end) == "break":
+                            break
 
                         # RECADRAGE EN COURS DE CARTE (cartes prises en cours de route, sans phasage) :
                         # coupe au milieu de la bande blanche verticale (voir dsp/chart_restore.find_wrap_cut).
@@ -709,6 +720,7 @@ class ReceptionMixin:
     # ------------------------------------------------ feuille de réception
     def _reset_blank_rx_sheet(self):
         self._listening_clock().sheet_reset()
+        self._noise_sheet_det = NoiseSheetDetector()
         self._chart_protocol().reset_wait()
         self._chart_end_det = ChartEndDetector()
         self.rx_image_armed = False
@@ -1275,6 +1287,7 @@ class ReceptionMixin:
 
         Met aussi à jour le compteur de lignes « plates » (porteuse non modulée) consécutives.
         """
+        self._structure_fresh = None
         if apt_tone is not None:
             # lignes START / phasage / STOP : identiques d'une ligne à l'autre par construction, ce ne sont
             # pas des lignes de carte -> la preuve repart de zéro
@@ -1294,6 +1307,7 @@ class ReceptionMixin:
             return False
         corr, std = line_structure([r for r, _ in self._evidence_rows], [c for _, c in self._evidence_rows])
         self.rx_image_structure = (corr, std)
+        self._structure_fresh = (corr, std)
         return is_chart_structure(corr, std)
 
     def _sheet_has_wefax_content(self):

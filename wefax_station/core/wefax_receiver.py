@@ -258,3 +258,64 @@ def end_by_structure(detector, n_lines, expected=EXPECTED_CHART_LINES):
         "log": f"🏁 Fin de carte (plus de structure d'image depuis 1 min, STOP non reçu) à L.{n} : "
         f"bruit retiré, carte gardée jusqu'à L.{cut}.",
     })
+
+
+# ------------------------------------------------------------------------------- 2.15.11 : feuille de bruit
+class NoiseSheetDetector:
+    """Feuille qui ne contient que du bruit : à clore, même sans STOP ni perte de signal.
+
+    Le 30/11 de 11:47 à 12:30 (DDK6), après un faux START, le poste a tracé 2 250 puis 1 600 lignes de bruit
+    rayé (ronflement secteur 100 Hz) : le bruit restait « au-dessus du squelch » et ses rayures trompaient le
+    détecteur de fin par structure ; la « carte en cours » bloquait l'automatisme (aucun bulletin RTTY /
+    NAVTEX, aucun contrôle de fréquence). Mesure : corrélation entre lignes successives sur 8 lignes
+    (dsp/wefax_signature.line_structure), écart-type ≥ 12 (les zones blanches de la carte sont neutres) :
+    vraie carte DDH3 du 30/11 05:25, médiane par bloc de 120 lignes 0,48 à 0,78 ; bruit DDK6 0,17 à 0,25.
+    Fin quand la médiane sur 2 min de lignes mesurables reste sous NOISE_MEDIAN pendant QUIET lignes
+    (4 min pour une carte commencée par un START, comme la règle de perte de signal)."""
+
+    NOISE_MEDIAN = 0.30
+    STRUCT_MEDIAN = 0.45
+    WINDOW = 240
+    MIN_SAMPLES = 160
+    QUIET = 240
+    QUIET_WITH_START = 480
+    MIN_STD = 12.0
+
+    def __init__(self):
+        from collections import deque
+
+        self.samples = deque(maxlen=self.WINDOW)
+        self.noise_run = 0
+        self.last_structured = 0
+        self.median = None
+
+    def update(self, line_index, corr, std):
+        if std is None or std < self.MIN_STD:
+            return  # ligne blanche (fond de carte) ou presque : ni preuve de carte, ni preuve de bruit
+        self.samples.append(float(corr))
+        if len(self.samples) < self.MIN_SAMPLES:
+            return
+        s = sorted(self.samples)
+        self.median = s[len(s) // 2]
+        if self.median >= self.STRUCT_MEDIAN:
+            self.last_structured = int(line_index)
+            self.noise_run = 0
+        elif self.median < self.NOISE_MEDIAN:
+            self.noise_run += 1
+        else:
+            self.noise_run = max(0, self.noise_run - 1)
+
+    def end_event(self, line_index, had_start):
+        quiet = self.QUIET_WITH_START if had_start else self.QUIET
+        if self.noise_run < quiet:
+            return None
+        n = int(line_index)
+        keep = min(n, self.last_structured + self.WINDOW // 2) if self.last_structured > 0 else 0
+        return (EV_END, {
+            "reason": "Fin de carte (bruit sans structure de carte, STOP non reçu)",
+            "keep": max(1, keep),
+            "log": f"🏁 Plus de carte depuis {self.noise_run // 2} s à L.{n} (bruit sans structure de carte, "
+            f"corrélation entre lignes {self.median:.2f}) : "
+            + (f"carte gardée jusqu'à L.{keep}." if keep >= 200 else "rien à archiver.")
+            + " Attente du prochain START.",
+        })

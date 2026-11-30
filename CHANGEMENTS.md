@@ -1,3 +1,30 @@
+# Version 2.15.11 (30/11/2026) — ronflement secteur : faux START et cartes fantômes
+
+Audit de la matinée du 30/11 (2.15.9, journaux de F4NMK lus sans rien modifier) : aucune erreur, aucun
+blocage de l'interface. Mais deux défauts graves, dus au même phénomène :
+
+* Rayures verticales à 50, 100, 150… Hz (harmoniques du secteur 50 Hz : 25, 50, 75… périodes par ligne)
+  présentes dans l'image de 08:30 à 12:30, mesurées sur l'image en cours de 12:30 (raie à 100 Hz
+  dominante). La raie à 300 Hz (150 périodes par ligne) est exactement celle de la salve START.
+* Faux START lus sur l'image : de 08:33 à 09:38 (DDK3), une coupure toutes les 300 lignes, 19 morceaux
+  rangés dans « partielles » et 3 cartes amputées. Une salve doit désormais (1) aller du noir au blanc
+  (amplitude ≥ 40 sur 0–255 ; 162 pour une salve parfaite) et (2) ne pas être déjà présente 12 lignes plus
+  tôt (une salve dure 5 s, un ronflement dure). Même règle pour le STOP. Banc : ronflement permanent → au
+  plus une fausse salve à son apparition, au lieu d'une toutes les 2 min 30 ; vraie salve toujours vue.
+* Cartes fantômes : à 11:47 (DDK6), après un faux START, 2 250 lignes de fond blanc et de bruit ont été
+  archivées comme carte, puis 1 600 lignes de bruit rayé étaient en cours à 12:30. Le bruit restait
+  « au-dessus du squelch » et ses rayures trompaient la fin de carte par structure. Pendant ce temps la
+  « carte en cours, jamais interrompue » bloquait l'automatisme : aucun bulletin RTTY / NAVTEX pris, aucun
+  contrôle de fréquence. Nouveau `core/wefax_receiver.NoiseSheetDetector` : corrélation entre lignes
+  (8 lignes, zones blanches neutres) ; vraie carte DDH3 du 30/11 : 0,41 à 0,78 ; bruit rayé : 0,17 à 0,25.
+  Sous 0,30 pendant 2 min (4 min pour une carte commencée par un START) : carte close, bruit retiré,
+  rien d'archivé s'il ne reste pas 200 lignes de carte.
+
+Bulletins RTTY / NAVTEX : de jour ils ont été pris entre les cartes quand le créneau le permettait (10:18
+DDH7, 11:24 DDK9 fiabilité 93 %), les cartes restant prioritaires. La nuit du 29 au 30, les trois fréquences
+DWD RTTY mesuraient « silence » (marque / espace +1 à +7 dB) à chaque bulletin, sauf DDH7 à 82 % une fois
+à 00:57 : bulletins ignorés faute de signal, pas de défaut logiciel identifié.
+
 # Version 2.15.10 (30/11/2026) — séparation logique / interface terminée pour la réception
 
 Comportement identique (aucune règle de réception ne change).
