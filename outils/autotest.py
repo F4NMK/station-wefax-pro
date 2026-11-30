@@ -4084,6 +4084,88 @@ def test_2161(app, root):
           f"bruit clos à L.{n_end} ; carte : {r_end}")
 
 
+def test_2162(app, root):
+    """2.15.12 — puces du bandeau cliquables, aperçu restauré calculé hors du fil de l'interface."""
+    print("2.15.12 — puces cliquables, aperçu en arrière-plan")
+    import threading
+    import time
+    from wefax_station.core.background import LatestJob
+
+    vfo = getattr(app, "vfo", None)
+    if vfo is not None:
+        app._refresh_vfo_now()
+        root.update_idletasks()
+        check("Bandeau : quatre puces cliquables (AUTO P.AMP/ATT, AUTO GAIN RF, ANTI-QRM, NETTETÉ)",
+              set(vfo.option_keys()) == {"auto_rf", "auto_gain", "anti_qrm", "sharpness"}, str(vfo.option_keys()) + f" (largeur {vfo.winfo_width()} px)")
+    saved_prefs = app._save_preferences
+    app._save_preferences = lambda *a, **k: None
+    try:
+        flips = {}
+        for key, attr in (("auto_rf", "auto_rf_loop_active"), ("auto_gain", "auto_rf_gain_active"),
+                          ("anti_qrm", "wefax_bandpass_active")):
+            before = bool(getattr(app, attr, False))
+            app._on_vfo_option(key)
+            mid = bool(getattr(app, attr, False))
+            app._on_vfo_option(key)
+            flips[key] = (before, mid, bool(getattr(app, attr, False)))
+        check("Un clic sur une puce bascule l'automatisme, un second le remet comme avant",
+              all(a != m and a == c for a, m, c in flips.values()), str(flips))
+        seen = [app._sharpness_mode()]
+        for _ in range(3):
+            app._on_vfo_option("sharpness")
+            seen.append(app._sharpness_mode())
+        check("NETTETÉ : AUTO → DÉTAIL → ROBUSTE → AUTO (cycle complet)",
+              len(set(seen[:3])) == 3 and seen[0] == seen[3], str(seen))
+        labels = [o[0] for o in app._vfo_options()]
+        check("Libellé de la puce NETTETÉ accentué (DÉTAIL)", any(l.startswith("NETTETÉ ") for l in labels), str(labels))
+    finally:
+        app._save_preferences = saved_prefs
+
+    job = LatestJob("test")
+    gate = threading.Event()
+    got = []
+    ui_thread = threading.get_ident()
+    ok1 = job.submit(lambda: (gate.wait(5), 41)[1], lambda r: got.append((r, threading.get_ident())))
+    ok2 = job.submit(lambda: 99, lambda r: got.append((r, 0)))
+    early = job.poll()
+    gate.set()
+    job.wait(5)
+    check("LatestJob : un seul calcul à la fois, la demande suivante est sautée ; résultat appliqué dans le fil appelant",
+          ok1 and not ok2 and not early and got == [(41, ui_thread)] and job.skipped == 1, str((ok1, ok2, early, got)))
+    job.submit(lambda: 1 / 0, lambda r: None)
+    time.sleep(0.05)
+    try:
+        job.wait(5)
+        raised = False
+    except ZeroDivisionError:
+        raised = True
+    check("LatestJob : une erreur du calcul remonte dans le fil de l'interface (journalisée, pas perdue)", raised)
+    job.shutdown()
+
+    h = 300
+    saved = (app.raw_wefax_img, app.processed_wefax_img, app.rx_current_line, getattr(app, "live_restore_sync", False))
+    try:
+        app.raw_wefax_img = np.clip(np.random.default_rng(5).normal(128, 60, (h, 1809)), 0, 255).astype(np.uint8)
+        app.processed_wefax_img = np.zeros((h, 1809), dtype=np.uint8)
+        app.rx_current_line = h
+        app.live_restore_sync = False
+        tok = app._sheet_token()
+        app._live_restore()
+        job = app._live_job
+        job._fut.result(10)
+        app.__dict__["_sheet_generation"] = app.__dict__.get("_sheet_generation", 0) + 1  # feuille remise à neuf
+        app._poll_live_restore()
+        stale_ignored = int(app.processed_wefax_img.sum()) == 0 and app._sheet_token() != tok
+        app._live_restore()
+        job._fut.result(10)
+        app._poll_live_restore()
+        applied = int(app.processed_wefax_img[h - 20 : h].sum()) > 0
+        check("Aperçu restauré en arrière-plan : résultat périmé ignoré si la feuille a changé, appliqué sinon",
+              stale_ignored and applied, str((stale_ignored, applied)))
+    finally:
+        app.raw_wefax_img, app.processed_wefax_img, app.rx_current_line, app.live_restore_sync = saved
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4181,6 +4263,7 @@ def main():
             test_2159,
             test_2160,
             test_2161,
+            test_2162,
             test_scan,
             test_ui,
         )

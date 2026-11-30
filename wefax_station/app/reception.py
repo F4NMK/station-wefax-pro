@@ -252,6 +252,7 @@ class ReceptionMixin:
         """
         try:
             self._tick_listening_clock()
+            self._poll_live_restore()
             if self.carrier_scan_active or getattr(self, "connection_busy", False):
                 while not self.rx_audio_queue.empty():
                     try:
@@ -720,6 +721,7 @@ class ReceptionMixin:
     # ------------------------------------------------ feuille de réception
     def _reset_blank_rx_sheet(self):
         self._listening_clock().sheet_reset()
+        self._sheet_generation = self.__dict__.get("_sheet_generation", 0) + 1
         self._noise_sheet_det = NoiseSheetDetector()
         self._chart_protocol().reset_wait()
         self._chart_end_det = ChartEndDetector()
@@ -1136,28 +1138,65 @@ class ReceptionMixin:
     SLANT_MIN_LINES = 400
 
     def _live_restore(self):
-        """Aperçu restauré en direct : seule la fin de la carte est retraitée (dsp/chart_restore.restore_live_band)."""
-        from wefax_station.dsp.chart_restore import restore_live_band
+        """Aperçu restauré en direct : seule la fin de la carte est retraitée (même découpage que
+        dsp/chart_restore.restore_live_band). 2.15.12 — le calcul tourne dans un fil de travail
+        (core/background.LatestJob) ; le résultat est recopié dans l'aperçu au passage suivant de la boucle,
+        si la feuille n'a pas changé entre-temps."""
+        from wefax_station.core.background import LatestJob
+        from wefax_station.dsp.chart_restore import LIVE_CONTEXT
 
+        job = self.__dict__.get("_live_job")
+        if job is None:
+            job = self._live_job = LatestJob("apercu")
+        line = int(min(self.rx_current_line, len(self.raw_wefax_img), len(self.processed_wefax_img)))
+        if line <= 0:
+            return
+        step = 25
+        s0 = max(0, line - step - LIVE_CONTEXT)
+        p0 = max(0, line - step - LIVE_CONTEXT // 2)
         sl = float(self.sld_slant.get())
+        raw = self.raw_wefax_img[s0:line].copy()
         conf = None
         if abs(sl) <= 1e-6 and hasattr(self, "rx_confidence_img"):
-            conf = self.rx_confidence_img
+            conf = self.rx_confidence_img[s0:line].copy()
+        opts = dict(
+            use_fft_notch=self.fft_notch_var.get(),
+            use_structure_tensor=self.tensor_var.get(),
+            use_adaptive_bin=self.adapt_bin_var.get(),
+        )
+        token = self._sheet_token()
+        dsp = self.dsp
 
-        def run(sub, csub, s0):
-            sub = sub.copy()
+        def work():
+            sub = raw
             if abs(sl) > 1e-6:
+                sub = sub.copy()
                 for k in range(len(sub)):
                     sub[k] = np.roll(sub[k], -int(round((s0 + k) * sl * 25.0)))
-            return self.dsp.restore_image_v1_9(
-                sub,
-                use_fft_notch=self.fft_notch_var.get(),
-                use_structure_tensor=self.tensor_var.get(),
-                use_adaptive_bin=self.adapt_bin_var.get(),
-                conf=csub,
-            )
+            return dsp.restore_image_v1_9(sub, conf=conf, **opts)
 
-        restore_live_band(self.raw_wefax_img, conf, self.processed_wefax_img, self.rx_current_line, restore=run)
+        def apply(out):
+            if self._sheet_token() != token or len(self.processed_wefax_img) < line:
+                return  # feuille remise à neuf, recadrée ou recalée pendant le calcul : résultat périmé
+            self.processed_wefax_img[p0:line] = np.asarray(out)[p0 - s0 :]
+
+        if not job.submit(work, apply) and getattr(self, "live_restore_sync", False):
+            job.wait()
+            job.submit(work, apply)
+        if getattr(self, "live_restore_sync", False):
+            job.wait()
+
+    def _poll_live_restore(self):
+        job = self.__dict__.get("_live_job")
+        if job is not None:
+            try:
+                job.poll()
+            except Exception as exc:
+                self._report_loop_error("aperçu restauré", exc)
+
+    def _sheet_token(self):
+        sh = self._sheet_obj()
+        return (self.__dict__.get("_sheet_generation", 0), int(sh.phase_offset_px), int(sh.jumps_fixed))
 
     def _finalize_geometry_and_save(self, trigger_reason="Fin de carte"):
         # Pente : mesurée sur toute la hauteur de la carte. L'horloge est déjà suivie par le démodulateur ;

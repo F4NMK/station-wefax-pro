@@ -1,3 +1,28 @@
+# Version 2.15.12 (30/11/2026) — puces du bandeau cliquables, aperçu calculé en arrière-plan
+
+* **Puces cliquables** (demande de F4NMK) : sous la fréquence, AUTO P.AMP/ATT, AUTO GAIN RF et ANTI-QRM se
+  basculent d'un clic (contour cyan = actif, gris = coupé), le choix est enregistré. Nouvelle puce
+  **NETTETÉ** : AUTO → DÉTAIL → ROBUSTE à chaque clic. Seuls les automatismes d'usage courant y figurent ;
+  les réglages rares (notch FFT, tenseur, binarisation, pente…) restent dans les menus pour ne pas
+  surcharger le bandeau. Sur un écran étroit, les libellés s'abrègent (P.AMP/ATT, GAIN RF, QRM, NET.) au
+  lieu de faire disparaître la dernière puce (constaté au banc à 1 180 px de large).
+* **Aperçu restauré en direct calculé hors du fil de l'interface** (`core/background.LatestJob`) : les
+  0,1 s de calcul toutes les 25 lignes ne figent plus l'affichage. Le résultat n'est recopié que si la
+  feuille n'a pas été remise à neuf, recadrée ou recalée entre-temps ; une erreur du calcul est journalisée
+  comme les autres erreurs de la boucle. Pas de changement sur la carte archivée (sa restauration complète
+  reste faite en fin de carte, comme avant).
+* **Aide et guide** : nouvelle rubrique « Puces d'automatismes (cliquables) » ; mises à jour des rubriques
+  S-mètre / P.AMP (mesure encadrée, essai du cran inférieur), scan (une bande après l'autre, choix par
+  l'historique, contrôles espacés à 32 min), archives (dossiers `partielles`, `details`, `winlink`), début
+  et fin de carte (START / STOP lus sur l'image, rejet du ronflement, fins sans STOP). Capture du bandeau
+  refaite (heure UTC agrandie, 4 puces).
+* Correctif : deux retours à la ligne mal encodés dans l'aide (rubriques scan et début / fin de carte)
+  empêchaient le chargement du module d'aide ; repérés par l'autotest avant publication.
+
+Audit de l'après-midi du 30/11 (2.15.11 depuis 14:14 UTC, journaux lus sans rien modifier) : chaque START
+et STOP confirmé par le démodulateur, aucune carte fantôme, bulletins RTTY reçus à 95–98 % [A] (14:15,
+15:56, 16:09), ordre de scan par bande appliqué, aucun blocage.
+
 # Version 2.15.11 (30/11/2026) — ronflement secteur : faux START et cartes fantômes
 
 Audit de la matinée du 30/11 (2.15.9, journaux de F4NMK lus sans rien modifier) : aucune erreur, aucun

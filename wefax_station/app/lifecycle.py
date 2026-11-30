@@ -509,6 +509,9 @@ class LifecycleMixin:
             self._freeze_fh.cancel_dump_traceback_later()
         except Exception:
             pass
+        job = self.__dict__.get("_live_job")
+        if job is not None:
+            job.shutdown()  # 2.15.12 : fil de calcul de l'aperçu
         self.root.destroy()
 
     # ----------------------------------------------------------- compilation

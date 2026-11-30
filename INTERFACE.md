@@ -71,10 +71,17 @@ interface :
 
 * **Boucle de réception** : environ 150 lignes d'enchaînement à reprendre (minuterie de 180 ms), plus
   l'exécuteur d'événements `_apply_protocol_event` (toutes les actions y sont décrites, section 1).
-* **Calculs lourds sur le fil de l'interface** : restauration en direct (0,1 s toutes les 25 lignes) et
-  sauvegarde de fin de carte (restauration complète + fichiers, 1 à 2 s). Sous Qt, les confier à un
-  `QThreadPool` : les fonctions (`restore_live_band`, `restore_chart`, `write_chart_files`) n'utilisent
-  que des tableaux, sans interface.
+* **Calculs lourds** : depuis 2.15.12, l'aperçu restauré en direct (0,1 s toutes les 25 lignes) tourne
+  dans un fil de travail (`core/background.LatestJob`) : `submit(calcul, appliquer)` prend des copies de
+  tableaux, `poll()` (appelé au début de chaque pas de la boucle, sur le fil de l'interface) recopie le
+  résultat dans l'aperçu si la feuille n'a pas changé entre-temps (`_sheet_token()`), et relance ici toute
+  erreur du calcul (journalisée par `_report_loop_error`). Sous Qt, `poll()` se branche sur un `QTimer` ;
+  rien d'autre à changer. Reste sur le fil de l'interface : la sauvegarde de fin de carte (restauration
+  complète + fichiers, 1 à 2 s, une fois par carte ; `restore_chart`, `write_chart_files` n'utilisent que
+  des tableaux).
+* **Puces du bandeau** (2.15.12) : `_vfo_options()` rend `(libellé, actif, clé)` ; un clic appelle
+  `_on_vfo_option(clé)` (`auto_rf`, `auto_gain`, `anti_qrm`, `sharpness`), qui bascule l'automatisme et
+  enregistre les préférences. Une interface Qt n'a qu'à dessiner ces puces et rappeler cette méthode.
 * **Automatismes radio** : décisions pures (`radio/auto_preamp`, `auto_rf_gain`) ; l'envoi des crans au
   poste (CAT) passe par `radio/` et ne dépend pas de l'interface.
 * **Fenêtres** : réglages, historique, bulletins, téléscripteur, aide — affichage uniquement.

@@ -45,6 +45,22 @@ OPT_OFF = "#3b4a5e"
 RF_REDUCED = "#fbbf24"  # gain RF du poste sous 100 %
 
 
+SHORT_OPTION_LABELS = {
+    "AUTO P.AMP/ATT": "P.AMP/ATT",
+    "AUTO GAIN RF": "GAIN RF",
+    "ANTI-QRM": "QRM",
+}
+
+
+def short_option_label(label):
+    """Libellé abrégé d'une puce d'option quand la place manque (NETTETÉ DÉTAIL → NET. DÉTAIL)."""
+    if label in SHORT_OPTION_LABELS:
+        return SHORT_OPTION_LABELS[label]
+    if label.startswith("NETTETÉ "):
+        return "NET. " + label[len("NETTETÉ "):]
+    return label
+
+
 class VfoDisplay(tk.Canvas):
     def __init__(self, master, height=66, **kw):
         super().__init__(master, height=height, bg=BG, highlightthickness=1, highlightbackground=BEZEL, **kw)
@@ -59,7 +75,7 @@ class VfoDisplay(tk.Canvas):
             "preamp": 1,
             "att": False,
             "rf_gain": None,  # 0–255 lu sur le poste (Icom), None si inconnu
-            "options": (),  # ((libellé, actif), …) : automatismes de l'application
+            "options": (),  # ((libellé, actif[, clé]), …) : automatismes de l'application ; avec clé : cliquable
             "s_raw": None,
             "s_label": "",
             "service": "WEFAX",
@@ -71,6 +87,11 @@ class VfoDisplay(tk.Canvas):
         self._clock_box = None  # (x, y, hauteur, avec_secondes) calculé par redraw()
         self._clock_job = None
         self.clock_now = lambda: datetime.now(timezone.utc)  # remplaçable par les tests
+        # 2.15.12 — puces d'automatismes cliquables (F4NMK, 30/11) : option_command(clé) bascule l'option
+        self.option_command = None
+        self.tag_bind("optchip", "<Button-1>", self._on_option_click)
+        self.tag_bind("optchip", "<Enter>", lambda e: self.configure(cursor="hand2"))
+        self.tag_bind("optchip", "<Leave>", lambda e: self.configure(cursor=""))
         self.bind("<Configure>", lambda e: self.redraw())
         self.bind("<Destroy>", self._stop_clock, add="+")
         self._tick_clock()
@@ -226,13 +247,36 @@ class VfoDisplay(tk.Canvas):
         self.tag_lower(rid, tid)
         return x1 + 10
 
-    def _option_chip(self, x, y, text, on, font=("Segoe UI", 8, "bold")):
-        """Automatisme de l'application : contour seul (cyan actif, gris coupé), sans fond plein."""
+    def _option_chip(self, x, y, text, on, font=("Segoe UI", 8, "bold"), key=None):
+        """Automatisme de l'application : contour seul (cyan actif, gris coupé), sans fond plein.
+        Avec une clé, la puce est cliquable (fond très sombre pour qu'elle réagisse sur toute sa surface)."""
         col = OPT_ON if on else OPT_OFF
-        tid = self.create_text(x + 6, y, text=text, anchor="w", fill=col if on else "#64748b", font=font)
+        tags = ("optchip", f"opt:{key}") if key else ()
+        tid = self.create_text(x + 6, y, text=text, anchor="w", fill=col if on else "#64748b", font=font, tags=tags)
         x0, y0, x1, y1 = self.bbox(tid)
-        self.create_rectangle(x0 - 5, y0 - 2, x1 + 5, y1 + 2, outline=col, width=1)
+        rid = self.create_rectangle(
+            x0 - 5, y0 - 2, x1 + 5, y1 + 2, outline=col, width=1, fill=BG if key else "", tags=tags
+        )
+        self.tag_raise(tid, rid)
         return x1 + 16  # contours séparés d'un espace net
+
+    def option_keys(self):
+        """Clés des puces cliquables actuellement dessinées (tests)."""
+        keys = []
+        for item in self.find_withtag("optchip"):
+            for t in self.gettags(item):
+                if t.startswith("opt:") and t[4:] not in keys:
+                    keys.append(t[4:])
+        return keys
+
+    def _on_option_click(self, _event=None):
+        item = self.find_withtag("current")
+        if not item or self.option_command is None:
+            return
+        for t in self.gettags(item[0]):
+            if t.startswith("opt:"):
+                self.option_command(t[4:])
+                return
 
     def _smeter(self, x, y, w, h):
         st = self.state
@@ -334,10 +378,17 @@ class VfoDisplay(tk.Canvas):
             limit = sx - 18 - self.seg_text_width(min(20, dh * 0.55), "00:00") - 12
             font = ("Segoe UI", 8, "bold")
             ox = cx + 4
-            for label, on in st["options"]:
+            opts = list(st["options"])
+            labels = [o[0] for o in opts]
+            # 2.15.12 — écran étroit : libellés courts plutôt que des puces qui disparaissent
+            if ox + sum(self._text_width(t, font) + 16 for t in labels) > limit:
+                labels = [short_option_label(t) for t in labels]
+            for opt, label in zip(opts, labels):
+                on = opt[1]
+                key = opt[2] if len(opt) > 2 else None
                 if ox + self._text_width(label, font) + 16 > limit:
                     break
-                ox = self._option_chip(ox - 6, H - 16, label, bool(on), font)
+                ox = self._option_chip(ox - 6, H - 16, label, bool(on), font, key)
             cx = ox
         # 5. horloge UTC (2.10.0) entre les puces et le S-mètre, sinon au-dessus des puces
         self._clock_box = None

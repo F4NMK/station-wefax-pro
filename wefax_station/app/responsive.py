@@ -44,6 +44,7 @@ class ResponsiveLayoutMixin:
         try:
             band = self.lbl_freq_display.master
             self.vfo = VfoDisplay(band, height=64)
+            self.vfo.option_command = self._on_vfo_option  # 2.15.12 — puces cliquables
             self.lbl_freq_display.grid_remove()
             self.lbl_radio_details.grid_remove()
             # 2.11.2 — retirer les boutons legacy de la barre de base qui débordaient sous le VFO
@@ -146,11 +147,7 @@ class ResponsiveLayoutMixin:
             att=bool(r.actual_att),
             # 2.14.4 — gain RF du poste (Icom) et automatismes de réception de l'application
             rf_gain=(int(r.actual_rf_gain) if (connected and "ICOM" in r.protocol) else None),
-            options=(
-                ("AUTO P.AMP/ATT", bool(getattr(self, "auto_rf_loop_active", False))),
-                ("AUTO GAIN RF", bool(getattr(self, "auto_rf_gain_active", False))),
-                ("ANTI-QRM", bool(getattr(self, "wefax_bandpass_active", False))),
-            ),
+            options=self._vfo_options(),
             s_raw=(r.s_meter_raw if (connected and r.s_meter_valid) else None),
             s_label=str(r.s_meter_label),
             service=service,
@@ -158,6 +155,47 @@ class ResponsiveLayoutMixin:
             quality=quality,
             cat=connected,
         )
+
+    # ------------------------------------------------------------- 2.15.12 : puces cliquables
+    SHARPNESS_CYCLE = ("AUTO", "DETAIL", "ROBUSTE")
+
+    def _vfo_options(self):
+        """Puces du bandeau : automatismes d'usage courant, un clic les bascule (les autres réglages restent
+        dans les menus). NETTETÉ passe AUTO → DÉTAIL → ROBUSTE → AUTO."""
+        sharp = self._sharpness_mode()
+        return (
+            ("AUTO P.AMP/ATT", bool(getattr(self, "auto_rf_loop_active", False)), "auto_rf"),
+            ("AUTO GAIN RF", bool(getattr(self, "auto_rf_gain_active", False)), "auto_gain"),
+            ("ANTI-QRM", bool(getattr(self, "wefax_bandpass_active", False)), "anti_qrm"),
+            ("NETTETÉ " + {"DETAIL": "DÉTAIL"}.get(sharp, sharp), True, "sharpness"),
+        )
+
+    def _sharpness_mode(self):
+        var = getattr(self, "sharpness_var", None)
+        mode = str(var.get()).upper() if var is not None else "AUTO"
+        return mode if mode in self.SHARPNESS_CYCLE else "AUTO"
+
+    def _on_vfo_option(self, key):
+        if key == "auto_rf":
+            self._toggle_auto_rf_loop()
+        elif key == "auto_gain":
+            self._toggle_auto_rf_gain()
+        elif key == "anti_qrm":
+            self._toggle_wefax_bandpass()
+        elif key == "sharpness":
+            if not hasattr(self, "sharpness_var"):
+                self.sharpness_var = tk.StringVar(master=self.root, value="AUTO")
+            cyc = self.SHARPNESS_CYCLE
+            self.sharpness_var.set(cyc[(cyc.index(self._sharpness_mode()) + 1) % len(cyc)])
+            self._apply_sharpness()
+        else:
+            return
+        if hasattr(self, "_save_preferences"):
+            try:
+                self._save_preferences()
+            except Exception:
+                pass
+        self._refresh_vfo_now()
 
     # ------------------------------------------------------------- flux
     def _make_flow(self, frame):
