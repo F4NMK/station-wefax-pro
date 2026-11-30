@@ -12,6 +12,7 @@ qui reste à séparer. Mis à jour en 2.15.8.
 | `core/wefax_receiver.py` | `LineSlicer` : audio → lignes de durée exacte | `push(audio)`, `next_line(spl)` |
 | | `ChartProtocol` : ligne démodulée → **événements** APT | `step(tone, ligne, attente, décodage, position_phasage, …)`, `traced_line(row, ligne)`, `waiting_line(row)` → `[(événement, données)]` |
 | | `ListeningClock`, `chart_is_fragment`, `signal_lost_limit` | règles de carte partielle / fin de carte |
+| | `end_by_flat_carrier`, `end_by_silence`, `end_by_structure` | fins de carte sans STOP → événement `END` |
 | `core/chart_sheet.py` | `ChartSheet` : feuille (image, confiance, ligne, origine, sauts de ligne) | `add_line`, `crop`, `roll_conf`, `recenter`, `check_line_jump` |
 | `core/apt_protocol.py` | seuils START / STOP / phasage, salves lues sur l'image, origine lue sur le phasage | `AptTracker`, `AptImageDetector`, `phasing_offset` |
 | `core/chart_archive.py` | fin de carte : géométrie, fichiers, fiche JSON | `finalize_sheet_geometry(sheet, …)`, `write_chart_files(…)` |
@@ -37,11 +38,12 @@ la ligne suivante (`continue`) ou finir le passage de boucle (`break`). Exécuti
 | `IMAGE_STOP` | `line`, `keep` | garder `keep` lignes, archiver, attendre → break |
 | `IMAGE_START` | `line`, `keep` | garder `keep` lignes, archiver, feuille neuve → continue |
 | `WAIT_START` | — | feuille neuve « avec son haut » pendant l'attente → continue |
+| `END` | `reason`, `log`, `keep` | fin sans STOP : journal, garder `keep` lignes (si donné), archiver (≥ 200 lignes), attendre → break |
 
 ## 2. Services que l'interface doit fournir à la logique
 
-L'arbitre (`hybrid/arbiter.py`) n'importe plus Tkinter depuis la 2.15.8. Il appelle sur l'objet
-application :
+L'arbitre (`hybrid/arbiter.py`) n'importe plus Tkinter (2.15.8) et n'appelle plus aucune méthode interne
+de réception (2.15.10, vérifié par l'autotest). Il appelle sur l'objet application :
 
 | Méthode | Rôle | Tkinter (`app/lifecycle.py`) |
 |---|---|---|
@@ -49,24 +51,33 @@ application :
 | `notify_warning(titre, texte)` | avertissement à l'opérateur | `messagebox.showwarning` |
 | `log_event(texte)` | journal (écran, CSV, journal tournant) | `lifecycle.log_event` |
 | `set_busy_state(actif, texte)` | bandeau « occupé » (scan, QSY…) | `lifecycle` |
-| `_sync_ui_from_hardware()` | rafraîchir l'affichage du poste | `radio_link` |
-| `_refresh_propagation_views()` | rafraîchir la table de propagation | `reception_plan` |
+| `sync_radio_view()` | rafraîchir l'affichage du poste | `radio_link` |
+| `refresh_propagation_views()` | rafraîchir la table de propagation | `reception_plan` |
+| `finish_current_chart(raison)` | archiver la carte en cours | `reception` |
+| `clear_sheet()` | feuille de réception vierge | `reception` |
+| `continue_scan()` | fréquence suivante du scan en cours | `scanner` |
+| `check_audio_passband(mode)` | mesure de la bande passante audio du poste | `radio_link` |
 | `show_teleprinter()`, `append_teleprinter(texte)` | téléscripteur RTTY / NAVTEX | `teleprinter_panel` |
 
 Une Qt `QTimer.singleShot(ms, fn)` remplace `call_later` ; `QMessageBox.warning` remplace
 `notify_warning`.
 
-## 3. Ce qui reste à séparer (feuille de route, voir MODULES.md)
+## 3. Ce qui reste dans l'interface Tkinter (à reprendre tel quel ou à porter)
 
-* Boucle de réception (`app/reception.py::_rx_decode_step`) : la séquence APT et la découpe sont dans le
-  noyau ; restent dans l'interface les fins de carte « sans STOP » (porteuse non modulée, signal perdu,
-  structure perdue), l'état d'attente et l'appel du démodulateur. Étape suivante : un `WefaxReceiver` qui
-  possède feuille, protocole et démodulateur et émet aussi « ligne tracée », « carte terminée ».
-* Restauration en direct et sauvegarde de fin de carte dans un fil de calcul (aujourd'hui sur le fil de
-  l'interface : 0,1 s par 25 lignes, 1 à 2 s en fin de carte).
-* Automatismes radio : les décisions sont pures, l'application des crans (CAT) passe encore par l'interface.
-* L'arbitre appelle encore quelques méthodes internes de l'application (`_finalize_completed_wefax_chart`,
-  `_scan_next`, `_reset_blank_rx_sheet`, `_check_audio_passband`…) : à remplacer par le futur `WefaxReceiver`.
+Toutes les **règles** de réception sont dans le noyau. La boucle `app/reception.py::_rx_decode_step` ne
+fait plus qu'enchaîner : lire l'audio → `LineSlicer` → démodulateur → `ChartProtocol` / `end_by_*` →
+exécuter les événements → ajouter la ligne à la `ChartSheet` → rafraîchir l'affichage. Pour une nouvelle
+interface :
+
+* **Boucle de réception** : environ 150 lignes d'enchaînement à reprendre (minuterie de 180 ms), plus
+  l'exécuteur d'événements `_apply_protocol_event` (toutes les actions y sont décrites, section 1).
+* **Calculs lourds sur le fil de l'interface** : restauration en direct (0,1 s toutes les 25 lignes) et
+  sauvegarde de fin de carte (restauration complète + fichiers, 1 à 2 s). Sous Qt, les confier à un
+  `QThreadPool` : les fonctions (`restore_live_band`, `restore_chart`, `write_chart_files`) n'utilisent
+  que des tableaux, sans interface.
+* **Automatismes radio** : décisions pures (`radio/auto_preamp`, `auto_rf_gain`) ; l'envoi des crans au
+  poste (CAT) passe par `radio/` et ne dépend pas de l'interface.
+* **Fenêtres** : réglages, historique, bulletins, téléscripteur, aide — affichage uniquement.
 
 ## 4. Règles de chaque étape
 

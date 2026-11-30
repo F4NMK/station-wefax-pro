@@ -133,6 +133,8 @@ EV_STOP = "STOP"  # STOP confirmé : archiver la carte, attente du START suivant
 EV_IMAGE_STOP = "IMAGE_STOP"  # STOP sur l'image : retirer la salve, archiver, attendre
 EV_IMAGE_START = "IMAGE_START"  # START de la carte suivante sur l'image (STOP manqué) : archiver, nouvelle feuille
 EV_WAIT_START = "WAIT_START"  # START sur l'image pendant l'attente après un STOP : nouvelle feuille avec son haut
+# 2.15.10 — fins de carte sans STOP. Données : reason (fiche), log (journal), keep (lignes gardées ou None)
+EV_END = "END"
 
 LINE_PX = 1809
 
@@ -209,3 +211,50 @@ class ChartProtocol:
         if apt.stop_confirmed(decoding_active, line):
             events.append((EV_STOP, {"line": int(line)}))
         return events
+
+
+# ------------------------------------------------------------------------------------- fins sans STOP
+def end_by_flat_carrier(flat_lines, limit_lines, n_lines):
+    """Porteuse non modulée depuis `limit_lines` lignes (2 min) : la carte est finie (STOP non reçu)."""
+    if flat_lines < limit_lines:
+        return None
+    n = int(n_lines)
+    return (EV_END, {
+        "reason": "Fin de carte (porteuse non modulée)",
+        "keep": None,
+        "log": f"🏁 Porteuse non modulée depuis 2 min à L.{n} (STOP non reçu) : "
+        + ("carte archivée." if n >= 200 else "feuille non archivée.") + " Attente du prochain START.",
+    })
+
+
+def end_by_silence(tail_lines, n_lines, identified, max_lines, expected=EXPECTED_CHART_LINES):
+    """Signal perdu trop longtemps (`signal_lost_limit`) ou hauteur maximale atteinte. La queue sans signal est
+    retirée (on garde 12 lignes de marge)."""
+    n = int(n_lines)
+    limit = signal_lost_limit(identified, n, expected)
+    if tail_lines < limit and n < max_lines:
+        return None
+    if n < max_lines:
+        reason = f"Fin de carte (signal perdu depuis {int(tail_lines) // 2} s)"
+    else:
+        reason = f"Fin de carte (hauteur maximale {int(max_lines)} lignes)"
+    keep = max(1, n - int(tail_lines) + 12) if (tail_lines >= limit and n > 200) else None
+    return (EV_END, {
+        "reason": reason,
+        "keep": keep,
+        "log": f"🏁 {reason} à L.{n} — Sauvegarde et mise en attente du prochain START.",
+    })
+
+
+def end_by_structure(detector, n_lines, expected=EXPECTED_CHART_LINES):
+    """Plus de structure d'image depuis 1 min (dsp/chart_end.ChartEndDetector, déjà alimenté pour la ligne)."""
+    n = int(n_lines)
+    if not detector.should_end(n, expected):
+        return None
+    cut = detector.crop_line(n)
+    return (EV_END, {
+        "reason": "Fin de carte (structure perdue, STOP non reçu)",
+        "keep": max(1, int(cut)),
+        "log": f"🏁 Fin de carte (plus de structure d'image depuis 1 min, STOP non reçu) à L.{n} : "
+        f"bruit retiré, carte gardée jusqu'à L.{cut}.",
+    })

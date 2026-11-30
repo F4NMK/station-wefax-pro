@@ -25,6 +25,7 @@ from wefax_station.dsp.chart_restore import find_wrap_cut
 from wefax_station.core.chart_sheet import ChartSheet
 from wefax_station.core.wefax_receiver import (
     ARRIVAL_GRACE_S,
+    EV_END,
     EV_IMAGE_START,
     EV_IMAGE_STOP,
     EV_PHASE_HEADER,
@@ -37,10 +38,12 @@ from wefax_station.core.wefax_receiver import (
     LineSlicer,
     ListeningClock,
     chart_is_fragment,
-    signal_lost_limit,
+    end_by_flat_carrier,
+    end_by_silence,
+    end_by_structure,
 )
 from wefax_station.core.chart_archive import finalize_sheet_geometry, reliable_pixels_pct, write_chart_files
-from wefax_station.core.apt_protocol import AptTracker, AptImageDetector, TONE_LINES, phasing_offset, phase_run_is_steady  # noqa: F401
+from wefax_station.core.apt_protocol import AptTracker, phasing_offset, phase_run_is_steady  # noqa: F401 (phase_run_is_steady : autotest)
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
 from wefax_station.dsp.chart_end import ChartEndDetector
 
@@ -418,21 +421,10 @@ class ReceptionMixin:
                             else:
                                 self._set_wefax_protocol_stage("PORTEUSE")
                                 continue
-                        if self._flat_carrier_lines >= self.FLAT_CARRIER_END_LINES:
-                            n_done = self.rx_current_line
-                            self.log_event(
-                                f"🏁 Porteuse non modulée depuis 2 min à L.{n_done} (STOP non reçu) : "
-                                + ("carte archivée." if n_done >= 200 else "feuille non archivée.")
-                                + " Attente du prochain START."
-                            )
-                            if n_done >= 200:
-                                self._finalize_completed_wefax_chart(
-                                    trigger_reason="Fin de carte (porteuse non modulée)"
-                                )
-                            self._reset_blank_rx_sheet()
-                            self.rx_sheet_initialized_for_live = False
-                            self.waiting_after_stop = True
-                            self.pin_completed = False
+                        end = end_by_flat_carrier(
+                            self._flat_carrier_lines, self.FLAT_CARRIER_END_LINES, self.rx_current_line
+                        )
+                        if end is not None and self._apply_protocol_event(*end) == "break":
                             break
                         if not self.rx_sheet_initialized_for_live and self.audio_live_connected:
                             self.pin_completed = False
@@ -459,32 +451,14 @@ class ReceptionMixin:
                         # au lieu de 80 s. La nuit du 16-17/11, cinq cartes ont été coupées en deux morceaux
                         # (le premier jeté s'il faisait moins de 200 lignes) alors que l'enregistrement,
                         # décodé d'un trait, donne la carte entière.
-                        tail_limit = signal_lost_limit(
-                            getattr(self, "rx_sheet_had_start", False) or getattr(self, "rx_sheet_had_evidence", False),
+                        end = end_by_silence(
+                            self._low_snr_tail_lines,
                             self.rx_current_line,
+                            getattr(self, "rx_sheet_had_start", False) or getattr(self, "rx_sheet_had_evidence", False),
+                            self.MAX_CHART_LINES,
                             self.EXPECTED_CHART_LINES,
                         )
-                        if self._low_snr_tail_lines >= tail_limit or self.rx_current_line >= self.MAX_CHART_LINES:
-                            reason = (
-                                f"Fin de carte (signal perdu depuis {self._low_snr_tail_lines // 2} s)"
-                                if self.rx_current_line < self.MAX_CHART_LINES
-                                else f"Fin de carte (hauteur maximale {self.MAX_CHART_LINES} lignes)"
-                            )
-                            self.log_event(
-                                f"🏁 {reason} à L.{self.rx_current_line} — Sauvegarde et mise en attente du prochain START."
-                            )
-                            if self._low_snr_tail_lines >= tail_limit and self.rx_current_line > 200:
-                                # 2.8.3 : les lignes ne sont plus remplacées par du gris ; la queue sans
-                                # signal (80 s) est retirée ici au lieu d'être archivée.
-                                self._crop_sheet_rows(
-                                    0, max(1, self.rx_current_line - self._low_snr_tail_lines + 12)
-                                )
-                            if self.rx_current_line >= 200:
-                                self._finalize_completed_wefax_chart(trigger_reason=reason)
-                            self._reset_blank_rx_sheet()
-                            self.rx_sheet_initialized_for_live = False
-                            self.waiting_after_stop = True
-                            self.pin_completed = False
+                        if end is not None and self._apply_protocol_event(*end) == "break":
                             break
 
                         # 2.8.3 — Une ligne démodulée n'est PLUS JAMAIS remplacée par du gris. L'indicateur
@@ -531,21 +505,8 @@ class ReceptionMixin:
                         if det is None:
                             det = self._chart_end_det = ChartEndDetector()
                         det.update(self.rx_current_line, px_row)
-                        if det.should_end(self.rx_current_line, self.EXPECTED_CHART_LINES):
-                            cut = det.crop_line(self.rx_current_line)
-                            self.log_event(
-                                f"🏁 Fin de carte (plus de structure d'image depuis 1 min, STOP non reçu) à "
-                                f"L.{self.rx_current_line} : bruit retiré, carte gardée jusqu'à L.{cut}."
-                            )
-                            self._crop_sheet_rows(0, max(1, cut))
-                            if self.rx_current_line >= 200:
-                                self._finalize_completed_wefax_chart(
-                                    trigger_reason="Fin de carte (structure perdue, STOP non reçu)"
-                                )
-                            self._reset_blank_rx_sheet()
-                            self.rx_sheet_initialized_for_live = False
-                            self.waiting_after_stop = True
-                            self.pin_completed = False
+                        end = end_by_structure(det, self.rx_current_line, self.EXPECTED_CHART_LINES)
+                        if end is not None and self._apply_protocol_event(*end) == "break":
                             break
 
                         # RECADRAGE EN COURS DE CARTE (cartes prises en cours de route, sans phasage) :
@@ -713,6 +674,19 @@ class ReceptionMixin:
             self._auto_record_chart_start()
             self._mark_banner_step("START", "START repere sur l'image")
             return "continue"
+        if ev == EV_END:
+            # 2.15.10 — fin de carte sans STOP (porteuse non modulée, signal perdu, hauteur maximale, structure
+            # perdue) : règles dans core/wefax_receiver.end_by_*
+            self.log_event(data["log"])
+            if data.get("keep") is not None:
+                self._crop_sheet_rows(0, data["keep"])
+            if self.rx_current_line >= 200:
+                self._finalize_completed_wefax_chart(trigger_reason=data["reason"])
+            self._reset_blank_rx_sheet()
+            self.rx_sheet_initialized_for_live = False
+            self.waiting_after_stop = True
+            self.pin_completed = False
+            return "break"
         if ev == EV_STOP_UNFOLLOWED:
             self.log_event(
                 "🏁 APT STOP d'une carte non suivie (feuille de "

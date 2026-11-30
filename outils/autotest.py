@@ -4013,6 +4013,33 @@ def test_2159(app, root):
     app.waiting_after_stop = saved_wait
 
 
+def test_2160(app, root):
+    """2.15.10 — fins de carte sans STOP en règles sans interface ; services publics de l'hôte."""
+    print("2.15.10 — fins de carte sans STOP (sans interface), services de l'hôte")
+    from wefax_station.core.wefax_receiver import EV_END, end_by_flat_carrier, end_by_silence
+
+    a = end_by_flat_carrier(240, 240, 900)
+    b = end_by_flat_carrier(100, 240, 900)
+    c = end_by_silence(160, 700, False, 2800)
+    d = end_by_silence(160, 700, True, 2800)
+    e = end_by_silence(0, 2800, True, 2800)
+    check("Porteuse non modulée 2 min → fin ; signal perdu 80 s (carte non identifiée) → fin, queue retirée ; "
+          "carte identifiée → 4 min tolérées ; hauteur maximale → fin sans rognage",
+          a[0] == EV_END and b is None and c[1]["keep"] == 700 - 160 + 12 and d is None
+          and e is not None and e[1]["keep"] is None and "hauteur maximale 2800" in e[1]["reason"],
+          f"{a[1]['reason']} / {c[1]['reason']} / {e[1]['reason']}")
+    import inspect
+    from wefax_station.hybrid import arbiter as _arb_mod
+
+    src = inspect.getsource(_arb_mod)
+    private = [m for m in ("_finalize_completed_wefax_chart", "_scan_next(", "_reset_blank_rx_sheet", "_sync_ui_from_hardware",
+                           "_check_audio_passband", "_refresh_propagation_views", "tkinter", "root.after") if m in src]
+    check("L'automatisme n'utilise plus que les services publics de l'interface (ni Tkinter, ni méthodes internes "
+          "de réception)", not private and all(hasattr(app, m) for m in ("finish_current_chart", "clear_sheet",
+          "continue_scan", "check_audio_passband", "sync_radio_view", "refresh_propagation_views", "call_later",
+          "notify_warning")), str(private))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4108,6 +4135,7 @@ def main():
             test_2157,
             test_2158,
             test_2159,
+            test_2160,
             test_scan,
             test_ui,
         )

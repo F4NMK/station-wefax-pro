@@ -714,7 +714,7 @@ class HybridModeArbiter:
             f"🔍 [Scan WEFAX Qualité {target_family}] Recherche de la porteuse blanche 2300 Hz parmi "
             f"{[s['id'] for s in self.app.scan_candidates]} avant [{code}] ({when_str})..."
         )
-        self.app._scan_next()
+        self.app.continue_scan()
 
     def trigger_rtty_frequency_scan(self, family_filter: str = None, on_complete_cb=None, station_ids=None):
         if (
@@ -786,7 +786,7 @@ class HybridModeArbiter:
             st = candidates.pop(0)
             try:
                 self.app.radio.set_wefax_frequency(st["freq"], apply_usb_offset=True)
-                self.app._sync_ui_from_hardware()
+                self.app.sync_radio_view()
                 if hasattr(self.app, "bulletins_ui"):
                     self.app.bulletins_ui.refresh_status(scanning_station=st)
             except Exception:
@@ -833,8 +833,8 @@ class HybridModeArbiter:
 
         def _finish():
             self.prop.save()
-            if hasattr(self.app, "_refresh_propagation_views"):
-                self.app._refresh_propagation_views()
+            if hasattr(self.app, "refresh_propagation_views"):
+                self.app.refresh_propagation_views()
             self.rtty_scan_active = False
             self.app.carrier_scan_active = False
             self.app.set_busy_state(False)
@@ -871,7 +871,7 @@ class HybridModeArbiter:
             if int(getattr(self.app, "rx_current_line", 0)) > 30 and not getattr(
                 self.app, "waiting_after_stop", False
             ):
-                self.app._finalize_completed_wefax_chart("Sauvegarde avant passage en RTTY")
+                self.app.finish_current_chart("Sauvegarde avant passage en RTTY")
 
         st = station_dict or self.active_rtty_station
         self.active_rtty_station = st
@@ -902,13 +902,13 @@ class HybridModeArbiter:
             self.app.radio.actual_freq_khz = float(st["freq"])
             self.app.radio.actual_dial_khz = round(float(st["freq"]) + self.app.radio.usb_dial_offset_khz, 2)
             self.app.radio.update_station_metadata_by_freq(float(st["freq"]))
-        self.app._sync_ui_from_hardware()
+        self.app.sync_radio_view()
         mode = (
             "NAVTEX"
             if "NAVTEX" in st.get("protocol", "")
             else ("RTTY_LF" if st["shift_hz"] < 200 else "RTTY")
         )
-        self.app.call_later(2500, lambda m=mode: self.app._check_audio_passband(m))
+        self.app.call_later(2500, lambda m=mode: self.app.check_audio_passband(m))
 
         self.current_activity = "RECEPTION_RTTY"
         if hasattr(self.app, "show_teleprinter"):
@@ -966,7 +966,7 @@ class HybridModeArbiter:
             else:
                 self.app.radio.actual_freq_khz = float(target_wefax_freq)
                 self.app.radio.update_station_metadata_by_freq(float(target_wefax_freq))
-            self.app._sync_ui_from_hardware()
+            self.app.sync_radio_view()
 
         self.flush_audio_backlogs()
         self.app.waiting_after_stop = False
@@ -1309,7 +1309,7 @@ class HybridModeArbiter:
             else:
                 self.app.radio.actual_freq_khz = float(target)
             self.app.radio.update_station_metadata_by_freq(float(target))
-            self.app._sync_ui_from_hardware()
+            self.app.sync_radio_view()
             self.scheduler.last_wefax_recheck = mono
             if self.app.radio.handshake_ok and self.app.audio_live_connected:
                 # 2.9.3 — contrôle forcé : juste après le QSY, l'indice de qualité décrit encore l'ancienne
@@ -1345,11 +1345,11 @@ class HybridModeArbiter:
             if (
                 int(getattr(self.app, "rx_current_line", 0) or 0) > 100
                 and not getattr(self.app, "waiting_after_stop", False)
-                and hasattr(self.app, "_finalize_completed_wefax_chart")
+                and hasattr(self.app, "finish_current_chart")
             ):
                 try:
-                    self.app._finalize_completed_wefax_chart("Carte prise en cours de route, cédée à la carte " + fam)
-                    self.app._reset_blank_rx_sheet()
+                    self.app.finish_current_chart("Carte prise en cours de route, cédée à la carte " + fam)
+                    self.app.clear_sheet()
                     self.app.waiting_after_stop = True
                 except Exception as exc:
                     self.app.log_event("Archivage avant retour " + fam + " : " + repr(exc))
@@ -1361,7 +1361,7 @@ class HybridModeArbiter:
             else:
                 self.app.radio.actual_freq_khz = float(target)
             self.app.radio.update_station_metadata_by_freq(float(target))
-            self.app._sync_ui_from_hardware()
+            self.app.sync_radio_view()
             self.scheduler.last_wefax_recheck = mono
             if self.app.radio.handshake_ok and self.app.audio_live_connected:
                 self.trigger_targeted_wefax_prescan(fam, "PROGRAMME", "avant la carte", force=True)
@@ -1945,7 +1945,7 @@ class HybridModeArbiter:
         def finish():
             try:
                 self.app.radio.set_wefax_frequency(origin_freq, apply_usb_offset=True)
-                self.app._sync_ui_from_hardware()
+                self.app.sync_radio_view()
             except Exception:
                 pass
             self.prop.save()
@@ -1965,8 +1965,8 @@ class HybridModeArbiter:
             self.app.log_event(
                 "🛰️ Veille terminée : " + " · ".join(summary) + " — retour sur la fréquence de départ."
             )
-            if hasattr(self.app, "_refresh_propagation_views"):
-                self.app._refresh_propagation_views()
+            if hasattr(self.app, "refresh_propagation_views"):
+                self.app.refresh_propagation_views()
 
         step()
 

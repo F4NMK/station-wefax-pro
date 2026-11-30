@@ -235,6 +235,32 @@ class LifecycleMixin:
         """Avertissement à l'opérateur (fenêtre modale sous Tkinter)."""
         messagebox.showwarning(title, text)
 
+    # 2.15.10 — opérations de réception demandées par l'automatisme (noms publics du contrat d'interface ;
+    # une autre interface les branche sur son propre récepteur)
+    def finish_current_chart(self, reason):
+        """Archive la carte en cours (si elle a assez de lignes) avec la raison donnée."""
+        return self._finalize_completed_wefax_chart(reason)
+
+    def clear_sheet(self):
+        """Feuille de réception vierge."""
+        return self._reset_blank_rx_sheet()
+
+    def continue_scan(self):
+        """Passe à la fréquence suivante du scan en cours."""
+        return self._scan_next()
+
+    def check_audio_passband(self, mode):
+        """Mesure la bande passante audio du poste pour le mode (WEFAX, RTTY…)."""
+        return self._check_audio_passband(mode)
+
+    def sync_radio_view(self):
+        """Met à jour l'affichage du poste (fréquence, mode, crans) d'après l'état lu."""
+        return self._sync_ui_from_hardware()
+
+    def refresh_propagation_views(self):
+        """Met à jour les vues de la table de propagation."""
+        return self._refresh_propagation_views()
+
     # ------------------------------------------------- 2.15.7 : erreurs des boucles
     LOOP_ERROR_REPEAT_S = 60.0
 

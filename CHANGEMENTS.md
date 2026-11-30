@@ -1,3 +1,17 @@
+# Version 2.15.10 (30/11/2026) — séparation logique / interface terminée pour la réception
+
+Comportement identique (aucune règle de réception ne change).
+
+* Fins de carte sans STOP (porteuse non modulée 2 min, signal perdu, hauteur maximale, structure d'image
+  perdue) : règles dans `core/wefax_receiver.end_by_*`, qui rendent un événement `END` ; l'interface
+  l'exécute comme les autres événements. Toutes les règles de réception sont maintenant dans le noyau.
+* L'automatisme (`hybrid/arbiter.py`) n'appelle plus que des services publics de l'interface :
+  `finish_current_chart`, `clear_sheet`, `continue_scan`, `check_audio_passband`, `sync_radio_view`,
+  `refresh_propagation_views`, en plus de `call_later` / `notify_warning` (2.15.8). L'autotest vérifie qu'il
+  n'utilise ni Tkinter ni méthode interne de réception.
+* `INTERFACE.md` mis à jour : événements (dont `END`), services à fournir, ce qu'une nouvelle interface doit
+  reprendre (boucle d'enchaînement, exécuteur d'événements, calculs lourds à confier à un fil de calcul).
+
 # Version 2.15.9 (30/11/2026) — corrections après la nuit du 29 au 30/11 (2.15.7)
 
 Bilan de la nuit (journaux de F4NMK, lus sans rien modifier) : aucune erreur, aucun blocage de
