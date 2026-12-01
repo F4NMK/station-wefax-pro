@@ -21,7 +21,9 @@ class ArchiveAccessMixin:
             for p in list(base.glob("*.png")) + list((base / "partielles").glob("*.png"))
             if p.name != "logo_personnalise.png" and not p.name.startswith("reception_en_cours")
         ]
-        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        # 2.17.1 — heure de réception lue dans le nom (AAAAMMJJ_HHMMSS_…), pas la date du fichier : chez F4NMK le
+        # 01/12, une carte de 05:44 s'affichait entre celles de 18:06 et 17:24 (fichier réécrit plus tard)
+        files.sort(key=lambda p: (p.name[:15], p.stat().st_mtime), reverse=True)
         return [(p, p.parent.name == "partielles") for p in files]
 
     def load_archive(self, path):

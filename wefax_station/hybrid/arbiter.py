@@ -1424,7 +1424,13 @@ class HybridModeArbiter:
                         st_id = st_id or fam or ""
                         actual_khz = getattr(getattr(self, "app", None), "radio", None)
                         actual_khz = getattr(actual_khz, "actual_freq_khz", None) if actual_khz else None
-                        if actual_khz and st_id and st_id not in ("MANUEL",):
+                        # 2.17.1 — la fréquence écoutée n'est montrée que si la carte vient de cette famille : le
+                        # 01/12, « Northwood — Analyse de surface … · DDH3 3.855 MHz » laissait croire que Northwood
+                        # émettait sur 3855 kHz
+                        cur_st = get_wefax_station_by_freq(float(actual_khz or 0.0))
+                        if fam and cur_st is not None and cur_st.get("family") != fam:
+                            station_part = f" · poste encore sur {st_id}"
+                        elif actual_khz and st_id and st_id not in ("MANUEL",):
                             station_part = f" · {st_id} {actual_khz / 1000:.3f} MHz"
                         elif st_id and st_id not in ("MANUEL",):
                             station_part = f" · {st_id}"

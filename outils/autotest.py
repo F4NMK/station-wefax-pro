@@ -4404,6 +4404,64 @@ def test_2166(app, root):
           len(origins) == 2 and origins[0] == 3855.0 and origins[1] in (8040.0, 4610.0), str(origins))
 
 
+def test_2171(app, root):
+    """2.17.1 — audit F4NMK du 01/12 (version Qt en service) : salve START aperçue, historique, programme affiché."""
+    print("2.17.1 — audit de la version Qt chez F4NMK (01/12, 18:20-18:30 UTC)")
+    import time as _time
+
+    saved = (app.rx_sheet_had_start, getattr(app, "_start_glimpse_mono", None))
+    try:
+        t0 = _time.monotonic()
+        app.rx_sheet_had_start = False
+        app._note_start_glimpse(t0)
+        ok_recent = app._apply_start_glimpse(t0 + 6.0) and app.rx_sheet_had_start
+        app.rx_sheet_had_start = False
+        app._note_start_glimpse(t0)
+        old = app._apply_start_glimpse(t0 + 120.0) or app.rx_sheet_had_start
+        app._start_glimpse_mono = None
+        none = app._apply_start_glimpse(t0)
+    finally:
+        app.rx_sheet_had_start, app._start_glimpse_mono = saved
+    check("Salve START aperçue 6 s avant la carte (fading, 1 ligne sur 3) : début de carte reçu ; pas après 2 min",
+          ok_recent and not old and not none, f"{ok_recent} {old} {none}")
+    import tempfile
+    from pathlib import Path as _P
+
+    d = _P(tempfile.mkdtemp())
+    (d / "partielles").mkdir()
+    for name in ("20261201_054441_1_DDH3_carte.png", "20261201_172415_1_GYA3_carte.png"):
+        (d / name).write_bytes(b"x")
+    (d / "partielles" / "20261201_181941_1_DDH3_carte.png").write_bytes(b"x")
+    import os as _os
+
+    _os.utime(d / "20261201_054441_1_DDH3_carte.png", None)  # fichier réécrit après coup
+    saved_dir = app.archive_dir
+    try:
+        app.archive_dir = str(d)
+        order = [p.name[9:15] for p, _ in app.archive_chart_list()]
+    finally:
+        app.archive_dir = saved_dir
+    check("Historique trié par heure de réception (nom du fichier), même si un fichier a été réécrit plus tard",
+          order == ["181941", "172415", "054441"], str(order))
+    arb = app.hybrid_arbiter
+    saved = (arb.get_next_wefax_countdown, app.radio.actual_freq_khz, app.radio.active_station_id, arb.veille_active,
+             arb.active_pipeline, app.rx_current_line)
+    try:
+        arb.veille_active, arb.active_pipeline, app.rx_current_line = False, "WEFAX", 0
+        app.radio.actual_freq_khz, app.radio.active_station_id = 3855.0, "DDH3"
+        arb.get_next_wefax_countdown = lambda: (300, "ASUK", "Northwood — Analyse de surface (12Z)", "18:30", "GYA", 0)
+        cur_gya, _ = arb.plan_summary()
+        arb.get_next_wefax_countdown = lambda: (300, "FSXX36", "Prévision pression de surface H+36", "18:34", "DWD", 0)
+        cur_dwd, _ = arb.plan_summary()
+    finally:
+        arb.__dict__.pop("get_next_wefax_countdown", None)
+        (_g, app.radio.actual_freq_khz, app.radio.active_station_id, arb.veille_active, arb.active_pipeline,
+         app.rx_current_line) = saved
+    check("Programme affiché : une carte de Northwood n'est plus annoncée « · DDH3 3.855 MHz » ; une carte DWD l'est",
+          "3.855 MHz" not in cur_gya and "poste encore sur DDH3" in cur_gya and "DDH3 3.855 MHz" in cur_dwd,
+          f"{cur_gya} | {cur_dwd}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4506,6 +4564,7 @@ def main():
             test_2164,
             test_2165,
             test_2166,
+            test_2171,
             test_scan,
             test_ui,
         )

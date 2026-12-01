@@ -126,6 +126,7 @@ class StationTable(QTableWidget):
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.verticalHeader().setVisible(False)
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         self.cellDoubleClicked.connect(lambda r, _c: self.station.tune_station(self.item(r, 1).text()))
         self.fill()

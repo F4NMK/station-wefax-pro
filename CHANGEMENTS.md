@@ -1,3 +1,20 @@
+# Version 2.17.1 (01/12/2026) — audit de la version Qt en service chez F4NMK
+
+Audit demandé par F4NMK (« fais un audit sur l'application qui tourne sur mon PC, teste tous les menus et
+options »). Version Qt 2.17.0 lancée à 18:20 UTC ; journaux lus et menus ouverts un par un, sans changer de
+fréquence ni toucher au poste (seule la netteté a été basculée puis remise sur AUTO).
+
+* **Début de carte** : une salve START aperçue sur une seule ligne (fading) puis, quelques secondes plus tard,
+  la structure de la carte suffit maintenant à dire que le début de la carte a été reçu. Le 01/12 à 18:00
+  sur DDK3, la carte prise dès son phasage était rangée « prise en cours de route, haut de carte manquant ».
+* **Historique** : cartes triées par heure de réception (lue dans le nom du fichier) ; une carte de 05:44
+  apparaissait entre celles de 18:06 et 17:24.
+* **Programme affiché** : une carte d'une autre station n'est plus annoncée avec la fréquence écoutée
+  (« Northwood — Analyse de surface … · DDH3 3.855 MHz » laissait croire que Northwood émettait sur 3855 kHz).
+* **Version Qt** : « Consultation : … » ne reste plus affiché après le retour au direct ; colonnes des
+  tableaux (Météo & bulletin, Winlink, stations, historique, bulletins reçus) à la largeur de leur contenu
+  (heures, fréquences et types tronqués) ; colonne des bulletins reçus élargie.
+
 # Version 2.17.0 (01/12/2026) — interface Qt complète : toutes les fenêtres et tous les menus
 
 Demande de F4NMK : « poursuis le déploiement de Qt en profondeur afin que je puisse rapidement passer sous Qt et

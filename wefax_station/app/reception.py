@@ -343,6 +343,7 @@ class ReceptionMixin:
 
                     if apt_tone == "START_576":
                         self._set_wefax_protocol_stage("START")
+                        self._note_start_glimpse()
                     elif apt_tone == "PHASE":
                         self._set_wefax_protocol_stage("PHASE")
                     elif apt_tone == "TEST_BLANC":
@@ -394,6 +395,7 @@ class ReceptionMixin:
                                 "🖼️ Carte en cours détectée sans START (structure WEFAX sur 8 lignes) : "
                                 "tracé repris en cours de route."
                             )
+                            self._apply_start_glimpse()
                         else:
                             continue
 
@@ -417,6 +419,7 @@ class ReceptionMixin:
                                 self.log_event(
                                     "🖼️ Carte en cours détectée (structure WEFAX sur 8 lignes) : tracé en cours de route."
                                 )
+                                self._apply_start_glimpse()
                             else:
                                 self._set_wefax_protocol_stage("PORTEUSE")
                                 continue
@@ -712,6 +715,28 @@ class ReceptionMixin:
         return None
 
     # ------------------------------------------------ feuille de réception
+    # 2.17.1 — salve START aperçue mais non confirmée (fading). Le 01/12 à 18:00:05 sur DDK3, la salve n'a été vue
+    # que sur 1 ligne (il en faut 3 sur 4) ; la structure de carte est apparue 6 s plus tard et la carte, prise
+    # dès son phasage, a été rangée « prise en cours de route, haut de carte manquant ». Une salve START vue dans
+    # les START_GLIMPSE_S secondes qui précèdent la carte suffit à dire que le début a été reçu.
+    START_GLIMPSE_S = 45.0
+
+    def _note_start_glimpse(self, now=None):
+        self._start_glimpse_mono = time.monotonic() if now is None else float(now)
+
+    def _apply_start_glimpse(self, now=None):
+        t = getattr(self, "_start_glimpse_mono", None)
+        now = time.monotonic() if now is None else float(now)
+        if t is None or not 0.0 <= now - t <= self.START_GLIMPSE_S:
+            return False
+        self.rx_sheet_had_start = True
+        self._start_glimpse_mono = None
+        self.log_event(
+            f"🔔 Début de carte reçu : salve START aperçue {now - t:.0f} s plus tôt (non confirmée à cause du fading), "
+            "carte prise depuis son phasage."
+        )
+        return True
+
     def _reset_blank_rx_sheet(self):
         self._listening_clock().sheet_reset()
         self._sheet_generation = self.__dict__.get("_sheet_generation", 0) + 1

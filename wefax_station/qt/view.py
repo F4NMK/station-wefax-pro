@@ -289,6 +289,7 @@ class QtViewMixin:
     def show_live_view(self):
         self.pin_completed = False
         self.viewing_archived_file = None
+        self.show_archive_state("")  # 2.17.1 — « Consultation : … » restait affiché après le retour au direct
         self.refresh_image_view()
 
     def return_to_live_view(self):
