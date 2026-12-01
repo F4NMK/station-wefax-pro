@@ -1,3 +1,32 @@
+# Version 2.16.0 (01/12/2026) — première interface Qt (PySide6), sur le même moteur
+
+Demande de F4NMK : passer à Qt, en gardant une application universelle (PySide6, licence LGPL : diffusion
+libre). La version Tkinter reste la version complète et celle de tous les jours ; rien n'y change à l'écran.
+
+* **Interface Qt (aperçu)** : `python station_wefax_pro_qt.py` (une fois : `python -m pip install PySide6`).
+  Bandeau du poste (fréquence, station, crans, grande heure UTC, S-mètre, fiabilité, puces AUTO P.AMP/ATT,
+  AUTO GAIN RF, ANTI-QRM, NETTETÉ cliquables), carte en cours, programme, journal, téléscripteur
+  RTTY / NAVTEX, boutons Connexion + scan, Réception WEFAX, REC, Rejouer un WAV, Dossier des cartes. Mêmes
+  réglages, mêmes archives, même moteur que la version Tkinter. Ne pas lancer les deux en même temps.
+  Pas encore portés : réglages, historique, bulletins, archives, outils d'image, aide (INTERFACE.md § 3).
+* **Socle commun sans interface** (utilisé par les deux versions) : `app/station_core.py` (état du moteur,
+  journal, file d'événements, entretien toutes les 15 s, chien de garde du poste, sauvegarde de sécurité,
+  enregistreur de gel, netteté / filtre anti-QRM / copie Winlink, programmes, puces du bandeau, arrêt
+  propre, démarrage de toutes les boucles avec les mêmes délais), `app/chart_stamp.py` (cartouche des
+  cartes, zone d'analyse, profil ADRASEC), `app/audio_recording.py` (enregistrement WAV et relecture) ;
+  préférences et espace de l'opérateur (`app/operator_profile.py`) sans aucun widget.
+* **Contrôle** : `outils/verifier_decoupage.py` couvre maintenant 79 fichiers de logique (0 écart) ;
+  `outils/essai_qt.py` (repris par l'autotest) lance la station Qt hors écran sans jamais charger Tkinter,
+  vérifie les 61 services, les puces et la fermeture, puis rejoue une émission WEFAX à travers un canal HF
+  simulé : START, phasage, STOP, carte de 238 lignes enregistrée, corrélation 0,97 avec l'originale.
+* **Correctifs trouvés par l'essai Qt (valables aussi pour la version Tkinter)** : pendant la relecture d'un
+  WAV, poste absent, la reconnexion CAT automatique (toutes les 15 s) suspendait la réception et jetait des
+  morceaux de l'enregistrement, dont le START : plus de tentative CAT pendant une relecture, et l'audio
+  rejoué n'est plus jeté pendant une connexion. Un clic sur les puces AUTO GAIN RF et NETTETÉ enregistrait
+  les préférences deux fois.
+
+Vérifié sur simulateur et hors écran seulement ; pas encore essayé avec le poste.
+
 # Version 2.15.14 (01/12/2026) — logique entièrement séparée de l'interface (étape 6, préparation Qt)
 
 Comportement identique : aucune règle de réception, de scan ou d'automatisme ne change, rien de visible ne

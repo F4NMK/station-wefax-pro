@@ -29,17 +29,6 @@ from wefax_station.ui.theme import UITheme
 
 class MenusMixin:
     # ------------------------------------------------------------------ profil ADRASEC
-    def is_adrasec(self) -> bool:
-        var = getattr(self, "adrasec_var", None)
-        try:
-            return bool(var.get()) if var is not None else False
-        except tk.TclError:
-            return False
-
-    def report_label(self) -> str:
-        """Nom du rapport en un clic selon le profil de l'opérateur."""
-        return "Rapport ADRASEC" if self.is_adrasec() else "Rapport météo"
-
     def _apply_adrasec_mode(self):
         """Met à jour tout ce qui dépend du profil (libellés de boutons et de menus)."""
         label = "📋 " + self.report_label()
@@ -66,55 +55,8 @@ class MenusMixin:
             pass
 
     # ------------------------------------------------------------------ netteté des cartes
-    def _apply_sharpness(self, save=True):
-        from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
-
-        var = getattr(self, "sharpness_var", None)
-        mode = str(var.get()).upper() if var is not None else "AUTO"
-        if mode not in ("AUTO", "DETAIL", "ROBUSTE"):
-            mode = "AUTO"
-        if WefaxStreamDemodulator.SHARPNESS != mode:
-            WefaxStreamDemodulator.SHARPNESS = mode
-            self.log_event(f"Netteté des cartes : {mode} (prise en compte dès la ligne suivante)")
-        if save and hasattr(self, "_save_preferences"):
-            self._save_preferences()
-
     # ------------------------------------------------------------------ filtre anti-brouilleur WEFAX
-    def _toggle_wefax_bandpass(self):
-        self.wefax_bandpass_active = not bool(getattr(self, "wefax_bandpass_active", False))
-        self._apply_wefax_bandpass()
-
-    def _apply_wefax_bandpass(self, save=True):
-        from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
-
-        on = bool(getattr(self, "wefax_bandpass_active", False))
-        if hasattr(self, "btn_wefax_bandpass"):
-            self.btn_wefax_bandpass.set_state(on)
-        if WefaxStreamDemodulator.PREFILTER != on:
-            WefaxStreamDemodulator.PREFILTER = on
-            self.log_event(
-                "Filtre anti-brouilleur WEFAX 1250–2550 Hz : "
-                + ("activé (utile contre une station voisine et les parasites d'appareils : moteur, VMC, alimentation)" if on else "désactivé")
-            )
-        if hasattr(self, "_refresh_vfo_now"):
-            self._refresh_vfo_now()
-        if save and hasattr(self, "_save_preferences"):
-            self._save_preferences()
-
     # ------------------------------------------------------------------ copie compacte Winlink
-    def _apply_winlink_copy(self, save=True):
-        var = getattr(self, "winlink_copy_var", None)
-        mode = str(var.get()).upper() if var is not None else "OFF"
-        if mode not in ("OFF", "FULL", "1200"):
-            mode = "OFF"
-            if var is not None:
-                var.set(mode)
-        if save:
-            labels = {"OFF": "désactivée", "FULL": "pleine largeur", "1200": "réduite à 1200 px"}
-            self.log_event(f"Copie compacte Winlink des cartes : {labels[mode]} (dossier cartes/winlink)")
-            if hasattr(self, "_save_preferences"):
-                self._save_preferences()
-
     # ------------------------------------------------------------------ barre de menus
     def _menu(self, parent):
         return tk.Menu(

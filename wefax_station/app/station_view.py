@@ -47,6 +47,23 @@ class StationViewMixin:
         if ports:
             self.cmb_port.set(ports[0])
 
+    def show_cat_settings(self, protocol=None, port=None, baud=None, civ=None):
+        """Champs CAT remplis (préférences de l'opérateur) ; un champ non donné reste tel quel."""
+        if protocol is not None and hasattr(self, "cmb_proto"):
+            self.cmb_proto.set(protocol)
+        if port is not None and hasattr(self, "cmb_port"):
+            self.cmb_port.set(port)
+        if baud is not None and hasattr(self, "cmb_baud"):
+            self.cmb_baud.set(str(baud))
+        if civ is not None and hasattr(self, "ent_civ"):
+            self.ent_civ.delete(0, "end")
+            self.ent_civ.insert(0, str(civ))
+
+    def select_audio_device(self, name):
+        """Entrée audio enregistrée choisie, si elle figure dans la liste."""
+        if hasattr(self, "cmb_audio") and name in list(self.cmb_audio["values"]):
+            self.cmb_audio.set(name)
+
     def audio_device_selection(self):
         """Entrée audio choisie (« SIMU : … » ou « index: nom »)."""
         return self.cmb_audio.get()
@@ -109,6 +126,8 @@ class StationViewMixin:
             ("btn_auto_rf", lambda: self.auto_rf_loop_active),
             ("btn_auto_rf_gain", lambda: getattr(self, "auto_rf_gain_active", False)),
             ("btn_apt_auto", lambda: self.apt_auto_start_active),
+            ("btn_daynight", lambda: self.auto_day_night_active),
+            ("btn_wefax_bandpass", lambda: getattr(self, "wefax_bandpass_active", False)),
         )
         for name, value in pairs:
             btn = getattr(self, name, None)
@@ -135,6 +154,27 @@ class StationViewMixin:
                 )
             except Exception:
                 pass
+
+    def show_image_settings(self):
+        """Réglages d'affichage de l'image (partage brute / restaurée, mode, départements) d'après l'état."""
+        if hasattr(self, "sld_split"):
+            self.sld_split.set(int(round(self.split_ratio * 100)))
+        if hasattr(self, "grp_display_mode"):
+            self.grp_display_mode.set_value(self.display_mode, trigger_callback=False)
+        if hasattr(self, "btn_overlay_dept"):
+            self.btn_overlay_dept.set_state(self.dept_overlay_var.get())
+
+    def show_adrasec_mode(self):
+        """Libellés qui dépendent du profil ADRASEC (rapport en un clic)."""
+        self._apply_adrasec_mode()
+
+    def show_logo(self):
+        """Aperçu du logo de l'opérateur."""
+        self._refresh_logo_preview()
+
+    def show_bulletin_draft(self, text):
+        """Brouillon du bulletin rechargé dans l'éditeur."""
+        self._set_bulletin(text)
 
     def show_display_mode(self, mode):
         """Affichage de l'image (« PROCESSED », « RAW »…), comme un clic de l'opérateur."""
@@ -275,10 +315,6 @@ class StationViewMixin:
     def hide_roi_overlays(self):
         self._hide_main_canvas_roi_overlays()
 
-    def refresh_roi(self):
-        """Zone d'intérêt (QTH) recalculée pour l'affichage de la carte."""
-        self._recompute_roi_from_qth()
-
     def show_live_view(self):
         self._show_live()
 
@@ -309,8 +345,24 @@ class StationViewMixin:
         """Pente mesurée sur la carte terminée : appliquée si elle est fiable."""
         self._accept_auto_slant(pixels_per_line, confidence)
 
+    def periodic_view_refresh(self):
+        """Toutes les 15 s : programme en cours, pente, station en surbrillance, bandeau du poste."""
+        self._update_programme()
+        self._slant_label()
+        self._highlight_station()
+        if hasattr(self, "_update_vfo"):
+            try:
+                self._update_vfo()
+            except Exception:
+                pass
+
+    def save_bulletin_draft(self):
+        """Brouillon du bulletin enregistré s'il a changé."""
+        return self._save_draft()
+
     # ------------------------------------------------------------------ jour / nuit
-    def _check_day_night_schedule(self):
+    def show_day_night(self):
+        """Pastille JOUR / NUIT UTC, puis état du poste."""
         utc_h = datetime.now(timezone.utc).hour
         if 6 <= utc_h < 18:
             self.lbl_daynight_badge.config(text=f"☀️ JOUR UTC ({utc_h:02d}h)", bg="#0284c7")

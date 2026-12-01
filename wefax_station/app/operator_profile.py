@@ -1,11 +1,15 @@
-"""Profil opérateur : indicatif, espace de travail, préférences persistantes."""
+"""Profil opérateur : indicatif, espace de travail, préférences persistantes.
+
+2.16.0 — sans interface : les champs de réglage (CAT, entrée audio, pente, affichage) sont lus et remplis par
+les services de l'interface (cat_settings / show_cat_settings, audio_device_selection / select_audio_device,
+slant_value / set_slant_value, show_image_settings…), les boutons d'options par show_option_states().
+"""
 
 from wefax_station.core.schedules import SCHEDULE_REV
 import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-import tkinter as tk
 import numpy as np
 from PIL import Image
 from wefax_station.core.stations import is_rtty_frequency
@@ -29,17 +33,14 @@ class OperatorProfileMixin:
 
     def _on_operator_name_changed25(self, *args):
         if self._operator_debounce_id is not None:
-            try:
-                self.root.after_cancel(self._operator_debounce_id)
-            except tk.TclError:
-                pass
-        self._operator_debounce_id = self.root.after(650, self._apply_operator_change25)
+            self.cancel_call(self._operator_debounce_id)
+        self._operator_debounce_id = self.call_later(650, self._apply_operator_change25)
 
     def _apply_operator_change25(self):
         self._operator_debounce_id = None
         op_name = self.operator_callsign_var.get().strip().upper()
         self._switch_operator_workspace25(op_name, load_prefs=True)
-        self._refresh_canvas()
+        self.refresh_image_view()
 
     @staticmethod
     def _sanitize_operator_folder25(name: str) -> str:
@@ -92,8 +93,7 @@ class OperatorProfileMixin:
                 self.radio.actual_freq_khz = def_f
                 self.radio.update_station_metadata_by_freq(def_f)
 
-        if hasattr(self, "lbl_archive_state"):
-            self.lbl_archive_state.configure(text=f"Portable : {tag} ({day_dir.name})")
+        self.show_archive_state(f"Portable : {tag} ({day_dir.name})")
         self.log_event(f"📁 Espace portable actif : Opérateur={tag} | Jour UTC={day_dir}")
         from wefax_station.storage import portable as _portable
 
@@ -145,8 +145,7 @@ class OperatorProfileMixin:
         if load_prefs and self.config_path.exists():
             self._load_preferences()
 
-        if hasattr(self, "lbl_archive_state"):
-            self.lbl_archive_state.configure(text=f"Espace : {folder_tag}")
+        self.show_archive_state(f"Espace : {folder_tag}")
         self.log_event(f"📁 Espace opérateur actif [{folder_tag}] : {op_root}")
 
     def _logo_path(self):
@@ -192,8 +191,7 @@ class OperatorProfileMixin:
             if hasattr(self, "adrasec_var"):
                 # profil créé avant la 2.8.5 (clé absente) : comportement ADRASEC conservé
                 self.adrasec_var.set(bool(cfg.get("adrasec_member", True)))
-                if hasattr(self, "_apply_adrasec_mode"):
-                    self._apply_adrasec_mode()
+                self.show_adrasec_mode()
 
             # 2.11.0 — logo rangé avec le profil : dans le dossier des cartes DU JOUR il était perdu le
             # lendemain (et chaque jour en recevait une copie)
@@ -203,20 +201,23 @@ class OperatorProfileMixin:
             if cfg.get("logo") and logo.exists():
                 with Image.open(logo) as im:
                     self.custom_logo_pil = im.convert("RGBA").copy()
-                self._refresh_logo_preview()
+                self.show_logo()
 
             rf = cfg.get("radio_hf", {})
             if rf:
-                if hasattr(self, "cmb_proto") and rf.get("protocol") in UnifiedRadioController.PROTOCOLS:
-                    self.cmb_proto.set(rf["protocol"])
+                cat = {}
+                if rf.get("protocol") in UnifiedRadioController.PROTOCOLS:
+                    cat["protocol"] = rf["protocol"]
                     self.radio.protocol = rf["protocol"]
-                if hasattr(self, "cmb_port") and rf.get("port"):
-                    self.cmb_port.set(rf["port"])
-                if hasattr(self, "cmb_baud") and rf.get("baud"):
-                    self.cmb_baud.set(str(rf["baud"]))
-                if hasattr(self, "ent_civ") and rf.get("civ_hex"):
-                    self.ent_civ.delete(0, "end")
-                    self.ent_civ.insert(0, str(rf["civ_hex"]))
+                if rf.get("port"):
+                    cat["port"] = rf["port"]
+                if rf.get("baud"):
+                    cat["baud"] = int(rf["baud"])
+                if rf.get("civ_hex"):
+                    cat["civ"] = str(rf["civ_hex"])
+                if cat:
+                    self.show_cat_settings(**cat)
+                if rf.get("civ_hex"):
                     try:
                         self.radio.civ_addr = int(str(rf["civ_hex"]).replace("0x", "").strip(), 16)
                     except ValueError:
@@ -229,63 +230,41 @@ class OperatorProfileMixin:
                     self.radio.actual_dial_khz = round(self.radio.actual_freq_khz + offset, 3)
                 if rf.get("if_filter"):
                     self.radio.actual_filter_str = str(rf["if_filter"])
-                    fil_num = 3 if "3" in self.radio.actual_filter_str else 1
-                    if hasattr(self, "grp_if_filter"):
-                        self.grp_if_filter.set_value(fil_num, trigger_callback=False)
                 if "preamp" in rf:
                     self.radio.actual_preamp = int(rf["preamp"])
-                    if hasattr(self, "grp_preamp"):
-                        self.grp_preamp.set_value(self.radio.actual_preamp, trigger_callback=False)
                 if "attenuator" in rf:
                     self.radio.actual_att = bool(rf["attenuator"])
-                    if hasattr(self, "btn_att"):
-                        self.btn_att.set_state(self.radio.actual_att)
                 if "auto_rf_loop" in rf:
                     self.auto_rf_loop_active = bool(rf["auto_rf_loop"])
-                    if hasattr(self, "btn_auto_rf"):
-                        self.btn_auto_rf.set_state(self.auto_rf_loop_active)
                 if "auto_rf_gain" in rf:
                     self.auto_rf_gain_active = bool(rf["auto_rf_gain"])
                     if hasattr(self, "_apply_auto_rf_gain"):
                         self._apply_auto_rf_gain(save=False)
                 if "auto_day_night" in rf:
                     self.auto_day_night_active = bool(rf["auto_day_night"])
-                    if hasattr(self, "btn_daynight"):
-                        self.btn_daynight.set_state(self.auto_day_night_active)
-                if hasattr(self, "cmb_audio") and rf.get("audio_device"):
-                    vals = list(self.cmb_audio["values"])
-                    if rf["audio_device"] in vals:
-                        self.cmb_audio.set(rf["audio_device"])
+                if rf.get("audio_device"):
+                    self.select_audio_device(rf["audio_device"])
 
             di = cfg.get("dsp_and_image", {})
             if di:
                 self.upstream_hf_cond_active = bool(di.get("upstream_hf_cond", True))
-                self.btn_hf_cond.set_state(self.upstream_hf_cond_active)
                 self.qrn_blanker_var.set(bool(di.get("qrn_blanker", True)))
-                self.btn_qrn_blanker.set_state(self.qrn_blanker_var.get())
                 self.auto_margin_once_active = bool(di.get("auto_margin_once", True))
-                self.btn_auto_margin_once.set_state(self.auto_margin_once_active)
                 self.auto_save_png_active = bool(di.get("auto_save_png", True))
-                self.btn_autosave_png.set_state(self.auto_save_png_active)
 
                 self.fft_notch_var.set(bool(di.get("fft_notch", True)))
-                self.btn_fft2d.set_state(self.fft_notch_var.get())
                 self.tensor_var.set(bool(di.get("structure_tensor", True)))
-                self.btn_tensor.set_state(self.tensor_var.get())
                 self.adapt_bin_var.set(bool(di.get("adaptive_bin", False)))
-                self.btn_bin.set_state(self.adapt_bin_var.get())
 
-                if "slant_slider" in di and hasattr(self, "sld_slant"):
-                    self.sld_slant.set(float(di["slant_slider"]))
-                if "split_ratio" in di and hasattr(self, "sld_split"):
+                if "slant_slider" in di:
+                    self.set_slant_value(float(di["slant_slider"]))
+                if "split_ratio" in di:
                     self.split_ratio = float(di["split_ratio"])
-                    self.sld_split.set(int(round(self.split_ratio * 100)))
                 if di.get("display_mode") in ("PROCESSED", "RAW", "SPLIT"):
                     self.display_mode = di["display_mode"]
-                    self.grp_display_mode.set_value(self.display_mode, trigger_callback=False)
                 if "dept_overlay" in di:
                     self.dept_overlay_var.set(bool(di["dept_overlay"]))
-                    self.btn_overlay_dept.set_state(self.dept_overlay_var.get())
+                self.show_image_settings()
                 if isinstance(di.get("qth_rel_pos"), list) and len(di["qth_rel_pos"]) == 2:
                     self.qth_rel_pos = [float(di["qth_rel_pos"][0]), float(di["qth_rel_pos"][1])]
                 if "roi_rel_radius" in di:
@@ -296,9 +275,10 @@ class OperatorProfileMixin:
             if not draft.exists():
                 draft = Path(self.archive_dir) / "bulletin_brouillon.txt"  # emplacement avant 2.11.0
             if draft.exists():
-                self._set_bulletin(draft.read_text(encoding="utf-8"))
+                self.show_bulletin_draft(draft.read_text(encoding="utf-8"))
                 self.bulletin_dirty = True
 
+            self.show_option_states()
             self._sync_ui_from_hardware()
         except Exception as exc:
             self.log_event("Préférences opérateur ignorées : " + repr(exc))
@@ -316,6 +296,7 @@ class OperatorProfileMixin:
                     self._logo_path(),
                     np.asarray(self.custom_logo_pil.convert("RGBA")),
                 )
+            cat = self.cat_settings()
             payload = {
                 "version": SOFTWARE_VERSION,
                 "operator": self.operator_callsign_var.get().strip().upper(),
@@ -328,14 +309,10 @@ class OperatorProfileMixin:
                 "wefax_bandpass": bool(getattr(self, "wefax_bandpass_active", False)),
                 "adrasec_member": bool(self.adrasec_var.get()) if hasattr(self, "adrasec_var") else False,
                 "radio_hf": {
-                    "protocol": self.cmb_proto.get() if hasattr(self, "cmb_proto") else self.radio.protocol,
-                    "port": self.cmb_port.get() if hasattr(self, "cmb_port") else "",
-                    "baud": int(self.cmb_baud.get() or 19200) if hasattr(self, "cmb_baud") else 19200,
-                    "civ_hex": (
-                        self.ent_civ.get().strip()
-                        if hasattr(self, "ent_civ")
-                        else f"{self.radio.civ_addr:02X}"
-                    ),
+                    "protocol": cat.get("protocol") or self.radio.protocol,
+                    "port": cat.get("port", ""),
+                    "baud": int(cat.get("baud") or 19200),
+                    "civ_hex": cat.get("civ") or f"{self.radio.civ_addr:02X}",
                     "active_station_id": self.radio.active_station_id,
                     "carrier_freq_khz": float(self.radio.actual_freq_khz),
                     "apply_usb_offset": bool(self.apply_usb_offset.get()),
@@ -345,7 +322,7 @@ class OperatorProfileMixin:
                     "auto_rf_loop": bool(self.auto_rf_loop_active),
                     "auto_rf_gain": bool(getattr(self, "auto_rf_gain_active", True)),
                     "auto_day_night": bool(self.auto_day_night_active),
-                    "audio_device": self.cmb_audio.get() if hasattr(self, "cmb_audio") else "",
+                    "audio_device": self.audio_device_selection(),
                 },
                 "dsp_and_image": {
                     "rx_decoding_active": bool(self.rx_decoding_active),
@@ -357,7 +334,7 @@ class OperatorProfileMixin:
                     "fft_notch": bool(self.fft_notch_var.get()),
                     "structure_tensor": bool(self.tensor_var.get()),
                     "adaptive_bin": bool(self.adapt_bin_var.get()),
-                    "slant_slider": float(self.sld_slant.get()) if hasattr(self, "sld_slant") else 0.0,
+                    "slant_slider": float(self.slant_value()),
                     "split_ratio": float(self.split_ratio),
                     "display_mode": self.display_mode,
                     "dept_overlay": bool(self.dept_overlay_var.get()),

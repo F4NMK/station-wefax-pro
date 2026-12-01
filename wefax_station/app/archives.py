@@ -9,94 +9,14 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageTk
-from wefax_station.core.stations import is_rtty_frequency
+from PIL import Image, ImageTk
 from wefax_station.storage.atomic import atomic_png
 from wefax_station.ui.logo import default_app_logo
 from wefax_station.ui.placement import show_over_root
-from wefax_station.version import SOFTWARE_BRAND, SOFTWARE_TITLE
-
-
-_FONT_CACHE = {}
-
-
-def _footer_font(size):
-    """2.10.0 — police du cartouche chargée une fois par taille (avant : relue sur disque à chaque
-    rafraîchissement de l'image, plusieurs fois par seconde pendant une réception)."""
-    font = _FONT_CACHE.get(size)
-    if font is None:
-        try:
-            font = ImageFont.truetype(str(Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts" / "arial.ttf"), size)
-        except OSError:
-            font = ImageFont.load_default()
-        _FONT_CACHE[size] = font
-    return font
+from wefax_station.version import SOFTWARE_TITLE
 
 
 class ArchivesMixin:
-    def _footer_logo(self):
-        key = id(self.custom_logo_pil) if self.custom_logo_pil is not None else "défaut"
-        cached = getattr(self, "_footer_logo_cache", None)
-        if cached is not None and cached[0] == key:
-            return cached[1]
-        src = self.custom_logo_pil if self.custom_logo_pil is not None else default_app_logo()
-        logo = src.copy().convert("RGBA")
-        logo.thumbnail((58, 58))
-        self._footer_logo_cache = (key, logo)
-        return logo
-
-    def signed_chart(self, array, stamp, reason):
-        """Service : image de la carte avec son cartouche (station, heure, opérateur)."""
-        return self._signed(array, stamp, reason)
-
-    def _signed(self, array, stamp, reason):
-        arb = getattr(self, "hybrid_arbiter", None)
-        saved_id = self.radio.active_station_id
-        saved_freq = self.radio.actual_freq_khz
-        try:
-            if arb is not None and is_rtty_frequency(saved_freq):
-                self.radio.active_station_id = arb.wefax_return_station
-                self.radio.actual_freq_khz = arb.wefax_return_freq_khz
-            return self._render_signed_chart(array, stamp, reason)
-        finally:
-            self.radio.active_station_id = saved_id
-            self.radio.actual_freq_khz = saved_freq
-
-    def _render_signed_chart(self, array, stamp, reason):
-        image = Image.fromarray(np.asarray(array, dtype=np.uint8)).convert("RGB")
-        result = Image.new("RGB", (image.width, image.height + 92), (12, 23, 43))
-        result.paste(image, (0, 0))
-        d = ImageDraw.Draw(result)
-        fontsize = max(11, min(18, int(image.width / 110)))
-        font = _footer_font(fontsize)
-        logo = self._footer_logo()
-        result.paste(logo, (12, image.height + 16), logo)
-        x = 80
-        station = self.radio.active_station_id
-        frequency = self.radio.actual_freq_khz
-        if reason == "Correction manuelle" and getattr(self, "current_metadata_path", None):
-            try:
-                source = json.loads(Path(self.current_metadata_path).read_text(encoding="utf-8"))
-                station = source.get("station", station)
-                frequency = float(source.get("carrier_khz", frequency))
-                if source.get("utc_reception_fin"):
-                    stamp = datetime.fromisoformat(source["utc_reception_fin"].replace("Z", "+00:00"))
-            except (OSError, ValueError, TypeError):
-                pass
-        texts = [
-            SOFTWARE_BRAND
-            + (
-                " · Opérateur : " + self.operator_callsign_var.get().strip()
-                if self.operator_callsign_var.get().strip()
-                else ""
-            ),
-            f"{station} · {frequency:.1f} kHz · Réception : {stamp.strftime('%Y-%m-%d %H:%M UTC')}",
-            "Validité météo : cartouche de la carte · " + reason,
-        ]
-        for i, text in enumerate(texts):
-            d.text((x, image.height + 9 + i * 26), text, font=font, fill=(176, 194, 212))
-        return np.asarray(result).copy()
-
     def _save_stamped_wefax(self):
         if self.pin_completed and self.completed_rgb is not None:
             image = self.completed_rgb

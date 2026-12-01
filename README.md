@@ -34,6 +34,21 @@ précédente y sont copiés. Supprimer un ancien dossier de version ne supprime 
 
 Le dossier `wefax_station/` doit rester à côté de `station_wefax_pro.py`.
 
+### Interface Qt (aperçu, 2.16.0)
+
+Une deuxième interface, en Qt (PySide6), tourne sur **le même moteur**, avec les mêmes réglages et les
+mêmes archives. Elle contient pour l'instant le bandeau du poste (grande heure UTC, puces cliquables), la
+carte en cours, le journal, le téléscripteur, Connexion + scan, Réception, REC et la relecture d'un WAV.
+Les autres fenêtres (réglages, historique, bulletins, archives, aide) restent dans la version Tkinter, qui
+reste la version complète.
+
+```
+python -m pip install PySide6          (une seule fois)
+python station_wefax_pro_qt.py
+```
+
+**Ne pas lancer les deux versions en même temps** : elles se disputeraient le poste et l'entrée audio.
+
 ### Affichage selon la taille de l'écran
 
 * **F9** (ou le bouton « ▴ Tableau de bord ») replie le tableau de bord pour agrandir la carte.
@@ -172,13 +187,17 @@ Le dossier `wefax_station/` doit rester à côté de `station_wefax_pro.py`.
 
 ```
 station_wefax_pro.py        lanceur (ne contient aucune logique)
+station_wefax_pro_qt.py     lanceur de l'interface Qt (aperçu, 2.16.0)
 requirements.txt            dépendances pip
+requirements-qt.txt         dépendance de l'interface Qt (PySide6)
 README.md                   ce fichier
 MODULES.md                  rôle de chaque module + correspondance avec les anciens fragments
 CHANGEMENTS.md              ce qui a été modifié, supprimé, corrigé ; points à décider
 validation/module_status.json   modules validés terrain (empreintes SHA-256)
 outils/module_guard.py      marquer / vérifier les modules validés
 outils/autotest.py          autotest de bout en bout (enregistrements simulés rejoués dans l'application)
+outils/essai_qt.py          essai hors écran de l'interface Qt (relecture d'une carte simulée)
+outils/verifier_decoupage.py  vérifie que la logique ne dépend d'aucune interface (Tkinter, widgets)
 outils/banc_hf.py           banc d'essai : chaîne de décodage face à des canaux HF simulés
 outils/analyse_wav.py       analyse hors ligne d'un enregistrement WAV de terrain
 wefax_station/              le programme

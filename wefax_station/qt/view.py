@@ -1,0 +1,355 @@
+"""Services d'affichage de la station pour Qt (PySide6) : le pendant de app/station_view.py et des parties
+Tkinter de app/lifecycle.py (INTERFACE.md, section 2).
+
+Première version (2.16.0) : bandeau du poste, carte en cours, journal, téléscripteur, état de la réception.
+Les fenêtres secondaires (réglages, historique, bulletins, archives, sources officielles, outils d'image) ne
+sont pas encore portées : leurs services ne font rien ou renvoient « rien » ; la version Tkinter reste la
+version complète.
+"""
+
+import itertools
+import os
+from datetime import datetime, timezone
+
+import numpy as np
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtWidgets import QMessageBox
+
+
+
+class QtViewMixin:
+    # Hors écran (essais automatiques, QT_QPA_PLATFORM=offscreen) : aucune fenêtre modale, questions acceptées
+    @property
+    def headless(self):
+        return os.environ.get("QT_QPA_PLATFORM", "") == "offscreen"
+
+    # ------------------------------------------------------------------ exécution
+    def call_later(self, ms, fn):
+        """Minuterie sur le fil de l'interface (QTimer à coup unique). Renvoie un identifiant annulable."""
+        timers = self.__dict__.setdefault("_qt_timers", {})
+        counter = self.__dict__.setdefault("_qt_timer_ids", itertools.count(1))
+        handle = next(counter)
+        t = QTimer()
+        t.setSingleShot(True)
+
+        def fire(h=handle):
+            timers.pop(h, None)
+            if getattr(self, "_qt_closed", False):
+                return
+            try:
+                fn()
+            except Exception as exc:  # une minuterie ne doit jamais faire tomber l'interface
+                self._report_loop_error("minuterie", exc)
+
+        t.timeout.connect(fire)
+        timers[handle] = t
+        t.start(max(0, int(ms)))
+        return handle
+
+    def cancel_call(self, handle):
+        t = self.__dict__.get("_qt_timers", {}).pop(handle, None)
+        if t is not None:
+            t.stop()
+
+    def notify_warning(self, title, text):
+        self.log_event(f"⚠️ {title} : {text}")
+        if not self.headless:
+            QMessageBox.warning(self.window, title, text)
+
+    def notify_info(self, title, text):
+        self.log_event(f"ℹ️ {title} : {text}")
+        if not self.headless:
+            QMessageBox.information(self.window, title, text)
+
+    def notify_error(self, title, text):
+        self.log_event(f"ERREUR {title} : {text}")
+        if not self.headless:
+            QMessageBox.critical(self.window, title, text)
+
+    def ask_yes_no(self, title, text):
+        if self.headless:
+            return True
+        return QMessageBox.question(self.window, title, text) == QMessageBox.StandardButton.Yes
+
+    def set_busy_state(self, busy, label_text=""):
+        self.is_busy = busy
+        w = self.window
+        if busy:
+            if not getattr(self, "_qt_busy_cursor", False):
+                QGuiApplication.setOverrideCursor(QCursor(Qt.WaitCursor))
+                self._qt_busy_cursor = True
+            w.lbl_busy.setText(f"⏳ {label_text or 'CALCUL...'}")
+            w.lbl_busy.setStyleSheet("background:#f59e0b; color:#000; padding:2px 8px; font-weight:bold;")
+        else:
+            if getattr(self, "_qt_busy_cursor", False):
+                QGuiApplication.restoreOverrideCursor()
+                self._qt_busy_cursor = False
+            txt = f"📡 RX L.{self.rx_current_line}" if (self.rx_decoding_active and self.rx_current_line > 0) else "🟢 ARMÉ 120 RPM"
+            w.lbl_busy.setText(txt)
+            w.lbl_busy.setStyleSheet("background:#064e3b; color:#6ee7b7; padding:2px 8px; font-weight:bold;")
+
+    # ------------------------------------------------------------------ réglages saisis
+    def _qt_cat(self):
+        cat = self.__dict__.get("_qt_cat_settings")
+        if cat is None:
+            r = self.radio
+            cat = self._qt_cat_settings = {
+                "protocol": r.protocol, "civ": f"{r.civ_addr:02X}", "port": "", "baud": 19200,
+            }
+        return cat
+
+    def cat_settings(self):
+        return dict(self._qt_cat())
+
+    def show_cat_settings(self, protocol=None, port=None, baud=None, civ=None):
+        cat = self._qt_cat()
+        for k, v in (("protocol", protocol), ("port", port), ("baud", baud), ("civ", civ)):
+            if v is not None:
+                cat[k] = int(v) if k == "baud" else str(v)
+
+    def show_cat_port(self, port, baud):
+        self.show_cat_settings(port=port, baud=baud)
+
+    def show_com_ports(self, ports):
+        self._qt_com_ports = list(ports)
+        if ports:
+            self.show_cat_settings(port=ports[0])
+
+    def audio_device_selection(self):
+        return self.__dict__.get("_qt_audio_choice") or "SIMU : Décodeur Synthétique Interne"
+
+    def show_audio_devices(self, names, index):
+        self._qt_audio_devices = list(names)
+        if names:
+            self._qt_audio_choice = names[int(index)]
+
+    def select_audio_device(self, name):
+        devices = self.__dict__.get("_qt_audio_devices")
+        if not devices or name in devices:
+            self._qt_audio_choice = name
+
+    def operator_observation_form(self):
+        return {}
+
+    def slant_value(self):
+        return float(self.__dict__.get("_qt_slant", 0.0))
+
+    def set_slant_value(self, value):
+        self._qt_slant = float(value)
+
+    # ------------------------------------------------------------------ journal et messages
+    def show_log_line(self, text):
+        ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        w = getattr(self, "window", None)
+        if w is not None:
+            w.txt_log.appendPlainText(f"[{ts} UTC] {text}")
+
+    def show_status(self, text, color=None):
+        w = self.window
+        w.statusBar().showMessage(str(text))
+
+    def show_audio_source(self, text):
+        self.window.lbl_audio.setText(str(text))
+
+    def show_weather_report(self, text):
+        self._qt_weather_report = text
+
+    def show_reception_counter(self, text):
+        self.window.lbl_counter.setText(str(text))
+
+    def show_busy_badge(self, text, bg, fg):
+        self.window.lbl_busy.setText(str(text))
+        self.window.lbl_busy.setStyleSheet(f"background:{bg}; color:{fg}; padding:2px 8px; font-weight:bold;")
+
+    def show_protocol_stage(self, stage_code):
+        self.window.lbl_stage.setText(f"Étape APT : {stage_code}")
+
+    def show_archive_state(self, text):
+        self.window.lbl_archive.setText(str(text))
+
+    def show_sector_outlook(self, nc):
+        rel = nc.get("reliability", {})
+        lvl = nc.get("level")
+        txt = f"Secteur 3-6 h : {lvl} · fiab. {rel.get('score', '?')} % [{rel.get('grade', '?')}]" if lvl else "Secteur 3-6 h : pas de prévision reçue"
+        self.window.lbl_outlook.setText(txt)
+
+    def show_day_night(self):
+        h = datetime.now(timezone.utc).hour
+        self.window.lbl_daynight.setText(f"☀️ JOUR UTC ({h:02d}h)" if 6 <= h < 18 else f"🌙 NUIT UTC ({h:02d}h)")
+        self._sync_ui_from_hardware()
+
+    # ------------------------------------------------------------------ poste et options
+    def _refresh_vfo_now(self):
+        w = getattr(self, "window", None)
+        if w is not None:
+            try:
+                w.vfo.update_state(self.vfo_state())
+            except Exception as exc:
+                self._report_loop_error("bandeau du poste", exc)
+
+    def show_option_states(self):
+        self._refresh_vfo_now()
+
+    def show_decoding_state(self):
+        on = bool(getattr(self, "rx_decoding_active", True))
+        b = self.window.btn_rx
+        b.setChecked(on)
+        b.setText("[ON] 🟢 Réception WEFAX" if on else "[OFF] ⚪ Réception WEFAX")
+
+    def show_display_mode(self, mode):
+        self.display_mode = mode
+        self.refresh_image_view()
+
+    def show_image_settings(self):
+        self.refresh_image_view()
+
+    def show_radio_controls(self):
+        self._refresh_vfo_now()
+        self.refresh_programme_view()
+
+    def show_radio_state(self, is_rtty, reliability, net_ok):
+        self._refresh_vfo_now()
+        self.show_decoding_state()
+        self.window.lbl_net.setText("🌐 Réseau" if net_ok else "🔒 Hors ligne")
+        self.show_auto_button()
+
+    def show_auto_button(self):
+        arb = getattr(self, "hybrid_arbiter", None)
+        manual = bool(
+            arb is not None
+            and (
+                arb.requested_mode in ("MANUEL", "RELECTURE")
+                or getattr(arb, "manual_hold", False)
+                or getattr(arb, "operator_choice", None) is not None
+            )
+        )
+        self.window.btn_auto.setVisible(manual)
+
+    def show_adrasec_mode(self):
+        pass
+
+    def show_logo(self):
+        pass
+
+    def show_bulletin_draft(self, text):
+        self._qt_bulletin_draft = text
+
+    def save_bulletin_draft(self):
+        return False  # éditeur de bulletin : pas encore dans la version Qt
+
+    # ------------------------------------------------------------------ image et vues
+    def refresh_image_view(self):
+        w = getattr(self, "window", None)
+        if w is None:
+            return
+        img = self.raw_wefax_img if getattr(self, "display_mode", "PROCESSED") == "RAW" else self.processed_wefax_img
+        w.chart.set_array(img)
+
+    def refresh_signal_views(self):
+        snr = float(getattr(self, "current_snr_db", 0.0) or 0.0)
+        self.window.lbl_snr.setText(f"SNR {snr:+.1f} dB")
+
+    def hide_roi_overlays(self):
+        pass
+
+    def show_live_view(self):
+        self.viewing_archived_file = None
+        self.refresh_image_view()
+
+    def return_to_live_view(self):
+        self.show_live_view()
+
+    def view_idle_check(self):
+        pass
+
+    def restore_displayed_chart(self):
+        n = int(self.rx_current_line) or len(self.raw_wefax_img)
+        out = self.dsp.restore_image_v1_9(
+            self.raw_wefax_img[:n],
+            use_fft_notch=self.fft_notch_var.get(),
+            use_structure_tensor=self.tensor_var.get(),
+            use_adaptive_bin=self.adapt_bin_var.get(),
+        )
+        self.processed_wefax_img[:n] = np.asarray(out)[:n]
+        self.refresh_image_view()
+
+    def apply_auto_slant(self, pixels_per_line, confidence):
+        if confidence < 55.0 or not np.isfinite(pixels_per_line) or abs(pixels_per_line) > 0.12:
+            return
+        value = float(pixels_per_line) / 25.0
+        self.set_slant_value(value)
+        self.log_event(f"Slant estime : {pixels_per_line:+.5f} px/ligne ; commande={value:+.6f}")
+
+    def refresh_station_table(self):
+        pass
+
+    def periodic_view_refresh(self):
+        self.refresh_programme_view()
+        self._refresh_vfo_now()
+
+    def refresh_programme_view(self):
+        arb = getattr(self, "hybrid_arbiter", None)
+        w = getattr(self, "window", None)
+        if arb is None or w is None:
+            return
+        try:
+            cur, later = arb.plan_summary()
+            entries = arb.upcoming_entries(n=4)
+            nxt = " · ".join(str(e) for e in entries)
+            w.lbl_programme.setText("▶ " + cur + "\nEnsuite : " + (nxt or later))
+        except Exception as exc:
+            self._report_loop_error("programme", exc)
+
+    def refresh_propagation_views(self):
+        pass
+
+    # ------------------------------------------------------------------ bulletins et téléscripteur
+    def refresh_bulletins_view(self, scanning_station=None, stations_changed=False):
+        pass
+
+    def append_bulletin_text(self, text):
+        self.window.txt_teleprinter.insertPlainText(str(text))
+        self.window.txt_teleprinter.ensureCursorVisible()
+
+    def append_teleprinter(self, text):
+        self.append_bulletin_text(text)
+
+    def show_teleprinter(self, on, station=None, item=None):
+        dock = self.window.dock_teleprinter
+        if not on:
+            return
+        st = station or {}
+        proto = "NAVTEX SITOR-B" if "NAVTEX" in str(st.get("protocol", "")) else "RTTY ITA2"
+        dock.setWindowTitle(f"Téléscripteur — {st.get('id', '?')} · {float(st.get('freq', 0.0)):.1f} kHz · {proto}")
+        dock.show()
+
+    # ------------------------------------------------------------------ fenêtres pas encore portées
+    def _qt_not_yet(self, what):
+        shown = self.__dict__.setdefault("_qt_not_yet_logged", set())
+        if what not in shown:
+            shown.add(what)
+            self.log_event(f"ℹ️ {what} : pas encore dans la version Qt (disponible dans la version Tkinter).")
+
+    def show_sources_window(self, refresh=True):
+        self._qt_not_yet("Fenêtre « Programmes : sources officielles »")
+
+    def refresh_sources_window(self):
+        pass
+
+    def close_sources_window(self):
+        pass
+
+    def show_recording_state(self):
+        rec = getattr(self, "audio_recorder", None)
+        on = bool(rec is not None and rec.active)
+        b = self.window.btn_rec
+        b.setChecked(on)
+        b.setText("⏺ REC ON" if on else "⏺ REC")
+        b.setStyleSheet("background:#b91c1c; color:#fff; font-weight:bold;" if on else "")
+
+    def winlink_grib_rows(self, qth, radius_km, now=None):
+        return None, None
+
+    def winlink_grib_section(self, qth, radius_km, now=None):
+        return None

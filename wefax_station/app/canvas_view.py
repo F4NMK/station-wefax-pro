@@ -637,12 +637,6 @@ class CanvasViewMixin:
         finally:
             self.set_busy_state(False)
 
-    def _recompute_roi_from_qth(self):
-        ih, iw = self.raw_wefax_img.shape[:2]
-        qx, qy = int(iw * self.qth_rel_pos[0]), int(ih * self.qth_rel_pos[1])
-        hw = hh = int(iw * self.roi_rel_radius)  # case carrée en pixels (même échelle que le repérage)
-        self.weather_roi_box = (max(0, qx - hw), max(0, qy - hh), min(iw - 1, qx + hw), min(ih - 1, qy + hh))
-
     def _move_qth_and_roi_to(self, ix: int, iy: int):
         h, w = self.processed_wefax_img.shape[:2]
         self.qth_rel_pos = [max(0.02, min(0.98, ix / float(w))), max(0.02, min(0.98, iy / float(h)))]

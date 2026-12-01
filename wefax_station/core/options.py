@@ -1,7 +1,7 @@
 """Réglages de l'opérateur lus par la logique, sans interface (2.15.14).
 
 La logique lit les réglages par `.get()` et les modifie par `.set(valeur)` : `fft_notch_var`, `tensor_var`,
-`adapt_bin_var`, `qrn_blanker_var`, `apply_usb_offset`, `zone_var`, `winlink_copy_var` (liste exacte :
+`adapt_bin_var`, `qrn_blanker_var`, `apply_usb_offset`, `zone_var`, `winlink_copy_var`, `sharpness_var`, indicatif, profil ADRASEC… (liste exacte :
 LOGIC_OPTIONS, vérifiée par l'autotest). Sous Tkinter, ce sont des variables Tk (cases à cocher liées). Une autre interface
 (Qt) ou un essai sans écran fournit des objets `Option` : même usage, avec des observateurs pour mettre les
 widgets à jour.
@@ -39,6 +39,13 @@ LOGIC_OPTIONS = {
     "apply_usb_offset": True,
     "zone_var": "",
     "winlink_copy_var": "OFF",
+    "sharpness_var": "AUTO",
+    "dept_overlay_var": False,
+    "operator_callsign_var": "",
+    "adrasec_var": False,
+    "prevent_sleep": True,
+    "qsy_policy": "Confirmation",
+    "auto_record_var": False,
 }
 
 

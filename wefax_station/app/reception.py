@@ -246,7 +246,11 @@ class ReceptionMixin:
         try:
             self._tick_listening_clock()
             self._poll_live_restore()
-            if self.carrier_scan_active or getattr(self, "connection_busy", False):
+            # 2.16.0 — pendant une relecture, l'audio ne vient pas du poste : une connexion CAT en cours ne le
+            # jette plus (le START d'un enregistrement rejoué au démarrage, poste absent, était perdu)
+            if (self.carrier_scan_active or getattr(self, "connection_busy", False)) and not getattr(
+                self, "replay_active", False
+            ):
                 while not self.rx_audio_queue.empty():
                     try:
                         self.rx_audio_queue.get_nowait()

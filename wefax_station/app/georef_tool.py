@@ -11,59 +11,11 @@ Réglages › Plan de réception (et le dit).
 
 from tkinter import messagebox, simpledialog
 
-from wefax_station.weather.georef import Georef, GeorefStore, km_label, parse_latlon
+from wefax_station.weather.georef import Georef, km_label, parse_latlon
 
 
 class GeorefToolMixin:
-    def _georef_store(self):
-        st = getattr(self, "_georef_store_obj", None)
-        if st is None:
-            ws = getattr(self, "portable_ws", None)
-            base = (
-                ws.root_dir / "configuration"
-                if ws is not None
-                else __import__("pathlib").Path(self.archive_dir)
-            )
-            st = GeorefStore(base / "reperage_cartes.json")
-            self._georef_store_obj = st
-        return st
-
-    def _chart_family(self):
-        return str(getattr(self.radio, "active_station_family", "DWD") or "DWD")
-
     # ------------------------------------------------------------------ zone d'analyse
-    def analysis_zone(self):
-        """Zone utilisée par toutes les analyses : dict(lat, lon, radius, label, source)."""
-        geo = self._georef_store().active(self._chart_family())
-        if getattr(self, "weather_roi_box", None) is None:
-            try:
-                self._recompute_roi_from_qth()
-            except Exception:
-                pass
-        box = getattr(self, "weather_roi_box", None)
-        if geo is not None and box is not None:
-            lat, lon, r = geo.zone_from_box(box)
-            r = max(30.0, r)
-            return {
-                "lat": lat,
-                "lon": lon,
-                "radius": r,
-                "label": f"zone de votre case ({km_label(lat, lon, r)})",
-                "source": f"case repérée sur « {geo.name} »",
-            }
-        arb = getattr(self, "hybrid_arbiter", None)
-        plan = arb.plan if arb is not None else {}
-        lat, lon = plan.get("qth", (43.58, 7.02))
-        r = float(plan.get("radius_km", 500))
-        zone = self.zone_var.get() if hasattr(self, "zone_var") else "votre position"
-        return {
-            "lat": float(lat),
-            "lon": float(lon),
-            "radius": r,
-            "label": f"{zone} ({km_label(float(lat), float(lon), r)})",
-            "source": "position déclarée (carte non repérée : Réception › Repérer la carte)",
-        }
-
     def _zone_box_caption(self):
         z = self.analysis_zone()
         return (

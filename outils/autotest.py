@@ -4290,6 +4290,42 @@ def test_2164(app, root):
           PortableWorkspaceManager.ask_root_folder is ask_portable_root)
 
 
+def test_2165(app, root):
+    """2.16.0 — interface Qt (PySide6) sur le même moteur, sans Tkinter (essai hors écran, processus séparé)."""
+    print("2.16.0 — interface Qt")
+    import importlib.util
+    import json as _json
+    import subprocess
+
+    if importlib.util.find_spec("PySide6") is None:
+        check("Interface Qt : PySide6 non installé sur ce poste, essai non lancé (pip install PySide6)", True)
+        return
+    script = Path(__file__).resolve().parent / "essai_qt.py"
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    try:
+        out = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=180, env=env)
+        res = _json.loads(out.stdout.strip().splitlines()[-1])
+    except Exception as exc:
+        check("Interface Qt : essai hors écran", False, repr(exc)[:300])
+        return
+    check("Interface Qt : station complète lancée 8 s hors écran, sans aucune erreur de boucle et sans "
+          "charger Tkinter", not res["loop_errors"] and not res["tkinter_loaded"],
+          f"erreurs : {res['loop_errors'][:3]} ; tkinter : {res['tkinter_loaded']}")
+    check("Interface Qt : tous les services du contrat fournis (%d)" % res["services"], not res["missing_services"],
+          str(res["missing_services"]))
+    check("Interface Qt : puces du bandeau cliquables (AUTO P.AMP/ATT bascule, NETTETÉ change), carte affichée, "
+          "heure UTC et fréquence affichées, fermeture propre (préférences enregistrées)",
+          res["chip_toggles"] and res["sharpness_cycles"] and res["chart_shown"] and res["closed"]
+          and len(res["clock"]) == 8 and res["frequency"].replace(" ", "").startswith(("7880", "3855", "13882")),
+          str({k: res[k] for k in ("chip_toggles", "sharpness_cycles", "chart_shown", "closed", "clock", "frequency")}))
+    rp = res.get("replay", {})
+    check("Interface Qt : relecture d'une \u00e9mission WEFAX (canal HF simul\u00e9, poste absent) : START, phasage, STOP, "
+          "carte de 240 lignes enregistr\u00e9e, fid\u00e8le \u00e0 l'originale (corr\u00e9lation \u2265 0,85), sans erreur",
+          rp.get("start") and rp.get("phasing") and rp.get("stop") and rp.get("saved") and rp.get("start_received")
+          and (rp.get("lines") or 0) >= 230 and (rp.get("corr") or 0) >= 0.85 and not res["loop_errors_after_replay"],
+          str(rp))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4390,6 +4426,7 @@ def main():
             test_2162,
             test_2163,
             test_2164,
+            test_2165,
             test_scan,
             test_ui,
         )

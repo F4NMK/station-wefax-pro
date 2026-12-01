@@ -22,12 +22,21 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.join(HERE, "wefax_station")
 UI_PREFIXES = ("lbl_", "btn_", "cmb_", "ent_", "grp_", "tree_", "txt_", "sld_", "chk_", "spn_")
 UI_ATTRS = {"root", "canvas", "stage_badge_widgets", "bulletins_ui", "ui_events", "tree_freqs"}
-APP_LOGIC = ["app/radio_link.py", "app/scanner.py", "app/reception.py", "app/spectral_watch.py"]
+APP_LOGIC = [
+    "app/station_core.py", "app/radio_link.py", "app/scanner.py", "app/reception.py", "app/spectral_watch.py",
+    "app/operator_profile.py", "app/chart_stamp.py", "app/audio_recording.py",
+]
 HYB_LOGIC = [
     "hybrid/arbiter.py", "hybrid/scheduler.py", "hybrid/planner.py", "hybrid/observed_programme.py",
     "hybrid/official_sources.py", "hybrid/text_station_health.py",
 ]
 PKGS = ["core", "dsp", "radio", "rtty", "weather", "storage", "winlink", "sim"]
+# modules d'interface sans Tkinter (dessin PIL) partagés par toutes les interfaces
+SHARED_MODULES = {"wefax_station.ui.logo"}
+
+
+def _rel_mod(module):
+    return module.replace("wefax_station.", "", 1).replace(".", "/") + ".py"
 
 
 def logic_files():
@@ -57,8 +66,8 @@ def check():
         for node in ast.walk(tree):
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 mods = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
-                if any(m.split(".")[0] == "tkinter" or m.startswith(("wefax_station.ui", "wefax_station.app"))
-                       for m in mods):
+                if any(m.split(".")[0] == "tkinter" or (m.startswith(("wefax_station.ui", "wefax_station.app"))
+                       and m not in SHARED_MODULES and _rel_mod(m) not in APP_LOGIC) for m in mods):
                     viol.append((rel, node.lineno, "import " + ",".join(mods)))
             if isinstance(node, ast.Attribute):
                 base = node.value
@@ -68,7 +77,8 @@ def check():
                 elif (isinstance(base, ast.Attribute) and base.attr == "app" and isinstance(base.value, ast.Name)
                       and base.value.id == "self"):
                     owner = "self.app"
-                if owner and (app_like or node.attr != "root") and (
+                core_queue = rel == "app/station_core.py" and node.attr == "ui_events"  # file du socle commun
+                if owner and not core_queue and (app_like or node.attr != "root") and (
                     node.attr in UI_ATTRS or node.attr.startswith(UI_PREFIXES)
                 ):
                     viol.append((rel, node.lineno, f"{owner}.{node.attr}"))

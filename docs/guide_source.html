@@ -119,6 +119,9 @@
 <p>Depuis la 2.11.0, chaque jour compte cinq dossiers : <code>cartes</code> (la carte et sa fiche ; <code>partielles</code> et <code>details</code> pour les cartes incomplètes et les images techniques), <code>bulletins</code> (texte original et traduction côte à côte), <code>mes_bulletins</code>, <code>journaux</code>, <code>audio</code>. <code>outils/reorganiser_archives.py</code> range les jours plus anciens (simulation par défaut).</p>
 <p><b>Bouton « Stations »</b> (écran principal) : si le scan automatique se trompe, choisissez vous-même la station ; le choix est gardé jusqu'à la fin de la carte suivante (bouton orange), « Rendre la main à l'automatique » reprend le fonctionnement normal.</p></div>
 
+<div class="box"><h4>Interface Qt (aperçu, 2.16.0)</h4>
+<p>Une deuxième interface, en Qt, utilise <b>le même moteur</b>, les mêmes réglages et les mêmes archives. Elle propose le bandeau du poste (grande heure UTC, puces cliquables), la carte en cours, le journal, le téléscripteur, Connexion + scan, Réception, REC et la relecture d'un WAV. Installation une seule fois : <code>py -3.13 -m pip install PySide6</code>, puis lancement : <code>py -3.13 station_wefax_pro_qt.py</code>. Les autres fenêtres (réglages, historique, bulletins, archives, aide) restent dans la version habituelle. <b>Ne lancez pas les deux versions en même temps</b> : elles se disputeraient le poste et l'entrée audio.</p></div>
+
 <h2 id="fr-icom">4. Raccorder un Icom (IC-705, IC-7300)</h2>
 <figure>{{svg:icom_fr}}<figcaption>Un seul câble USB transporte la commande CI-V et l'audio de réception.</figcaption></figure>
 <h3>IC-705 <span class="tag real">testé en réel</span></h3>
@@ -264,6 +267,9 @@
 <p>Since 2.10.0, data is stored in a folder <b>shared by all versions</b>, next to them: <code>D:\Downloads\StationWEFAXPro</code> when the versions are in <code>D:\Downloads</code>. On first start, the previous version's configuration, profiles and yesterday's and today's receptions are <i>copied</i> there (nothing is deleted). Deleting an old version folder no longer deletes your archives.</p>
 <p>Since 2.11.0 each day holds five folders: <code>cartes</code> (the chart and its record; <code>partielles</code> and <code>details</code> for incomplete charts and technical images), <code>bulletins</code> (original text and translation side by side), <code>mes_bulletins</code>, <code>journaux</code>, <code>audio</code>. <code>outils/reorganiser_archives.py</code> tidies older days (dry run by default).</p>
 <p><b>“Stations” button</b> (main screen): when the automatic scan gets it wrong, pick the station yourself; the choice holds until the end of the next chart (orange button), “Rendre la main à l'automatique” returns to automatic operation.</p></div>
+
+<div class="box"><h4>Qt interface (preview, 2.16.0)</h4>
+<p>A second interface, built with Qt, uses <b>the same engine</b>, the same settings and the same archives. It offers the radio banner (large UTC clock, clickable chips), the chart being received, the log, the teleprinter, Connect + scan, Reception, REC and WAV replay. Install once: <code>py -3.13 -m pip install PySide6</code>, then start: <code>py -3.13 station_wefax_pro_qt.py</code>. The other windows (settings, history, bulletins, archives, help) stay in the usual version. <b>Do not run both versions at the same time</b>: they would compete for the radio and the audio input.</p></div>
 
 <h2 id="en-icom">4. Connecting an Icom (IC-705, IC-7300)</h2>
 <figure>{{svg:icom_en}}<figcaption>A single USB cable carries CI-V control and receive audio.</figcaption></figure>

@@ -110,93 +110,9 @@ class ResponsiveLayoutMixin:
         vfo = getattr(self, "vfo", None)
         if vfo is None:
             return
-        r = self.radio
-        arb = getattr(self, "hybrid_arbiter", None)
-        service, detail = "WEFAX", "120 lpm · IOC 576"
-        if arb is not None and arb.active_pipeline == "RTTY":
-            st = arb.active_rtty_station
-            if "NAVTEX" in st.get("protocol", ""):
-                service, detail = "NAVTEX", "SITOR-B 100 Bd · 170 Hz"
-            else:
-                service, detail = "RTTY", f"{st['baud']:.0f} Bd · shift {st['shift_hz']:.0f} Hz"
-        if arb is not None and arb.veille_active:
-            detail += " · veille de propagation"
-        quality = ""
-        try:
-            from wefax_station.weather.reliability import WeatherReliabilityEstimator
-
-            if service == "WEFAX":
-                rel = WeatherReliabilityEstimator.compute_wefax_reliability(self)
-            else:
-                rel = WeatherReliabilityEstimator.compute_rtty_reliability(
-                    self.rtty_decoder, arb.rtty_raw_buffer
-                )
-            quality = f"Fiabilité {rel['score_pct']} % [{rel['grade']}]"
-        except Exception:
-            pass
-        connected = bool(r.port_open and r.handshake_ok)
-        vfo.update_state(
-            freq_khz=float(r.actual_freq_khz),
-            dial_khz=float(r.actual_dial_khz),
-            station=str(r.active_station_id),
-            name=str(r.active_station_name),
-            mode=str(r.actual_mode_str),
-            filter=str(r.actual_filter_str),
-            agc=str(r.actual_agc_str),
-            preamp=int(r.actual_preamp or 0),
-            att=bool(r.actual_att),
-            # 2.14.4 — gain RF du poste (Icom) et automatismes de réception de l'application
-            rf_gain=(int(r.actual_rf_gain) if (connected and "ICOM" in r.protocol) else None),
-            options=self._vfo_options(),
-            s_raw=(r.s_meter_raw if (connected and r.s_meter_valid) else None),
-            s_label=str(r.s_meter_label),
-            service=service,
-            service_detail=detail,
-            quality=quality,
-            cat=connected,
-        )
+        vfo.update_state(**self.vfo_state())  # 2.16.0 — état calculé par app/station_core.py
 
     # ------------------------------------------------------------- 2.15.12 : puces cliquables
-    SHARPNESS_CYCLE = ("AUTO", "DETAIL", "ROBUSTE")
-
-    def _vfo_options(self):
-        """Puces du bandeau : automatismes d'usage courant, un clic les bascule (les autres réglages restent
-        dans les menus). NETTETÉ passe AUTO → DÉTAIL → ROBUSTE → AUTO."""
-        sharp = self._sharpness_mode()
-        return (
-            ("AUTO P.AMP/ATT", bool(getattr(self, "auto_rf_loop_active", False)), "auto_rf"),
-            ("AUTO GAIN RF", bool(getattr(self, "auto_rf_gain_active", False)), "auto_gain"),
-            ("ANTI-QRM", bool(getattr(self, "wefax_bandpass_active", False)), "anti_qrm"),
-            ("NETTETÉ " + {"DETAIL": "DÉTAIL"}.get(sharp, sharp), True, "sharpness"),
-        )
-
-    def _sharpness_mode(self):
-        var = getattr(self, "sharpness_var", None)
-        mode = str(var.get()).upper() if var is not None else "AUTO"
-        return mode if mode in self.SHARPNESS_CYCLE else "AUTO"
-
-    def _on_vfo_option(self, key):
-        if key == "auto_rf":
-            self._toggle_auto_rf_loop()
-        elif key == "auto_gain":
-            self._toggle_auto_rf_gain()
-        elif key == "anti_qrm":
-            self._toggle_wefax_bandpass()
-        elif key == "sharpness":
-            if not hasattr(self, "sharpness_var"):
-                self.sharpness_var = tk.StringVar(master=self.root, value="AUTO")
-            cyc = self.SHARPNESS_CYCLE
-            self.sharpness_var.set(cyc[(cyc.index(self._sharpness_mode()) + 1) % len(cyc)])
-            self._apply_sharpness()
-        else:
-            return
-        if hasattr(self, "_save_preferences"):
-            try:
-                self._save_preferences()
-            except Exception:
-                pass
-        self._refresh_vfo_now()
-
     # ------------------------------------------------------------- flux
     def _make_flow(self, frame):
         widgets = [w for w in frame.pack_slaves()] + [w for w in frame.grid_slaves()[::-1]]

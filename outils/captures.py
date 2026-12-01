@@ -97,7 +97,7 @@ def demo_data(app):
     AT.pump(app.root, 2)
     app._outlook_busy = True
     nc = app.hybrid_arbiter.compute_nowcast()
-    app._show_sector_outlook(nc)
+    app._sector_outlook_done(nc)
     if nc:
         from wefax_station.weather.nowcast import nowcast_lines
 

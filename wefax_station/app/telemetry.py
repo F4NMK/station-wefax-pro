@@ -1,14 +1,11 @@
 """Indicateurs du bandeau : spectre BF, bargraphes de qualité, horaires UTC."""
 
-import json
 import math
 import time
 from datetime import datetime, timezone
 import numpy as np
 from wefax_station.core.schedules import (
     BROADCAST_SCHEDULES_UTC,
-    SCHEDULE_REV,
-    merge_saved_schedules,
     next_schedule25,
     schedule_pair,
 )
@@ -341,33 +338,3 @@ class TelemetryMixin:
         self.lbl_sched_current.configure(text="Créneau théorique : " + desc(current))
         self.lbl_sched_next.configure(text="À suivre : " + desc(next_) + " · à confirmer sur la carte")
 
-    def _reload_schedules(self):
-        try:
-            value = json.loads(self.schedule_path.read_text(encoding="utf-8"))
-            candidate = value.get("stations", {})
-            for slots in candidate.values():
-                for h, m, code, desc in slots:
-                    if not (0 <= int(h) <= 23 and 0 <= int(m) <= 59):
-                        raise ValueError("Horaire invalide")
-            # 2.9.0 — programme DWD intégré prioritaire sur une copie locale d'une autre révision
-            rev = value.get("schedule_rev")
-            candidate = merge_saved_schedules(candidate, rev)
-            if rev != SCHEDULE_REV:
-                value["stations"], value["schedule_rev"] = candidate, SCHEDULE_REV
-                try:
-                    from wefax_station.storage.atomic import atomic_json
-
-                    atomic_json(self.schedule_path, value)
-                except Exception:
-                    pass
-                if not getattr(self, "_schedule_rev_logged", False):
-                    self._schedule_rev_logged = True
-                    self.log_event(
-                        "🗓️ Programmes des cartes DWD et Northwood remplacés par les programmes publiés (NOAA, "
-                        "information du 24/07/2024 pour le DWD, du 05/01/2022 pour Northwood) ; les anciennes "
-                        "tables locales ne correspondaient pas aux émissions."
-                    )
-            self.schedule_data = candidate
-            self._update_programme()
-        except Exception as exc:
-            self.log_event("Programme local non recharge : " + repr(exc))

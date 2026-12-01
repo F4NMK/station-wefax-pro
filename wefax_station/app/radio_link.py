@@ -44,6 +44,11 @@ class RadioLinkMixin:
         if getattr(self, "winlink_session_active", False):  # 2.8.7 : le poste est prêté à VARA HF
             self.call_later(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
             return
+        if getattr(self, "replay_active", False):
+            # 2.16.0 — relecture d'un WAV : pas de tentative CAT (elle suspend la réception et perdait des
+            # morceaux de l'enregistrement quand le poste est absent) ; nouvel essai après la relecture
+            self.call_later(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
+            return
         first = not getattr(self, "_startup_waiting_radio", False)
         self._startup_waiting_radio = True
         if first:

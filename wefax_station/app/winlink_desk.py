@@ -160,7 +160,7 @@ class WinlinkDeskMixin:
                 self.winlink_poll_gribs(quiet=True)
         finally:
             if not getattr(self, "closing", False):
-                self.root.after(600000, self._wl_poll_loop)
+                self.call_later(600000, self._wl_poll_loop)
 
     # ------------------------------------------------------------- session : poste libéré
     def winlink_session_start(self, gw):
