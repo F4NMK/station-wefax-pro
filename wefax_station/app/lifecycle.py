@@ -235,27 +235,34 @@ class LifecycleMixin:
         """Avertissement à l'opérateur (fenêtre modale sous Tkinter)."""
         messagebox.showwarning(title, text)
 
-    # 2.15.10 — opérations de réception demandées par l'automatisme (noms publics du contrat d'interface ;
-    # une autre interface les branche sur son propre récepteur)
-    def finish_current_chart(self, reason):
-        """Archive la carte en cours (si elle a assez de lignes) avec la raison donnée."""
-        return self._finalize_completed_wefax_chart(reason)
+    def ask_yes_no(self, title, text):
+        """2.15.14 — question à l'opérateur (Oui / Non). Vrai si l'opérateur accepte."""
+        return bool(messagebox.askyesno(title, text))
 
-    def clear_sheet(self):
-        """Feuille de réception vierge."""
-        return self._reset_blank_rx_sheet()
+    def run_on_ui_thread(self, fn):
+        """2.15.14 — depuis n'importe quel fil : fn() sera exécutée sur le fil de l'interface (file ui_events,
+        vidée par la boucle de l'interface ; sous Qt : signal ou QTimer)."""
+        self.ui_events.put(fn)
 
-    def continue_scan(self):
-        """Passe à la fréquence suivante du scan en cours."""
-        return self._scan_next()
+    def notify_error(self, title, text):
+        """2.15.14 — erreur signalée à l'opérateur (fenêtre modale sous Tkinter)."""
+        messagebox.showerror(title, text)
 
-    def check_audio_passband(self, mode):
-        """Mesure la bande passante audio du poste pour le mode (WEFAX, RTTY…)."""
-        return self._check_audio_passband(mode)
+    def report_loop_error(self, where, exc):
+        """Erreur dans une boucle périodique : journal (pile d'appels la 1re fois, puis 1 rappel par minute)."""
+        return self._report_loop_error(where, exc)
 
-    def sync_radio_view(self):
-        """Met à jour l'affichage du poste (fréquence, mode, crans) d'après l'état lu."""
-        return self._sync_ui_from_hardware()
+    def clear_safety_checkpoint(self):
+        """Sauvegarde de sécurité de la carte en cours (reception_en_cours.png) devenue inutile."""
+        return self._clear_safety_checkpoint()
+
+    def warn_operator(self, text):
+        """Réglage sous-optimal choisi par l'opérateur : journal et ligne d'état."""
+        return self._warn_suboptimal_user_action(text)
+
+    def refresh_sector_outlook(self, force=False):
+        """Situation et prévision 3-6 h du secteur recalculées (bouton « Météo & bulletin »)."""
+        return self._sector_outlook_tick(force=force)
 
     def refresh_propagation_views(self):
         """Met à jour les vues de la table de propagation."""
@@ -473,7 +480,7 @@ class LifecycleMixin:
 
     def _warn_suboptimal_user_action(self, warning_msg: str):
         self.log_event(f"⚠️ [ALERTE OPTIMUM] {warning_msg}")
-        self.lbl_status.config(text=f"⚠️ ATTENTION RÉGLAGE SOUS-OPTIMAL : {warning_msg}", fg="#fbbf24")
+        self.show_status(f"⚠️ ATTENTION RÉGLAGE SOUS-OPTIMAL : {warning_msg}", "#fbbf24")
 
     # ------------------------------------------------------------ fermeture
     def _close(self):

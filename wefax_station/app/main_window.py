@@ -34,6 +34,7 @@ from wefax_station.app.radio_link import RadioLinkMixin
 from wefax_station.app.reception import ReceptionMixin
 from wefax_station.app.reception_plan import ReceptionPlanMixin
 from wefax_station.app.scanner import ScannerMixin
+from wefax_station.app.station_view import StationViewMixin, ask_portable_root
 from wefax_station.app.settings_tabs import SettingsTabsMixin
 from wefax_station.app.styling import StylingMixin
 from wefax_station.app.telemetry import TelemetryMixin
@@ -56,6 +57,9 @@ from wefax_station.version import SOFTWARE_BRAND, SOFTWARE_TITLE, SOFTWARE_VERSI
 from wefax_station.weather.synoptic import SynopticWeatherAnalysisEngine
 
 
+PortableWorkspaceManager.ask_root_folder = staticmethod(ask_portable_root)
+
+
 class StationWefaxApp(
     LifecycleMixin,
     MenusMixin,
@@ -66,6 +70,7 @@ class StationWefaxApp(
     SettingsTabsMixin,
     StylingMixin,
     HelpMixin,
+    StationViewMixin,
     RadioLinkMixin,
     ScannerMixin,
     ReceptionMixin,
@@ -573,7 +578,7 @@ class StationWefaxApp(
                 )
                 hyb_menu.add_command(
                     label="🌐 Programmes : sources officielles (télécharger et comparer)…",
-                    command=lambda: self.schedule_planner.open_sources_window(refresh=True),
+                    command=lambda: self.show_sources_window(refresh=True),
                 )
                 hyb_menu.add_separator()
                 hyb_menu.add_command(

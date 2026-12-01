@@ -1,11 +1,15 @@
-"""Liaison radio : CAT / CI-V, entrée audio USB, réglages RF et boucle RF automatique."""
+"""Liaison radio : CAT / CI-V, entrée audio USB, réglages RF et boucle RF automatique.
+
+2.15.14 — sans interface : aucun widget, aucune minuterie Tkinter. Les réglages saisis, l'affichage et les
+questions à l'opérateur passent par les services de l'application (INTERFACE.md, section 2 ; Tkinter :
+app/station_view.py et app/lifecycle.py).
+"""
 
 import ctypes
 import queue
 import sys
 import threading
 import time
-from tkinter import messagebox
 import numpy as np
 from wefax_station.core.stations import is_rtty_frequency
 from wefax_station.deps import HAS_AUDIO, HAS_SERIAL, sd, serial
@@ -38,14 +42,14 @@ class RadioLinkMixin:
         if getattr(self, "carrier_scan_active", False):
             return
         if getattr(self, "winlink_session_active", False):  # 2.8.7 : le poste est prêté à VARA HF
-            self.root.after(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
+            self.call_later(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
             return
         first = not getattr(self, "_startup_waiting_radio", False)
         self._startup_waiting_radio = True
         if first:
             self.log_event("Démarrage : connexion CAT automatique puis scan des fréquences WEFAX...")
         if self.connection_busy:
-            self.root.after(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
+            self.call_later(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
             return
         # après Winlink : pas de scan, l'automatisme reprend lui-même le plan de réception
         self._connect_serialized(scan_after=not getattr(self, "_wl_reconnect_hint", False))
@@ -61,11 +65,8 @@ class RadioLinkMixin:
                     "« Vara HF Winlink » est encore ouverte dans Winlink Express, fermez-la : elle garde le port. "
                     "Nouvel essai toutes les 15 s."
                 )
-            try:
-                self.lbl_status.configure(text="Retour de Winlink : fermez la fenêtre « Vara HF Winlink »… nouvel essai toutes les 15 s")
-            except Exception:
-                pass
-            self.root.after(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
+            self.show_status("Retour de Winlink : fermez la fenêtre « Vara HF Winlink »… nouvel essai toutes les 15 s")
+            self.call_later(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
             return True
         if not getattr(self, "_startup_radio_warned", False):
             self._startup_radio_warned = True
@@ -73,13 +74,8 @@ class RadioLinkMixin:
                 "📻 Radio non détectée (" + str(msg) + "). Allumez la radio : nouvelle tentative "
                 "automatique toutes les 15 s, puis scan des fréquences dès qu'elle répond."
             )
-        try:
-            self.lbl_status.configure(
-                text="En attente de la radio HF (allumez le poste)… nouvel essai toutes les 15 s"
-            )
-        except Exception:
-            pass
-        self.root.after(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
+        self.show_status("En attente de la radio HF (allumez le poste)… nouvel essai toutes les 15 s")
+        self.call_later(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
         return True
 
     def _one_click(self):
@@ -87,9 +83,9 @@ class RadioLinkMixin:
             return
         self._startup_waiting_radio = False  # l'opérateur reprend la main
         if self.rx_current_line > 25 and not self.waiting_after_stop:
-            if not messagebox.askyesno("Réception", "Archiver la carte partielle et relancer le scan ?"):
+            if not self.ask_yes_no("Réception", "Archiver la carte partielle et relancer le scan ?"):
                 return
-            self._finalize_completed_wefax_chart("Relance operateur")
+            self.finish_current_chart("Relance operateur")
         self.rx_current_line = 0
         self.rx_sheet_initialized_for_live = False
         self._connect_serialized(True)
@@ -99,9 +95,9 @@ class RadioLinkMixin:
             self._apply_optimal_defaults_preset()
             self._trigger_carrier_scan()
         elif count < 20:
-            self.root.after(1000, lambda: self._wait_cat(count + 1))
+            self.call_later(1000, lambda: self._wait_cat(count + 1))
         else:
-            messagebox.showwarning(
+            self.notify_warning(
                 "Connexion incomplète",
                 "CAT ou audio non disponible. Vérifier port, adresse CI-V et périphérique USB. Aucune mesure simulée n'est utilisée.",
             )
@@ -116,8 +112,8 @@ class RadioLinkMixin:
         self.connection_scan_after = scan_after
         if not self.audio_live_connected:  # 2.8.8 : ne coupe plus un flux audio qui fonctionne
             self._auto_connect_ic705_audio()
-        proto = self.cmb_proto.get()
-        civ = self.ent_civ.get().strip()
+        cat = self.cat_settings()
+        proto, civ = cat["protocol"], cat["civ"]
         self.set_busy_state(True, "Connexion CAT (tentative automatique)...")
 
         def worker():
@@ -145,7 +141,7 @@ class RadioLinkMixin:
                 import time as _t
 
                 _t.sleep(1.5)
-            self.ui_events.put(lambda r=result: self._connection_done(r))
+            self.run_on_ui_thread(lambda r=result: self._connection_done(r))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -154,14 +150,13 @@ class RadioLinkMixin:
         self.connection_busy = False
         self.set_busy_state(False)
         if port:
-            self.cmb_port.set(port)
-            self.cmb_baud.set(str(baud))
+            self.show_cat_port(port, baud)
         self._sync_ui_from_hardware()
         self.log_event("Connexion terminée : " + str(msg))
         if not ok:
             if self._startup_retry_later(msg):
                 return
-            messagebox.showwarning("Connexion CAT échouée", "CAT non établi après 3 tentatives.\n" + str(msg))
+            self.notify_warning("Connexion CAT échouée", "CAT non établi après 3 tentatives.\n" + str(msg))
             return
         self._wl_reconnect_hint = False
         if getattr(self, "_startup_waiting_radio", False):
@@ -188,22 +183,19 @@ class RadioLinkMixin:
         if not self.audio_live_connected:
             self._auto_connect_ic705_audio()
         if self.audio_live_connected:
-            self.log_event("🎙️ Entrée audio du poste retrouvée : " + self.cmb_audio.get())
+            self.log_event("🎙️ Entrée audio du poste retrouvée : " + self.audio_device_selection())
             if scan:
                 self._apply_optimal_defaults_preset()
                 self._trigger_carrier_scan()
             return
         if step + 1 < self.AUDIO_WAIT_STEPS:
-            self.root.after(3000, lambda: self._await_audio_then_scan(step + 1, scan))
+            self.call_later(3000, lambda: self._await_audio_then_scan(step + 1, scan))
             return
         self.log_event(
             "⚠️ CAT OK mais aucune entrée audio USB du poste. Vérifiez le câble USB "
             "(il transporte le son et la CAT) ou choisissez l'entrée dans Réglages > Audio RX."
         )
-        try:
-            self.lbl_status.configure(text="CAT OK — entrée audio du poste introuvable (voir Réglages > Audio RX)")
-        except Exception:
-            pass
+        self.show_status("CAT OK — entrée audio du poste introuvable (voir Réglages > Audio RX)")
 
     # ------------------------------------------- surveillance branchement à chaud
     HOTPLUG_PERIOD_MS = 5000
@@ -221,7 +213,7 @@ class RadioLinkMixin:
             self._radio_hotplug_check()
         except Exception as exc:
             self.log_event(f"Surveillance USB : {exc!r}")
-        self.root.after(self.HOTPLUG_PERIOD_MS, self._radio_hotplug_watch)
+        self.call_later(self.HOTPLUG_PERIOD_MS, self._radio_hotplug_watch)
 
     def _com_signature(self):
         if not HAS_SERIAL:
@@ -285,11 +277,10 @@ class RadioLinkMixin:
             self._sync_ui_from_hardware()
             self.log_event("🔌 Liaison CAT déconnectée.")
             return
-        port = self.cmb_port.get().strip()
-        baud = int(self.cmb_baud.get().strip() or "19200")
+        cat = self.cat_settings()
         self.set_busy_state(True, "CONNEXION CAT...")
         try:
-            self.radio.connect(port, baud, self.cmb_proto.get(), self.ent_civ.get().strip())
+            self.radio.connect(cat["port"], cat["baud"], cat["protocol"], cat["civ"])
             self._sync_ui_from_hardware()
         finally:
             self.set_busy_state(False)
@@ -298,8 +289,7 @@ class RadioLinkMixin:
         if not HAS_SERIAL:
             return
         ports = [p.device for p in serial.tools.list_ports.comports()] or ["COM14", "COM5", "COM3"]
-        self.cmb_port["values"] = ports
-        self.cmb_port.set(ports[0])
+        self.show_com_ports(ports)
         self.log_event(f"🔄 Ports COM actualisés : {ports}")
 
     # ------------------------------------------------------------- audio
@@ -336,7 +326,7 @@ class RadioLinkMixin:
         return dev_list
 
     def _on_audio_device_selected(self, event=None):
-        sel = self.cmb_audio.get()
+        sel = self.audio_device_selection()
         if self.audio_stream is not None:
             try:
                 self.audio_stream.stop()
@@ -349,7 +339,7 @@ class RadioLinkMixin:
         if sel.startswith("SIMU") or not HAS_AUDIO:
             self.audio_fs = 11025
             self.dsp.set_sample_rate(self.audio_fs)
-            self.lbl_spectrum_header.config(text="📈 SPECTRE BF [MODE SIMULATION SYNTHÉTIQUE]")
+            self.show_audio_source("📈 SPECTRE BF [MODE SIMULATION SYNTHÉTIQUE]")
             return
 
         try:
@@ -401,7 +391,7 @@ class RadioLinkMixin:
             )
             self.audio_stream.start()
             self.audio_live_connected = True
-            self.lbl_spectrum_header.config(text=f"SPECTRE BF [AUDIO LIVE : {sel[:26]} @ {self.audio_fs} Hz]")
+            self.show_audio_source(f"SPECTRE BF [AUDIO LIVE : {sel[:26]} @ {self.audio_fs} Hz]")
             # 2.9.0 — le message disait « Flux Audio USB » même pour le micro du PC (18/11, 19:32:38 :
             # « Réseau de microphones » annoncé comme flux USB). On nomme l'interface Windows (MME, WASAPI…)
             # et on prévient quand l'entrée n'est pas celle du poste.
@@ -441,7 +431,6 @@ class RadioLinkMixin:
             return self.audio_live_connected
         self._close_audio_stream()
         dev_list = self._enumerate_audio_input_devices(refresh=True)
-        self.cmb_audio["values"] = dev_list
 
         best_idx = 0
         for i, item in enumerate(dev_list):
@@ -452,7 +441,7 @@ class RadioLinkMixin:
             elif "USB" in up and best_idx == 0:
                 best_idx = i
 
-        self.cmb_audio.current(best_idx)
+        self.show_audio_devices(dev_list, best_idx)
         self._on_audio_device_selected()
         return bool(self.audio_live_connected)
 
@@ -467,28 +456,17 @@ class RadioLinkMixin:
         self.auto_save_png_active = True
         self.auto_rf_loop_active = True
         self.rx_decoding_active = True
-
-        self.btn_fft2d.set_state(True)
-        self.btn_tensor.set_state(True)
-        self.btn_bin.set_state(False)
-        self.btn_qrn_blanker.set_state(True)
-        self.btn_hf_cond.set_state(True)
-        self.btn_auto_margin_once.set_state(True)
-        self.btn_autosave_png.set_state(True)
-        self.btn_auto_rf.set_state(True)
-        self.btn_rx_start.set_state(True)
-        self.btn_top_rx.set_state(True)
+        self.show_option_states()
+        self.show_decoding_state()
 
         self.radio.set_attenuator(False)
         self.radio.set_preamp(1)
         self.radio.apply_optimal_wefax_rx_profile(filter_idx=1)
-        self.grp_if_filter.set_value(1, trigger_callback=False)
-        self.grp_display_mode.set_value("PROCESSED", trigger_callback=True)
+        self.show_display_mode("PROCESSED")
         self._sync_ui_from_hardware()
-        self._apply_full_restoration()
-        self.lbl_status.config(
-            text="⭐ Réglages Optimaux rétablis (USB-D/FIL1/AGC-FAST + Conditionneur HF 2D + Auto-Marge).",
-            fg="#34d399",
+        self.restore_displayed_chart()
+        self.show_status(
+            "⭐ Réglages Optimaux rétablis (USB-D/FIL1/AGC-FAST + Conditionneur HF 2D + Auto-Marge).", "#34d399"
         )
         self.log_event(
             "⭐ Réglages Optimaux appliqués (USB-D/FIL1/AGC-FAST + Conditionneur HF Live + Restauration active)."
@@ -499,11 +477,11 @@ class RadioLinkMixin:
         try:
             self.radio.set_preamp(level)
             if level == 0 and self.radio.s_meter_raw < 70:
-                self._warn_suboptimal_user_action(
+                self.warn_operator(
                     "P.AMP 0 (IPO) sur signal modéré/faible : risque de perte de rapport signal/bruit (P.AMP 1 recommandé)."
                 )
             elif level == 2 and self.radio.s_meter_raw > 140:
-                self._warn_suboptimal_user_action(
+                self.warn_operator(
                     "P.AMP 2 sur signal fort : risque de saturation ADC (OVF) et d'intermodulation."
                 )
             self._sync_ui_from_hardware()
@@ -516,7 +494,7 @@ class RadioLinkMixin:
             new_att = not self.radio.actual_att
             self.radio.set_attenuator(new_att)
             if new_att and not self.radio.ovf_active and self.radio.s_meter_raw < 150:
-                self._warn_suboptimal_user_action(
+                self.warn_operator(
                     "Atténuateur -20 dB activé sans surcharge OVF : cela réduit fortement le SNR du signal WEFAX !"
                 )
             self._sync_ui_from_hardware()
@@ -529,21 +507,12 @@ class RadioLinkMixin:
 
     def _toggle_auto_rf_loop(self):
         self.auto_rf_loop_active = not self.auto_rf_loop_active
-        self.btn_auto_rf.set_state(self.auto_rf_loop_active)
         if not self.auto_rf_loop_active:
             self._restore_operator_rf_gain("boucle RF automatique coupée")
-            self._warn_suboptimal_user_action(
+            self.warn_operator(
                 "Contre-réaction RF automatique désactivée : le récepteur ne s'adaptera plus tout seul aux surcharges OVF."
             )
-        self._refresh_vfo_now()
-
-    def _refresh_vfo_now(self):
-        """2.14.4 — le bandeau du poste montre les automatismes : le redessiner dès qu'on en bascule un."""
-        if hasattr(self, "_update_vfo"):
-            try:
-                self._update_vfo()
-            except Exception:
-                pass
+        self.show_option_states()
 
     # ------------------------------------------- gain RF automatique (2.14.1)
     def _auto_rf_gain_obj(self):
@@ -558,8 +527,6 @@ class RadioLinkMixin:
 
     def _apply_auto_rf_gain(self, save=True):
         on = bool(getattr(self, "auto_rf_gain_active", False))
-        if hasattr(self, "btn_auto_rf_gain"):
-            self.btn_auto_rf_gain.set_state(on)
         rg = self._auto_rf_gain_obj()
         # 2.14.4 — seulement une fois le poste connu : au chargement des préférences (avant la connexion
         # CAT), le message s'affichait à tort sur l'IC-705 (journal F4NMK du 28/11, 12:42:29)
@@ -575,9 +542,9 @@ class RadioLinkMixin:
         else:
             rg.set_enabled(False, int(self.radio.actual_rf_gain), time.monotonic())
             self._restore_operator_rf_gain("gain RF automatique désactivé")
-        self._refresh_vfo_now()
-        if save and hasattr(self, "_save_preferences"):
-            self._save_preferences()
+        self.show_option_states()
+        if save and hasattr(self, "save_preferences"):
+            self.save_preferences()
 
     def _restore_operator_rf_gain(self, why):
         rg = getattr(self, "auto_rf_gain", None)
@@ -636,7 +603,7 @@ class RadioLinkMixin:
                     self._sync_ui_from_hardware()
         except Exception as exc:
             self.log_event("⚠️ Suivi du VFO : " + repr(exc))
-        self.root.after(self.VFO_FOLLOW_MS, self._vfo_follow_tick)
+        self.call_later(self.VFO_FOLLOW_MS, self._vfo_follow_tick)
 
     # Boucle RF automatique : P.AMP automatique (RTTY et WEFAX) + atténuateur sur surcharge
     def _execute_closed_loop_rf_control(self):
@@ -758,97 +725,25 @@ class RadioLinkMixin:
                 self.log_event("🔁 [Auto-RF] Signal faible -> Désactivation ATT (-20 dB).")
                 self.radio.set_attenuator(False)
                 self.radio.last_auto_rf_action_ts = time.time()
-        self._sync_ui_hardware_widgets()
+        self.show_radio_controls()
 
     # ------------------------------------------- synchronisation affichage
     def _sync_ui_from_hardware(self):
-        self._sync_ui_cockpit()
+        """État du poste relu : mémorise la station WEFAX valide, puis demande l'affichage (show_radio_state)."""
         arb = getattr(self, "hybrid_arbiter", None)
         if arb is not None:
             arb.remember_wefax_station_if_valid()
-            arb._style_wefax_toggle_button()
         is_rtty = bool(
             (arb is not None and arb.active_pipeline == "RTTY")
             or is_rtty_frequency(self.radio.actual_freq_khz)
         )
         net_ok = not bool(getattr(getattr(self, "schedule_planner", None), "network_cut_off_manual", False))
-
-        freq_txt = f"{self.radio.actual_freq_khz:,.1f} kHz".replace(",", " ")
-        self.lbl_freq_display.configure(
-            text=f"📻  {self.radio.active_station_id}   ·   {freq_txt}",
-            font=("Consolas", 20, "bold"),
-            fg="#fef08a",
-            pady=2,
-        )
-
         rel = (
             WeatherReliabilityEstimator.compute_rtty_reliability(self.rtty_decoder, arb.rtty_raw_buffer)
             if (is_rtty and hasattr(self, "rtty_decoder") and arb is not None)
             else WeatherReliabilityEstimator.compute_wefax_reliability(self)
         )
-
-        if hasattr(self, "_update_vfo"):
-            self._update_vfo()
-        if hasattr(self, "btn_net_toggle"):
-            self.btn_net_toggle.configure(
-                text="[ON] 🌐 Réseau" if net_ok else "[OFF] 🔒 Hors-Ligne",
-                bg="#059669" if net_ok else "#7f1d1d",
-                fg="#ffffff",
-            )
-
-        details_txt = (
-            f"{self.radio.active_station_name}   |   Cadran {self.radio.actual_dial_khz:.2f} kHz   |   "
-            f"{self.radio.actual_mode_str} · {self.radio.actual_filter_str} · AGC {self.radio.actual_agc_str}   |   "
-            f"🛡️ {rel['badge_text']}"
-        )
-        if is_rtty:
-            self.lbl_radio_details.configure(
-                text=f" 📠  TÉLÉSCRIPTEUR RTTY / NAVTEX ACTIF   —   {details_txt} ",
-                bg="#b45309",
-                fg="#ffffff",
-                font=("Segoe UI", 9, "bold"),
-                padx=8,
-                pady=3,
-            )
-        else:
-            self.lbl_radio_details.configure(
-                text=f" 🗺️  RÉCEPTION CARTES MÉTÉO WEFAX (120 RPM)   —   {details_txt} ",
-                bg="#92400e",
-                fg="#fef3c7",
-                font=("Segoe UI", 9, "bold"),
-                padx=8,
-                pady=3,
-            )
-        self._update_auto_btn()
-
-    # 2.12.0 — bouton « Rendre la main à l'automatique »
-    def _update_auto_btn(self):
-        """Affiche le bouton ⟳ Auto uniquement quand le contrôle automatique est suspendu.
-
-        Trois cas couverts :
-        - mode MANUEL ou RELECTURE (requested_mode explicitement non-automatique)
-        - manual_hold = True (pause manuelle entre deux cartes)
-        - operator_choice non nul (choix de station depuis la fenêtre Stations)
-        """
-        btn = getattr(self, "btn_auto_restore", None)
-        if btn is None:
-            return
-        arb = getattr(self, "hybrid_arbiter", None)
-        manual_active = False
-        if arb is not None:
-            manual_active = (
-                arb.requested_mode in ("MANUEL", "RELECTURE")
-                or getattr(arb, "manual_hold", False)
-                or getattr(arb, "operator_choice", None) is not None
-            )
-        try:
-            if manual_active:
-                btn.configure(bg="#b45309", fg="#ffffff", relief="raised")
-                btn.grid()       # rendre visible
-            else:
-                btn.grid_remove()  # cacher
-        except Exception:
-            pass
+        self.show_radio_state(is_rtty, rel, net_ok)
 
     def _give_back_to_auto(self):
         """Réactive le mode automatique HYBRIDE depuis n'importe quel état manuel.
@@ -870,35 +765,7 @@ class RadioLinkMixin:
             arb.set_requested_mode("HYBRIDE", user_initiated=True)
         except Exception as exc:
             self.log_event(f"⚠️ Impossible de rendre la main à l'automatique : {exc!r}")
-        self._update_auto_btn()
-
-    def _sync_ui_cockpit(self):
-        self._sync_ui_hardware_widgets()
-        if hasattr(self, "grp_if_filter"):
-            fil_num = 3 if "3" in self.radio.actual_filter_str else 1
-            self.grp_if_filter.set_value(fil_num, trigger_callback=False)
-        self._update_startup_readiness_banner25()
-
-    def _sync_ui_hardware_widgets(self):
-        if not hasattr(self, "btn_cat_conn"):
-            return
-        self.grp_preamp.set_value(self.radio.actual_preamp, trigger_callback=False)
-        self.btn_att.set_state(self.radio.actual_att)
-        connected = self.radio.port_open and self.radio.handshake_ok
-        self.btn_cat_conn.set_state(connected, custom_label="CAT vérifié" if connected else "Connexion CAT")
-        self.lbl_cat_badge.configure(
-            text=f"CAT OK · {self.radio.cat_label}" if connected else "CAT non connecté",
-            bg="#174936" if connected else "#334155",
-            fg="white",
-        )
-        self.lbl_freq_display.configure(
-            text=f"{self.radio.active_station_id}  ·  {self.radio.actual_freq_khz:,.1f} kHz".replace(",", " ")
-        )
-        self.lbl_radio_details.configure(
-            text=f"{self.radio.active_station_name}  |  cadran {self.radio.actual_dial_khz:.2f} kHz  |  {self.radio.actual_mode_str} · {self.radio.actual_filter_str} · AGC {self.radio.actual_agc_str}"
-        )
-        self._update_programme()
-        self._highlight_station()
+        self.show_auto_button()
 
     def _set_power(self, active):
         if sys.platform != "win32":
@@ -939,3 +806,12 @@ class RadioLinkMixin:
                 f"la bande utile {lo:.0f}–{hi:.0f} Hz n'est pas entièrement couverte — vérifier filtre FI / PBT / IF SHIFT"
             )
         return res
+
+    # ------------------------------------------------ services pour l'automatisme (contrat INTERFACE.md)
+    def check_audio_passband(self, mode):
+        """Mesure la bande passante audio du poste pour le mode (WEFAX, RTTY…)."""
+        return self._check_audio_passband(mode)
+
+    def sync_radio_view(self):
+        """État du poste relu puis affiché (fréquence, mode, crans)."""
+        return self._sync_ui_from_hardware()

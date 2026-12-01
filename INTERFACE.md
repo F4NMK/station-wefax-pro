@@ -3,7 +3,7 @@
 Objectif : remplacer Tkinter par Qt (ou toute autre interface) sans toucher à la logique. L'interface
 **affiche** et **transmet les actions de l'opérateur** ; tout le reste vit dans des objets sans écran,
 couverts par l'autotest. Ce document liste ce qui est déjà séparé, ce que l'interface doit fournir, et ce
-qui reste à séparer. Mis à jour en 2.15.8.
+qui reste à séparer. Mis à jour en 2.15.14 (étape 6 terminée : logique entièrement séparée).
 
 ## 1. Noyau sans interface (réutilisable tel quel)
 
@@ -40,51 +40,100 @@ la ligne suivante (`continue`) ou finir le passage de boucle (`break`). Exécuti
 | `WAIT_START` | — | feuille neuve « avec son haut » pendant l'attente → continue |
 | `END` | `reason`, `log`, `keep` | fin sans STOP : journal, garder `keep` lignes (si donné), archiver (≥ 200 lignes), attendre → break |
 
-## 2. Services que l'interface doit fournir à la logique
+## 2. Composition de l'application et services que l'interface doit fournir
 
-L'arbitre (`hybrid/arbiter.py`) n'importe plus Tkinter (2.15.8) et n'appelle plus aucune méthode interne
-de réception (2.15.10, vérifié par l'autotest). Il appelle sur l'objet application :
+Depuis 2.15.14, l'objet application est la réunion de **mixins de logique**, réutilisés tels quels par
+toute interface, et de **mixins d'affichage**, propres à Tkinter :
 
-| Méthode | Rôle | Tkinter (`app/lifecycle.py`) |
+| Logique (sans widget ni Tkinter) | Rôle |
+|---|---|
+| `app/reception.py` (`ReceptionMixin`) | boucle de réception, exécution des événements APT, archivage |
+| `app/radio_link.py` (`RadioLinkMixin`) | CAT / CI-V, entrée audio, préampli et gain RF automatiques, suivi du VFO |
+| `app/scanner.py` (`ScannerMixin`) | scan des fréquences, sélection finale, choix d'une station |
+| `app/spectral_watch.py` (`SpectralWatchMixin`) | veille spectrale |
+| `hybrid/arbiter.py`, `scheduler.py`, `planner.py` | automatisme cartes / bulletins, programmes, sources officielles |
+
+`outils/verifier_decoupage.py` (et l'autotest, test 2.15.14) vérifie à chaque version que ces fichiers et
+les paquets `core`, `dsp`, `radio`, `rtty`, `weather`, `storage`, `winlink`, `sim` n'importent pas
+Tkinter, ne touchent aucun widget, n'utilisent ni `after()` ni boîte de dialogue, et n'appellent que les
+services publics ci-dessous. La liste est tirée du code : l'autotest échoue si un service appelé par la
+logique manque dans ce tableau ou dans l'application.
+
+### Services d'exécution
+
+| Méthode | Rôle | Tkinter |
 |---|---|---|
-| `call_later(ms, fn)` / `cancel_call(h)` | minuterie sur le fil de l'interface | `root.after` |
-| `notify_warning(titre, texte)` | avertissement à l'opérateur | `messagebox.showwarning` |
-| `log_event(texte)` | journal (écran, CSV, journal tournant) | `lifecycle.log_event` |
+| `call_later(ms, fn)` / `cancel_call(h)` | minuterie sur le fil de l'interface | `lifecycle` (`root.after`) — Qt : `QTimer.singleShot` |
+| `run_on_ui_thread(fn)` | depuis un fil de travail : exécuter `fn` sur le fil de l'interface | `lifecycle` (file `ui_events`) — Qt : signal |
+| `log_event(texte)` | journal (écran, CSV, journal tournant) | `lifecycle` |
+| `report_loop_error(où, exc)` | erreur d'une boucle périodique (1 rappel par minute) | `lifecycle` |
+| `notify_warning(titre, texte)`, `notify_error(titre, texte)` | message à l'opérateur | `messagebox` — Qt : `QMessageBox` |
+| `ask_yes_no(titre, texte)` | question Oui / Non (vrai si oui) | `messagebox.askyesno` |
 | `set_busy_state(actif, texte)` | bandeau « occupé » (scan, QSY…) | `lifecycle` |
-| `sync_radio_view()` | rafraîchir l'affichage du poste | `radio_link` |
-| `refresh_propagation_views()` | rafraîchir la table de propagation | `reception_plan` |
-| `finish_current_chart(raison)` | archiver la carte en cours | `reception` |
-| `clear_sheet()` | feuille de réception vierge | `reception` |
-| `continue_scan()` | fréquence suivante du scan en cours | `scanner` |
-| `check_audio_passband(mode)` | mesure de la bande passante audio du poste | `radio_link` |
-| `show_teleprinter()`, `append_teleprinter(texte)` | téléscripteur RTTY / NAVTEX | `teleprinter_panel` |
+| `save_preferences()` | réglages de l'opérateur enregistrés | `operator_profile` |
+| `clear_safety_checkpoint()` | sauvegarde de sécurité de la carte en cours effacée | `lifecycle` |
+| `recording_chart_started()`, `recording_chart_ended(raison)` | enregistrement audio automatique (option) | `recording` |
+| `refresh_sector_outlook(force)` | situation et prévision 3-6 h recalculées | `lifecycle` |
 
-Une Qt `QTimer.singleShot(ms, fn)` remplace `call_later` ; `QMessageBox.warning` remplace
-`notify_warning`.
+### Réglages saisis (lecture)
 
-## 3. Ce qui reste dans l'interface Tkinter (à reprendre tel quel ou à porter)
+| Méthode / objet | Rôle | Tkinter |
+|---|---|---|
+| `cat_settings()` | `{"protocol", "civ", "port", "baud"}` saisis par l'opérateur | `station_view` |
+| `audio_device_selection()` | entrée audio choisie (« SIMU : … » ou « index: nom ») | `station_view` |
+| `operator_observation_form()` | formulaire « Observations locales » (dict) | `station_view` |
+| `slant_value()`, `set_slant_value(v)` | pente appliquée à l'image | `station_view` (curseur) |
+| options `fft_notch_var`, `tensor_var`, `adapt_bin_var`, `qrn_blanker_var`, `apply_usb_offset`, `zone_var`, `winlink_copy_var` | objets à `.get()` / `.set(v)` | variables Tk — sans Tkinter : `core/options.Option` (`default_options()`) |
+| `analysis_zone()`, `is_adrasec()`, `winlink_grib_rows(…)`, `winlink_grib_section(…)` | données de l'opérateur (zone, profil ADRASEC, fichiers GRIB) | `georef_tool`, `menus`, `winlink_desk` |
+| `rx_step_banner` (facultatif) | bandeau des étapes de réception : `set_step(étape, état, détail, log_transition)` | `ui/reception_banner.py` |
 
-Toutes les **règles** de réception sont dans le noyau. La boucle `app/reception.py::_rx_decode_step` ne
-fait plus qu'enchaîner : lire l'audio → `LineSlicer` → démodulateur → `ChartProtocol` / `end_by_*` →
-exécuter les événements → ajouter la ligne à la `ChartSheet` → rafraîchir l'affichage. Pour une nouvelle
-interface :
+### Affichage demandé par la logique
 
-* **Boucle de réception** : environ 150 lignes d'enchaînement à reprendre (minuterie de 180 ms), plus
-  l'exécuteur d'événements `_apply_protocol_event` (toutes les actions y sont décrites, section 1).
-* **Calculs lourds** : depuis 2.15.12, l'aperçu restauré en direct (0,1 s toutes les 25 lignes) tourne
-  dans un fil de travail (`core/background.LatestJob`) : `submit(calcul, appliquer)` prend des copies de
-  tableaux, `poll()` (appelé au début de chaque pas de la boucle, sur le fil de l'interface) recopie le
-  résultat dans l'aperçu si la feuille n'a pas changé entre-temps (`_sheet_token()`), et relance ici toute
-  erreur du calcul (journalisée par `_report_loop_error`). Sous Qt, `poll()` se branche sur un `QTimer` ;
-  rien d'autre à changer. Reste sur le fil de l'interface : la sauvegarde de fin de carte (restauration
-  complète + fichiers, 1 à 2 s, une fois par carte ; `restore_chart`, `write_chart_files` n'utilisent que
-  des tableaux).
-* **Puces du bandeau** (2.15.12) : `_vfo_options()` rend `(libellé, actif, clé)` ; un clic appelle
-  `_on_vfo_option(clé)` (`auto_rf`, `auto_gain`, `anti_qrm`, `sharpness`), qui bascule l'automatisme et
-  enregistre les préférences. Une interface Qt n'a qu'à dessiner ces puces et rappeler cette méthode.
-* **Automatismes radio** : décisions pures (`radio/auto_preamp`, `auto_rf_gain`) ; l'envoi des crans au
-  poste (CAT) passe par `radio/` et ne dépend pas de l'interface.
-* **Fenêtres** : réglages, historique, bulletins, téléscripteur, aide — affichage uniquement.
+| Méthode | Rôle |
+|---|---|
+| `show_status(texte, couleur=None)` | ligne d'état |
+| `show_audio_source(texte)` | titre du spectre BF (source audio) |
+| `show_cat_port(port, vitesse)`, `show_com_ports(ports)`, `show_audio_devices(noms, index)` | listes de réglages remplies par la détection automatique |
+| `show_option_states()` | boutons des options d'après l'état (P.AMP auto, gain RF auto, conditionneur…) et puces du bandeau |
+| `show_decoding_state()` | boutons « Réception WEFAX » d'après `rx_decoding_active` |
+| `show_display_mode(mode)` | image affichée (« PROCESSED »…) |
+| `show_radio_state(is_rtty, fiabilité, réseau_ok)`, `show_radio_controls()` | poste : fréquence, mode, crans, badge CAT, bandeau VFO |
+| `show_auto_button()` | bouton « ⟳ Auto » visible si l'automatisme est suspendu |
+| `refresh_station_table()` | table des fréquences WEFAX |
+| `show_reception_counter(texte)`, `show_busy_badge(texte, fond, encre)` | état de la réception (ligne, AFC, squelch…) |
+| `show_protocol_stage(étape)` | étape APT en cours (PORTEUSE, START, PHASE, IMAGE, STOP, FIN) |
+| `show_archive_state(texte)` | carte enregistrée / en mémoire |
+| `refresh_image_view()`, `refresh_signal_views()`, `refresh_roi()`, `hide_roi_overlays()` | image, bargraphes et courbe de signal, zone d'intérêt |
+| `show_live_view()`, `return_to_live_view()`, `view_idle_check()` | vue en direct / consultation d'archive |
+| `restore_displayed_chart()`, `apply_auto_slant(px_par_ligne, confiance)`, `signed_chart(image, heure, raison)` | image restaurée, pente mesurée, cartouche de la carte archivée |
+| `warn_operator(texte)` | réglage sous-optimal choisi par l'opérateur (journal + ligne d'état) |
+| `show_weather_report(texte)` | bulletin rédigé |
+| `refresh_bulletins_view(scanning_station=None, stations_changed=False)`, `append_bulletin_text(texte)` | fenêtre Bulletins & automatisme |
+| `show_teleprinter(…)`, `append_teleprinter(texte)` | téléscripteur RTTY / NAVTEX |
+| `refresh_programme_view()`, `refresh_propagation_views()` | programme en cours, table de propagation |
+| `show_sources_window(refresh)`, `refresh_sources_window()`, `close_sources_window()` | fenêtre « Programmes : sources officielles » (`ui/sources_window.py`) |
+
+Dossier portable inaccessible au démarrage : `storage/portable.PortableWorkspaceManager.ask_root_folder`
+(fonction `(dossier, motif) -> chemin ou None`) est fournie par l'interface (Tkinter :
+`app/station_view.ask_portable_root`).
+
+### Services fournis par la logique à l'interface
+
+`finish_current_chart(raison)`, `clear_sheet()` (réception), `continue_scan()`, `select_wefax_station(id)`
+(scan), `check_audio_passband(mode)`, `sync_radio_view()` (liaison radio), ainsi que les commandes de
+l'opérateur (`_toggle_auto_rf_loop`, `_toggle_auto_rf_gain`, `_toggle_rx_decoding`, `_one_click`,
+`_apply_optimal_defaults_preset`, `_on_vfo_option(clé)`…), déjà branchées sur les boutons Tkinter.
+
+## 3. Pour une interface Qt
+
+1. Créer la classe application Qt à partir des mixins de logique ci-dessus et d'un mixin d'affichage Qt qui
+   fournit les services de la section 2 (modèle : `app/station_view.py`, 400 lignes).
+2. Brancher `call_later` sur `QTimer.singleShot`, `run_on_ui_thread` sur un signal, et appeler la boucle
+   `_realtime_rx_and_spectrum_loop` comme sous Tkinter (elle se reprogramme toute seule toutes les 180 ms).
+3. Les calculs lourds sont déjà hors du fil de l'interface : aperçu restauré (`core/background.LatestJob`,
+   2.15.12), connexion CAT, QSY du scan, veille spectrale et sources officielles (fils de travail).
+4. Les fenêtres secondaires (réglages, historique, bulletins, aide, archives, outils d'image) sont de
+   l'affichage pur : à refaire en Qt, en appelant les mêmes méthodes de logique.
 
 ## 4. Règles de chaque étape
 

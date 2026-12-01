@@ -210,7 +210,7 @@ class MenusMixin:
             m.add_separator()
             m.add_command(
                 label="Programmes : sources officielles (télécharger et comparer)…",
-                command=lambda: planner.open_sources_window(refresh=True),
+                command=lambda: self.show_sources_window(refresh=True),
             )
         bar.add_cascade(label="Bulletins", menu=m)
 

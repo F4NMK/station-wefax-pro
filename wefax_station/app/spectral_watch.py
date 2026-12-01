@@ -32,7 +32,7 @@ class SpectralWatchMixin:
     def _spectral_watch_start(self):
         self.spectral_seen = getattr(self, "spectral_seen", {})
         self._spectral_fails = 0
-        self.root.after(SPECTRAL_FIRST_MS, self._spectral_tick)
+        self.call_later(SPECTRAL_FIRST_MS, self._spectral_tick)
 
     def _spectral_can_run(self):
         r = self.radio
@@ -58,15 +58,15 @@ class SpectralWatchMixin:
                 self._spectral_running = True
                 threading.Thread(target=self._spectral_worker, daemon=True).start()
         finally:
-            self.root.after(SPECTRAL_PERIOD_MS, self._spectral_tick)
+            self.call_later(SPECTRAL_PERIOD_MS, self._spectral_tick)
 
     def _spectral_worker(self):
         try:
             sweep = self.radio.read_scope_sweep(span_hz=SPECTRAL_SPAN_HZ)
         except Exception as exc:  # jamais d'exception dans le fil
             sweep = None
-            self.ui_events.put(lambda e=exc: self.log_event(f"Veille spectrale : {e!r}"))
-        self.ui_events.put(lambda s=sweep: self._spectral_done(s))
+            self.run_on_ui_thread(lambda e=exc: self.log_event(f"Veille spectrale : {e!r}"))
+        self.run_on_ui_thread(lambda s=sweep: self._spectral_done(s))
 
     def _spectral_done(self, sweep, now=None):
         self._spectral_running = False
@@ -117,7 +117,7 @@ class SpectralWatchMixin:
                 + (" · ".join(parts) if parts else "aucune station connue dans la fenêtre")
             )
         try:
-            self._refresh_propagation_views()
+            self.refresh_propagation_views()
         except Exception:
             pass
 

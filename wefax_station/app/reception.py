@@ -11,13 +11,11 @@ import queue
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from tkinter import messagebox
 import numpy as np
 import cv2
 from wefax_station.core.stations import is_rtty_frequency
 from wefax_station.storage.atomic import atomic_json
 from wefax_station.storage import layout
-from wefax_station.ui.theme import UITheme
 from wefax_station.version import SOFTWARE_VERSION
 from wefax_station.weather.geometry import estimate_geometry
 from wefax_station.weather.reliability import WeatherReliabilityEstimator
@@ -129,7 +127,7 @@ class ReceptionMixin:
         if arb is not None:
             arb.disarm_base_periodic_scan_timers()
 
-        self._hide_main_canvas_roi_overlays()
+        self.hide_roi_overlays()
 
         if arb is not None and arb.active_pipeline == "RTTY":
             try:
@@ -149,8 +147,8 @@ class ReceptionMixin:
                             audio_block, ring_buffer_2s=self.audio_ring
                         )
                         self._log_new_navtex_messages()
-                        if decoded_txt and hasattr(self, "bulletins_ui"):
-                            self.bulletins_ui.append_live_rtty_text(decoded_txt)
+                        if decoded_txt:
+                            self.append_bulletin_text(decoded_txt)
                     if self.audio_live_connected and self.rtty_decoder.spectral_eval_decim == 1:
                         spec_info = self.dsp.analyze_live_audio_spectrum(
                             self.audio_ring, auto_afc_enabled=False
@@ -164,20 +162,15 @@ class ReceptionMixin:
                     rel_rt = WeatherReliabilityEstimator.compute_rtty_reliability(
                         self.rtty_decoder, arb.rtty_raw_buffer
                     )
-                    if hasattr(self, "lbl_rx_line_counter"):
-                        self.lbl_rx_line_counter.configure(
-                            text=(
-                                f"📠 ÉCOUTE RTTY : {arb.active_rtty_station['id']} ({arb.active_rtty_station['freq']:.1f} kHz) | "
-                                f"Squelch:{'OUVERT' if m.get('signal_compatible') else 'FERMÉ'} | "
-                                f"Car.:{self.rtty_decoder.accepted_chars} | {rel_rt['badge_text']}"
-                            )
-                        )
-                    self._draw_three_quality_bargraphs()
-                    self._draw_permanent_top_signal_curve()
-                    if hasattr(self, "bulletins_ui"):
-                        self.bulletins_ui.refresh_status()
+                    self.show_reception_counter(
+                        f"📠 ÉCOUTE RTTY : {arb.active_rtty_station['id']} ({arb.active_rtty_station['freq']:.1f} kHz) | "
+                        f"Squelch:{'OUVERT' if m.get('signal_compatible') else 'FERMÉ'} | "
+                        f"Car.:{self.rtty_decoder.accepted_chars} | {rel_rt['badge_text']}"
+                    )
+                    self.refresh_signal_views()
+                    self.refresh_bulletins_view()
             except Exception as exc:
-                self._report_loop_error("boucle RTTY", exc)
+                self.report_loop_error("boucle RTTY", exc)
             # 2.8.5 — en mode bulletins, le bandeau ne parle plus de carte (« WEFAX non identifié ») : il dit
             # ce que fait réellement le poste.
             b = getattr(self, "rx_step_banner", None)
@@ -194,7 +187,7 @@ class ReceptionMixin:
                     )
                 except Exception:
                     pass
-            self.root.after(180, self._realtime_rx_and_spectrum_loop)
+            self.call_later(180, self._realtime_rx_and_spectrum_loop)
             return
 
         # 2.9.0 — archive consultée et NOUVELLE carte commencée depuis (START) : retour à la vue en direct
@@ -206,16 +199,16 @@ class ReceptionMixin:
             and not getattr(self, "waiting_after_stop", False)
         ):
             self._live_return_pending = False
-            self._return_to_live_rx_view()
-        elif hasattr(self, "_consultation_idle_check"):
+            self.return_to_live_view()
+        else:
             # 2.9.2 — consultation (archive ou « Dernière carte ») oubliée pendant une réception
             try:
-                self._consultation_idle_check()
+                self.view_idle_check()
             except Exception:
                 pass
 
         res = self._rx_loop_with_banner()
-        self._hide_main_canvas_roi_overlays()
+        self.hide_roi_overlays()
         return res
 
     def _rx_loop_with_banner(self):
@@ -260,7 +253,7 @@ class ReceptionMixin:
                     except queue.Empty:
                         break
                 self.rx_sample_accumulator = np.zeros(0, np.float32)
-                self.root.after(180, self._realtime_rx_and_spectrum_loop)
+                self.call_later(180, self._realtime_rx_and_spectrum_loop)
                 return
 
             # durée de ligne exacte, corrigée de l'erreur d'horloge de la carte son mesurée au phasage
@@ -545,17 +538,15 @@ class ReceptionMixin:
                     if self.last_margin_confidence_pct > 0
                     else "Marge:Veille"
                 )
-                self.lbl_rx_line_counter.config(
-                    text=f"🟢 RX L.{self.rx_current_line}/{total_h} | AFC:{self.dsp.afc_white_freq_hz:.0f}Hz | {mrg_tag} | {gate_tag}"
+                self.show_reception_counter(
+                    f"🟢 RX L.{self.rx_current_line}/{total_h} | AFC:{self.dsp.afc_white_freq_hz:.0f}Hz | {mrg_tag} | {gate_tag}"
                 )
-                self.lbl_busy_badge.config(
-                    text=f"📡 RX LIGNE {self.rx_current_line}", bg="#0284c7", fg="#ffffff"
-                )
-                self._refresh_canvas()
+                self.show_busy_badge(f"📡 RX LIGNE {self.rx_current_line}", "#0284c7", "#ffffff")
+                self.refresh_image_view()
             else:
                 if getattr(self, "waiting_after_stop", False):
-                    self.lbl_rx_line_counter.config(
-                        text=f"🏁 Carte terminée et archivée — En attente du prochain signal START (300 Hz) | AFC:{self.dsp.afc_white_freq_hz:.0f}Hz"
+                    self.show_reception_counter(
+                        f"🏁 Carte terminée et archivée — En attente du prochain signal START (300 Hz) | AFC:{self.dsp.afc_white_freq_hz:.0f}Hz"
                     )
                 elif self.rx_decoding_active and self.rx_current_line == 0:
                     sq_state = (
@@ -563,16 +554,15 @@ class ReceptionMixin:
                         if self.current_snr_db >= self.snr_squelch_threshold_db
                         else f"⏳ Attente SNR >= {self.snr_squelch_threshold_db}dB"
                     )
-                    self.lbl_rx_line_counter.config(
-                        text=f"{sq_state} (SNR:{self.current_snr_db:+.1f}dB) | AFC:{self.dsp.afc_white_freq_hz:.0f}Hz"
+                    self.show_reception_counter(
+                        f"{sq_state} (SNR:{self.current_snr_db:+.1f}dB) | AFC:{self.dsp.afc_white_freq_hz:.0f}Hz"
                     )
 
-            self._draw_three_quality_bargraphs()
-            self._draw_permanent_top_signal_curve()
+            self.refresh_signal_views()
         except Exception as exc:
-            self._report_loop_error("boucle réception", exc)
+            self.report_loop_error("boucle réception", exc)
 
-        self.root.after(180, self._realtime_rx_and_spectrum_loop)
+        self.call_later(180, self._realtime_rx_and_spectrum_loop)
 
     # ------------------------------------------------ 2.15.8 : séquence APT (core/wefax_receiver.ChartProtocol)
     def _chart_protocol(self):
@@ -600,11 +590,10 @@ class ReceptionMixin:
             self._reset_blank_rx_sheet()
             self.rx_image_armed = True
             self.rx_sheet_had_start = True
-            self._auto_record_chart_start()
+            self.recording_chart_started()
             if not self.rx_decoding_active:
                 self.rx_decoding_active = True
-                self.btn_rx_start.set_state(True)
-                self.btn_top_rx.set_state(True)
+                self.show_decoding_state()
             self._set_wefax_protocol_stage("START")
             self._mark_banner_step("START", "START 300 Hz recu")
             return "continue"
@@ -624,7 +613,7 @@ class ReceptionMixin:
             self._reset_blank_rx_sheet()
             self.rx_image_armed = True
             self.rx_sheet_had_start = True
-            self._auto_record_chart_start()
+            self.recording_chart_started()
             self._phase_run = 0
             return None
         if ev == EV_PHASE_HEADER:
@@ -669,7 +658,7 @@ class ReceptionMixin:
             self._reset_blank_rx_sheet()
             self.rx_image_armed = True
             self.rx_sheet_had_start = True
-            self._auto_record_chart_start()
+            self.recording_chart_started()
             return "continue"
         if ev == EV_WAIT_START:
             # 2.15.9 — la même salve confirmée ensuite par le démodulateur ne rouvre pas une 2e feuille
@@ -683,7 +672,7 @@ class ReceptionMixin:
             self._reset_blank_rx_sheet()
             self.rx_image_armed = True
             self.rx_sheet_had_start = True
-            self._auto_record_chart_start()
+            self.recording_chart_started()
             self._mark_banner_step("START", "START repere sur l'image")
             return "continue"
         if ev == EV_END:
@@ -736,7 +725,7 @@ class ReceptionMixin:
             # 2.9.0 — l'archive reste affichée ; la boucle de réception revient au direct après 5 lignes
             self._live_return_pending = True
         res = self._reset_sheet_with_banner()
-        self._hide_main_canvas_roi_overlays()
+        self.hide_roi_overlays()
         return res
 
     def _reset_sheet_with_banner(self):
@@ -760,8 +749,7 @@ class ReceptionMixin:
         self.apt_stop_hits = 0
         self.waiting_after_stop = False
         self.rotation_quarters = 0
-        if hasattr(self, "sld_slant"):
-            self.sld_slant.set(0.0)
+        self.set_slant_value(0.0)
 
     def _reset_sheet_keep_pending_audio(self):
         pending = getattr(self, "rx_sample_accumulator", np.zeros(0, np.float32))
@@ -785,9 +773,9 @@ class ReceptionMixin:
         self._chart_traced_lines = 0
         self._chart_valid_lines = 0
         self.dsp.reset_filter_states()
-        self._recompute_roi_from_qth()
+        self.refresh_roi()
         self._set_wefax_protocol_stage("PORTEUSE")
-        self._refresh_canvas()
+        self.refresh_image_view()
         self.log_event("🆕 Feuille de réception WEFAX vierge (1809x1200 px) prête.")
 
     # ------------------------------------------------ marche / arrêt
@@ -803,8 +791,7 @@ class ReceptionMixin:
 
     def _toggle_rx_decoding_base(self):
         self.rx_decoding_active = not self.rx_decoding_active
-        self.btn_rx_start.set_state(self.rx_decoding_active)
-        self.btn_top_rx.set_state(self.rx_decoding_active)
+        self.show_decoding_state()
 
         if self.rx_decoding_active:
             self.waiting_after_stop = False
@@ -812,13 +799,13 @@ class ReceptionMixin:
                 self.rx_audio_queue.queue.clear()
             self.rx_sample_accumulator = np.zeros(0, dtype=np.float32)
             self.dsp.reset_filter_states()
-            src_name = self.cmb_audio.get() if self.audio_live_connected else "Synthétiseur FM Simulation"
+            src_name = self.audio_device_selection() if self.audio_live_connected else "Synthétiseur FM Simulation"
             self.log_event(
                 f"📡 DÉCODAGE WEFAX 120 RPM ARMÉ sur [{src_name}] (Squelch SNR >= {self.snr_squelch_threshold_db} dB)."
             )
         else:
             if 20 < self.rx_current_line < 1100:
-                self._warn_suboptimal_user_action(
+                self.warn_operator(
                     "Vous avez coupé le Décodage 120 RPM alors qu'une carte est en cours de réception !"
                 )
             self.log_event(f"⏹️ Décodage WEFAX mis en pause à la ligne {self.rx_current_line}.")
@@ -829,7 +816,7 @@ class ReceptionMixin:
         if self.carrier_scan_active or self.connection_busy:
             return
         if self.rx_current_line > 25 and not self.waiting_after_stop:
-            if not messagebox.askyesno("Reprendre", "Archiver le fragment actuel ?"):
+            if not self.ask_yes_no("Reprendre", "Archiver le fragment actuel ?"):
                 return
             self._finalize_completed_wefax_chart("Reprise operateur")
         self.rx_sample_accumulator = np.zeros(0, np.float32)
@@ -837,9 +824,8 @@ class ReceptionMixin:
         self.pin_completed = False
         self._reset_blank_rx_sheet()
         self.rx_decoding_active = True
-        self.btn_rx_start.set_state(True)
-        self.btn_top_rx.set_state(True)
-        self._show_live()
+        self.show_decoding_state()
+        self.show_live_view()
 
     def _mark_banner_step(self, step, detail):
         """Étape du bandeau acquise pour la carte en cours (reste affichée jusqu'à la feuille suivante)."""
@@ -864,44 +850,21 @@ class ReceptionMixin:
 
     def _set_wefax_protocol_stage(self, stage_code: str):
         self.current_wefax_stage = stage_code
-        for code, lbl_widget in self.stage_badge_widgets.items():
-            if code == stage_code:
-                lbl_widget.config(bg="#f59e0b", fg="#020617", font=("Consolas", 8, "bold"))
-            else:
-                lbl_widget.config(bg="#1e293b", fg="#94a3b8", font=("Consolas", 7))
-
-    def _validate_margin_shift(self, mx: int):
-        self.set_busy_state(True, "RECALAGE MARGE...")
-        try:
-            mx = int(mx) % self.raw_wefax_img.shape[1]
-            self.raw_wefax_img = np.roll(self.raw_wefax_img, -mx, axis=1)
-            self._roll_confidence(-mx)
-            self.processed_wefax_img = np.roll(self.processed_wefax_img, -mx, axis=1)
-            self.line_phase_offset_px = (self.line_phase_offset_px + mx) % self.raw_wefax_img.shape[1]
-            self.auto_margin_locked_for_chart = True
-            self.pending_margin_x = None
-            self.canvas_tool_mode = "NONE"
-            self.btn_mode_margin.set_state(False)
-            self._apply_full_restoration()
-            self.log_event(
-                f"✅ Marge manuelle recalée (-{mx} px) et phase verrouillée pour la suite de la carte."
-            )
-        finally:
-            self.set_busy_state(False)
+        self.show_protocol_stage(stage_code)
 
     def _toggle_apt_auto(self):
         self.apt_auto_start_active = not self.apt_auto_start_active
-        self.btn_apt_auto.set_state(self.apt_auto_start_active)
+        self.show_option_states()
         if not self.apt_auto_start_active:
-            self._warn_suboptimal_user_action(
+            self.warn_operator(
                 "Auto-Start/Stop APT désactivé : la détection automatique des tonalités 300 Hz / 450 Hz est coupée."
             )
 
     def _toggle_upstream_hf_cond(self):
         self.upstream_hf_cond_active = not self.upstream_hf_cond_active
-        self.btn_hf_cond.set_state(self.upstream_hf_cond_active)
+        self.show_option_states()
         if not self.upstream_hf_cond_active:
-            self._warn_suboptimal_user_action(
+            self.warn_operator(
                 "Conditionneur HF & Anti-QSB 2D désactivé : risque de stries noires sur fading et dérive AFC !"
             )
         else:
@@ -909,15 +872,15 @@ class ReceptionMixin:
 
     def _toggle_qrn_blanker(self):
         self.qrn_blanker_var.set(not self.qrn_blanker_var.get())
-        self.btn_qrn_blanker.set_state(self.qrn_blanker_var.get())
+        self.show_option_states()
         if not self.qrn_blanker_var.get():
-            self._warn_suboptimal_user_action(
+            self.warn_operator(
                 "Blanker QRN amont coupé : les impulsions atmosphériques (orages/statiques) ne seront plus écrêtées."
             )
 
     def _toggle_auto_save_png(self):
         self.auto_save_png_active = not self.auto_save_png_active
-        self.btn_autosave_png.set_state(self.auto_save_png_active)
+        self.show_option_states()
         self.log_event(
             f"💾 Auto-Save PNG en fin de carte ({self.archive_dir}) : "
             f"{'ACTIVÉ' if self.auto_save_png_active else 'DÉSACTIVÉ'}."
@@ -925,7 +888,7 @@ class ReceptionMixin:
 
     def _toggle_auto_margin_once(self):
         self.auto_margin_once_active = not self.auto_margin_once_active
-        self.btn_auto_margin_once.set_state(self.auto_margin_once_active)
+        self.show_option_states()
         self.log_event(
             f"📐 Auto-Marge unique en début de carte : "
             f"{'ACTIVÉE' if self.auto_margin_once_active else 'DÉSACTIVÉE'}."
@@ -938,7 +901,7 @@ class ReceptionMixin:
                 f"Feuille de {self.rx_current_line} lignes sans carte WEFAX identifiable (ni START, ni structure "
                 f"de carte sur 1 min) : non archivée ({trigger_reason})."
             )
-            self._auto_record_chart_end(trigger_reason)
+            self.recording_chart_ended(trigger_reason)
             return None
         # 2.9.5 — carte prise en cours de route (sans START) et trop courte : ce n'est qu'un fragment. Le 19/11,
         # la carte de 07:04 (505 lignes, reprise à 07:11 après le NAVTEX) et celle de Northwood vue à 11:57
@@ -980,9 +943,9 @@ class ReceptionMixin:
             )
             if hasattr(self, "portable_ws"):
                 self.archive_dir = str(layout.cards_dir(day_dir))
-            self._auto_record_chart_end(trigger_reason)
+            self.recording_chart_ended(trigger_reason)
             if getattr(self, "saved_generation", -1) == getattr(self, "generation", 0):
-                self._clear_safety_checkpoint()
+                self.clear_safety_checkpoint()
             return res
 
         if hasattr(self, "portable_ws") and after_path and str(after_path) != str(before_path):
@@ -1027,9 +990,9 @@ class ReceptionMixin:
                 )
             except Exception as exc:
                 self.log_event("Indexation document : " + repr(exc))
-        self._auto_record_chart_end(trigger_reason)
+        self.recording_chart_ended(trigger_reason)
         if getattr(self, "saved_generation", -1) == getattr(self, "generation", 0):
-            self._clear_safety_checkpoint()
+            self.clear_safety_checkpoint()
         return res
 
     # 2.9.5 — sans START, moins de 55 % d'une carte : fragment.
@@ -1154,7 +1117,7 @@ class ReceptionMixin:
         step = 25
         s0 = max(0, line - step - LIVE_CONTEXT)
         p0 = max(0, line - step - LIVE_CONTEXT // 2)
-        sl = float(self.sld_slant.get())
+        sl = float(self.slant_value())
         raw = self.raw_wefax_img[s0:line].copy()
         conf = None
         if abs(sl) <= 1e-6 and hasattr(self, "rx_confidence_img"):
@@ -1192,7 +1155,7 @@ class ReceptionMixin:
             try:
                 job.poll()
             except Exception as exc:
-                self._report_loop_error("aperçu restauré", exc)
+                self.report_loop_error("aperçu restauré", exc)
 
     def _sheet_token(self):
         sh = self._sheet_obj()
@@ -1204,7 +1167,7 @@ class ReceptionMixin:
         if self.rx_current_line >= self.SLANT_MIN_LINES:
             _m, slope_full, score_full = estimate_geometry(self.raw_wefax_img[: self.rx_current_line])
             if score_full >= 65.0 and abs(slope_full) >= self.SLANT_MIN_PX_PER_LINE:
-                self._accept_auto_slant(slope_full, score_full)
+                self.apply_auto_slant(slope_full, score_full)
             else:
                 self.log_event(
                     f"Pente résiduelle {slope_full:+.4f} px/ligne (score {score_full:.0f}/100) : "
@@ -1214,7 +1177,7 @@ class ReceptionMixin:
         for msg in finalize_sheet_geometry(
             self._sheet_obj(),
             phase_locked_from_header=bool(getattr(self, "phase_locked_from_header", False)),
-            slant_px_per_line=float(self.sld_slant.get()) * 25.0,
+            slant_px_per_line=float(self.slant_value()) * 25.0,
         ):
             self.log_event(msg)
         self.auto_margin_locked_for_chart = True
@@ -1226,7 +1189,7 @@ class ReceptionMixin:
             return
         raw = self.raw_wefax_img[:n].copy()
         work = raw.copy()
-        slope = float(self.sld_slant.get()) * 25.0
+        slope = float(self.slant_value()) * 25.0
         for i in range(n):
             shift = int(round(i * slope))
             if shift:
@@ -1247,7 +1210,7 @@ class ReceptionMixin:
         )
         body = np.rot90(processed, k=-self.rotation_quarters) if self.rotation_quarters else processed
         stamp = datetime.now(timezone.utc)
-        signed = self._signed(body, stamp, trigger_reason)
+        signed = self.signed_chart(body, stamp, trigger_reason)
         self.completed_rgb = signed
         self.completed_raw = raw
         self.pin_completed = trigger_reason == "Arrêt Manuel"
@@ -1310,15 +1273,15 @@ class ReceptionMixin:
                         f"Copie compacte Winlink : {Path(compact_path).name} "
                         f"({Path(compact_path).stat().st_size / 1024:.0f} ko)"
                     )
-                self.lbl_archive_state.configure(text="Enregistrée : " + files[-1].name)
+                self.show_archive_state("Enregistrée : " + files[-1].name)
             else:
-                self.lbl_archive_state.configure(text="Carte en mémoire ; sauvegarde automatique désactivée")
+                self.show_archive_state("Carte en mémoire ; sauvegarde automatique désactivée")
             self.saved_generation = self.generation
         except Exception as exc:
             self.log_event("ECHEC SAUVEGARDE : " + repr(exc))
-            messagebox.showerror("Sauvegarde", str(exc) + "\nCarte conservée en mémoire : Exporter PNG.")
+            self.notify_error("Sauvegarde", str(exc) + "\nCarte conservée en mémoire : Exporter PNG.")
         self._set_wefax_protocol_stage("FIN")
-        self._refresh_canvas()
+        self.refresh_image_view()
 
     # ----------------------------------------------- image de démonstration
     def _update_image_evidence(self, px_row, apt_tone=None):
@@ -1431,7 +1394,7 @@ class ReceptionMixin:
 
     def _audio_device_key(self):
         try:
-            return self.cmb_audio.get().split(":", 1)[-1].strip() or "defaut"
+            return self.audio_device_selection().split(":", 1)[-1].strip() or "defaut"
         except Exception:
             return "defaut"
 
@@ -1568,3 +1531,12 @@ class ReceptionMixin:
         for y_s in range(140, h, 65):
             noise[y_s : y_s + 2, :] -= 45
         return np.clip(img.astype(np.int16) + noise, 0, 255).astype(np.uint8)
+
+    # 2.15.10 / 2.15.14 — opérations de réception demandées par l'automatisme (contrat INTERFACE.md)
+    def finish_current_chart(self, reason):
+        """Archive la carte en cours (si elle a assez de lignes) avec la raison donnée."""
+        return self._finalize_completed_wefax_chart(reason)
+
+    def clear_sheet(self):
+        """Feuille de réception vierge."""
+        return self._reset_blank_rx_sheet()

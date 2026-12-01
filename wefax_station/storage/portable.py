@@ -11,7 +11,6 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from logging.handlers import RotatingFileHandler
-from tkinter import filedialog, messagebox
 from wefax_station.storage.atomic import atomic_json
 from wefax_station.version import PROJECT_ROOT, SOFTWARE_BRAND, SOFTWARE_VERSION
 from wefax_station.weather.reliability import WeatherReliabilityEstimator
@@ -148,6 +147,11 @@ from wefax_station.storage import layout as _layout  # noqa: E402
 
 
 class PortableWorkspaceManager:
+    # 2.15.14 — question posée à l'opérateur quand le dossier portable par défaut est inaccessible :
+    # fonction (dossier_par_défaut, motif) -> chemin choisi ou None, fournie par l'interface
+    # (Tkinter : app/station_view.ask_portable_root). Sans interface : erreur explicite.
+    ask_root_folder = None
+
     SUBDIRS_ROOT = ("programme", "ressources", "aide", "modeles", "configuration", "donnees")
     # 2.11.0 — cinq dossiers par jour au lieu de sept (voir storage/layout.py)
     SUBDIRS_RECEPTION_DAY = _layout.DAY_SUBDIRS
@@ -220,13 +224,10 @@ class PortableWorkspaceManager:
         else:
             err = "Chemin d'extraction temporaire détecté."
 
-        messagebox.showwarning(
-            "Dossier portable inaccessible",
-            f"Le dossier portable par défaut n'est pas accessible en écriture :\n"
-            f"{default_portable}\nMotif : {err}\n\n"
-            "Veuillez choisir un dossier pour la racine portable StationWEFAXPro.",
-        )
-        chosen = filedialog.askdirectory(title="Choisir le dossier racine portable StationWEFAXPro")
+        ask = type(self).ask_root_folder
+        if ask is None:
+            raise RuntimeError(f"Dossier portable inaccessible en écriture ({default_portable}) : {err}")
+        chosen = ask(default_portable, err)
         if chosen:
             chosen_path = Path(chosen) / "StationWEFAXPro"
             ok, err2 = self._test_writable(chosen_path)

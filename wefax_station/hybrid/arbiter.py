@@ -289,19 +289,9 @@ class HybridModeArbiter:
 
     # ------------------------------------------------------------------ 2.10.0 : situation et 3-6 h
     def operator_observation(self):
-        """Formulaire « Observations locales » (Réglages › Opérateur), tel que saisi."""
-        app = self.app
-        if not hasattr(app, "ent_press"):
-            return {}
-        get = lambda name: (getattr(app, name).get() if hasattr(app, name) else "")
-        return {
-            "Date UTC": get("obs_time"),
-            "Pression hPa": get("ent_press"),
-            "Tendance 3 h": get("cmb_ptrend"),
-            "Vent": get("cmb_wind"),
-            "Force du vent": get("cmb_wind_force"),
-            "Mer": get("cmb_sea"),
-        }
+        """Formulaire « Observations locales » (Réglages › Opérateur), tel que saisi (service de l'interface)."""
+        form = getattr(self.app, "operator_observation_form", None)
+        return form() if form is not None else {}
 
     def recent_charts(self, hours=12, now=None):
         import json as _json
@@ -445,12 +435,7 @@ class HybridModeArbiter:
         kind = "ADRASEC" if adrasec else "METEO"
         out_path = out_dir / f"BULLETIN_{kind}_{op_call}_{now_utc.strftime('%Y%m%d_%H%M%SZ')}.txt"
         out_path.write_text(report_text, encoding="utf-8")
-        if hasattr(self.app, "txt_weather_report"):
-            try:
-                self.app.txt_weather_report.delete("1.0", "end")
-                self.app.txt_weather_report.insert("1.0", report_text)
-            except Exception:
-                pass
+        self.app.show_weather_report(report_text)
         lvl = it["level"] if it and it["near"] else None
         self.app.log_event(
             f"📋 [{'RAPPORT ADRASEC' if adrasec else 'RAPPORT MÉTÉO'}] {out_path.name} — "
@@ -798,8 +783,7 @@ class HybridModeArbiter:
             try:
                 self.app.radio.set_wefax_frequency(st["freq"], apply_usb_offset=True)
                 self.app.sync_radio_view()
-                if hasattr(self.app, "bulletins_ui"):
-                    self.app.bulletins_ui.refresh_status(scanning_station=st)
+                self.app.refresh_bulletins_view(scanning_station=st)
             except Exception:
                 pass
             self.app.call_later(1450, lambda s=st: _measure(s, []))
@@ -864,9 +848,7 @@ class HybridModeArbiter:
                     f"ℹ️ [Scan RTTY terminé] Aucune émission RTTY active à cette minute (prochain bulletin selon horaire UTC) — Veille sur {chosen_st['id']} ({chosen_st['freq']:.1f} kHz)"
                 )
             self.switch_to_rtty_pipeline(chosen_st, reason=f"Sélection scan RTTY ({best_q}%)")
-            if hasattr(self.app, "bulletins_ui"):
-                self.app.bulletins_ui.sync_station_combo()
-                self.app.bulletins_ui.refresh_status()
+            self.app.refresh_bulletins_view(stations_changed=True)
             if on_complete_cb:
                 on_complete_cb(chosen_st)
 
@@ -982,9 +964,7 @@ class HybridModeArbiter:
         self.flush_audio_backlogs()
         self.app.waiting_after_stop = False
         self.app.rx_decoding_active = True
-        self.app.btn_rx_start.set_state(True)
-        self.app.btn_top_rx.set_state(True)
-        self._style_wefax_toggle_button()
+        self.app.show_decoding_state()
         self.current_activity = "SURVEILLANCE"
         self.app.log_event(f"🗺️ [Mode WEFAX Actif] {reason}")
 
@@ -993,16 +973,8 @@ class HybridModeArbiter:
         return True
 
     def _style_wefax_toggle_button(self):
-        if hasattr(self.app, "btn_top_rx"):
-            on = bool(getattr(self.app, "rx_decoding_active", True))
-            try:
-                self.app.btn_top_rx.configure(
-                    text="[ON] 🟢 Réception WEFAX" if on else "[OFF] ⚪ Réception WEFAX",
-                    bg="#059669" if on else "#334155",
-                    fg="#ffffff" if on else "#cbd5e1",
-                )
-            except Exception:
-                pass
+        """Ancien nom : affichage des boutons « Réception WEFAX » (service de l'interface)."""
+        self.app.show_decoding_state()
 
     # ================================================================== plan de réception
     def _load_plan(self):
@@ -2085,9 +2057,9 @@ class HybridModeArbiter:
             f"💾 [BULLETIN RTTY SAUVEGARDÉ] {orig_path.name} ({len(raw_text)} car. | Fiabilité {rel['score_pct']}% [{rel['grade']}] | {seg['product']})"
         )
         # 2.10.0 — aperçu du secteur à 3-6 h recalculé avec ce nouveau bulletin (une minute plus tard)
-        if hasattr(self.app, "_sector_outlook_tick"):
+        if hasattr(self.app, "refresh_sector_outlook"):
             try:
-                self.app.call_later(60000, lambda: self.app._sector_outlook_tick(force=True))
+                self.app.call_later(60000, lambda: self.app.refresh_sector_outlook(force=True))
             except Exception:
                 pass
         return orig_path, trad_path

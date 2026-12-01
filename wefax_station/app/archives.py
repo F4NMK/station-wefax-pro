@@ -45,6 +45,10 @@ class ArchivesMixin:
         self._footer_logo_cache = (key, logo)
         return logo
 
+    def signed_chart(self, array, stamp, reason):
+        """Service : image de la carte avec son cartouche (station, heure, opérateur)."""
+        return self._signed(array, stamp, reason)
+
     def _signed(self, array, stamp, reason):
         arb = getattr(self, "hybrid_arbiter", None)
         saved_id = self.radio.active_station_id

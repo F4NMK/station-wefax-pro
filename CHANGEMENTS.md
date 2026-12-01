@@ -1,3 +1,30 @@
+# Version 2.15.14 (01/12/2026) — logique entièrement séparée de l'interface (étape 6, préparation Qt)
+
+Comportement identique : aucune règle de réception, de scan ou d'automatisme ne change, rien de visible ne
+bouge. Demande de F4NMK : finaliser l'application avant de passer à Qt (ou toute autre interface).
+
+* **Liaison radio, scan, veille spectrale, boucle de réception** (`app/radio_link.py`, `scanner.py`,
+  `spectral_watch.py`, `reception.py`) : plus aucun widget, plus de `root.after`, plus de boîte de
+  dialogue. Minuteries, questions à l'opérateur, réglages saisis et affichage passent par des services
+  publics de l'application (59, listés dans INTERFACE.md).
+* **Affichage Tkinter regroupé** dans `app/station_view.py` (état du poste, boutons des options, boutons
+  « Réception WEFAX », table des stations, compteur de lignes, étapes APT…). Une interface Qt fournit les
+  mêmes méthodes sur ses widgets ; les mixins de logique sont repris tels quels.
+* **Arbitre et planificateur** : plus d'accès aux widgets (formulaire d'observations, bulletin rédigé,
+  boutons de réception, fenêtre Bulletins) ; la fenêtre « Programmes : sources officielles » sort du
+  planificateur vers `ui/sources_window.py`.
+* **Dossier portable** (`storage/portable.py`) : plus de boîte de dialogue dans le stockage ; la question
+  à l'opérateur est fournie par l'interface.
+* **Options sans Tkinter** : `core/options.Option` (get / set / observateurs) pour les réglages lus par la
+  logique (notch FFT, tenseur, binarisation, blanker, décalage USB, zone, copie Winlink).
+* **Garde-fou permanent** : `outils/verifier_decoupage.py`, repris par l'autotest, contrôle 75 fichiers de
+  logique (aucun import Tkinter, aucun widget, aucun `after()`, aucune méthode interne de l'interface) et
+  vérifie que chaque service appelé existe et figure dans INTERFACE.md. Index des méthodes de MODULES.md
+  régénéré d'après le code.
+
+Reste pour l'étape 7 (Qt) : une fenêtre Qt qui fournit ces services, puis les fenêtres secondaires
+(réglages, historique, bulletins, aide, archives, outils d'image), qui sont de l'affichage pur.
+
 # Version 2.15.13 (01/12/2026) — cartes faibles prises pour du bruit (audit de la nuit du 30/11)
 
 Audit de la nuit du 30/11 au 01/12 (2.15.12 depuis 18:50 UTC, journaux de F4NMK lus sans rien modifier) :

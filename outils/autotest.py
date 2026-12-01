@@ -2122,7 +2122,7 @@ def test_292(app, root):
         and "sans Internet" in off[0],
         f"retour en {returned_s * 1000:.0f} ms ; " + (off[0][:120] if off else "aucune ligne"),
     )
-    planner._close_sources_window()
+    app.close_sources_window()
     planner.network_cut_off_manual = True
     LOG.clear()
     planner.trigger_web_schedule_sync(manual=True)
@@ -2146,7 +2146,7 @@ def test_292(app, root):
         and any("différence(s) à examiner" in x for x in LOG),
         f"{files} ; {[(r['id'], f) for r, f, a, h in pend]}",
     )
-    win = getattr(planner, "_sources_window", None)
+    win = getattr(app, "_sources_window", None)
     btns = []
     if win is not None:
         def walk(w):
@@ -2172,7 +2172,7 @@ def test_292(app, root):
         and app.schedule_data["DWD"] == before["DWD"] and not planner.pending_differences(),
         f"{len(gy_now)} cartes GYA ; acceptés {sorted(acc)}",
     )
-    planner._close_sources_window()
+    app.close_sources_window()
     # nettoyage : programme intégré rétabli
     try:
         OS.accepted_path(root_dir).unlink()
@@ -4226,6 +4226,70 @@ def test_2163(app, root):
           after_empty_scan is False and after_good_scan is True, str((after_empty_scan, after_good_scan)))
 
 
+def test_2164(app, root):
+    """2.15.14 — étape 6 : la logique ne dépend plus de Tkinter (préparation Qt)."""
+    print("2.15.14 — logique séparée de l'interface")
+    import importlib
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+    vd = importlib.import_module("verifier_decoupage")
+    viol = vd.check()
+    check("Logique (75 fichiers : core, dsp, radio, rtty, weather, storage, winlink, sim, arbitre, planificateur, "
+          "réception, liaison radio, scan, veille) : ni Tkinter, ni widget, ni after(), ni boîte de dialogue, "
+          "ni méthode interne de l'interface", not viol and len(vd.logic_files()) >= 70,
+          "; ".join(f"{r}:{l} {w}" for r, l, w in viol[:6]))
+    services = vd.host_services() + ["operator_observation_form", "cancel_call", "close_sources_window"]
+    missing = [s for s in services if not callable(getattr(app, s, None))]
+    doc = (Path(__file__).resolve().parent.parent / "INTERFACE.md").read_text(encoding="utf-8")
+    undocumented = [s for s in services if f"{s}(" not in doc and f"`{s}`" not in doc]
+    check("Contrat d'interface : chaque service appelé par la logique existe dans l'application et figure dans "
+          "INTERFACE.md (%d services)" % len(services), not missing and not undocumented,
+          f"absents : {missing} ; non documentés : {undocumented}")
+
+    from wefax_station.core.options import LOGIC_OPTIONS, Option, default_options
+
+    used = vd.options_read_by_logic()
+    opts = default_options()
+    seen = []
+    opts["fft_notch_var"].on_change(seen.append)
+    opts["fft_notch_var"].set(False)
+    opts["fft_notch_var"].set(False)
+    check("Options sans Tkinter (core/options.Option) : tous les réglages lus par la logique sont listés ; "
+          "get / set / observateur", used <= set(LOGIC_OPTIONS) and seen == [False]
+          and isinstance(opts["zone_var"], Option) and all(hasattr(getattr(app, n), "get") for n in used),
+          f"lus : {sorted(used)} ; hors liste : {sorted(used - set(LOGIC_OPTIONS))}")
+
+    # services d'affichage : boutons d'options et de réception toujours conformes à l'état
+    saved = (app.auto_rf_loop_active, app.rx_decoding_active)
+    saved_prefs = app._save_preferences
+    app._save_preferences = lambda *a, **k: None
+    try:
+        app._toggle_auto_rf_loop()
+        a1 = getattr(app.btn_auto_rf, "is_active", None)
+        app._toggle_auto_rf_loop()
+        a2 = getattr(app.btn_auto_rf, "is_active", None)
+        app.rx_decoding_active = False
+        app.show_decoding_state()
+        top_off = "[OFF]" in str(app.btn_top_rx.cget("text"))
+        app.rx_decoding_active = True
+        app.show_decoding_state()
+        top_on = "[ON]" in str(app.btn_top_rx.cget("text"))
+    finally:
+        app.auto_rf_loop_active, app.rx_decoding_active = saved
+        app.show_option_states()
+        app.show_decoding_state()
+        app._save_preferences = saved_prefs
+    check("Affichage par services : bouton P.AMP auto et boutons « Réception WEFAX » suivent l'état",
+          a1 is not None and a1 != a2 and a2 == saved[0] and top_off and top_on, str((a1, a2, top_off, top_on)))
+
+    from wefax_station.storage.portable import PortableWorkspaceManager
+    from wefax_station.app.station_view import ask_portable_root
+
+    check("Dossier portable inaccessible : la question à l'opérateur est fournie par l'interface (Tkinter branché)",
+          PortableWorkspaceManager.ask_root_folder is ask_portable_root)
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4325,6 +4389,7 @@ def main():
             test_2161,
             test_2162,
             test_2163,
+            test_2164,
             test_scan,
             test_ui,
         )

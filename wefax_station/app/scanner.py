@@ -3,13 +3,15 @@
 Séquence : _trigger_carrier_scan → _start_scan → [_scan_next → (thread) QSY + RFVerified705
 → _rf_prepared → _rf_begin_measure → _scan_measure ×6] × stations → _finish_scan
 → (thread) QSY final → _rf_final_complete → _rf_final_resume.
+
+2.15.14 — sans interface : minuteries, questions et affichage par les services de l'application
+(INTERFACE.md, section 2).
 """
 
 import queue
 import threading
 import time
 from datetime import datetime, timezone
-from tkinter import messagebox
 import numpy as np
 from wefax_station.core.stations import WEFAX_STATIONS
 from wefax_station.dsp.scan_diagnostics import assess_scan_audio
@@ -27,17 +29,17 @@ class ScannerMixin:
         if self.carrier_scan_active:
             return
         if not self.radio.handshake_ok or not self.audio_live_connected:
-            messagebox.showwarning(
+            self.notify_warning(
                 "Scan impossible", "Une liaison CAT vérifiée et un flux audio réel sont nécessaires."
             )
             return
         if self.rx_current_line > 25:
-            if not messagebox.askyesno(
+            if not self.ask_yes_no(
                 "Interruption de réception",
                 "Un seul récepteur : le scan interrompt la carte. Archiver le fragment puis tester toutes les fréquences ?",
             ):
                 return
-            self._finalize_completed_wefax_chart("Fragment avant scan")
+            self.finish_current_chart("Fragment avant scan")
         self._start_scan()
 
     def _start_scan(self):
@@ -138,7 +140,7 @@ class ScannerMixin:
                 arb.startup_survey_pending = False
                 arb.measure_quick(self.scan_station["id"], self._scan_next, label="SCAN")
             else:
-                self.root.after(10, self._scan_next)
+                self.call_later(10, self._scan_next)
             return
         self.set_busy_state(True, "SCAN : QSY / verification RF")
         auto = bool(self.auto_rf_loop_active)
@@ -154,7 +156,7 @@ class ScannerMixin:
                 self._prepare_rf(auto)
             except Exception as exc:
                 error = repr(exc)
-            self.ui_events.put(lambda e=error: self._rf_prepared(e))
+            self.run_on_ui_thread(lambda e=error: self._rf_prepared(e))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -172,7 +174,7 @@ class ScannerMixin:
         if error:
             self.log_event("RF_REJECT " + self.scan_station["id"] + " : " + error)
             self._rf_phase = "rejet"
-            self.root.after(50, self._scan_next)
+            self.call_later(50, self._scan_next)
             return
         self._sync_ui_from_hardware()
         self.scan_values = []
@@ -185,7 +187,7 @@ class ScannerMixin:
         self._wefax_scan_last = now
         self._rf_phase = "stabilisation"
         self.set_busy_state(True, "SCAN : RF relu conforme / stabilisation 1.8 s")
-        self.root.after(1800, lambda: self._rf_begin_measure())
+        self.call_later(1800, lambda: self._rf_begin_measure())
 
     def _rf_begin_measure(self):
         if getattr(self, "closing", False):
@@ -243,7 +245,7 @@ class ScannerMixin:
             f"center_candidate={r.get('center_candidate',False)} reasons={','.join(r.get('reasons',[])) or 'none'}"
         )
         if len(self.scan_values) < 6:
-            self.root.after(700, self._scan_measure)
+            self.call_later(700, self._scan_measure)
             return
         samples = self._scan_diag_samples
         mod = [v for v in samples if v.get("candidate")]
@@ -281,13 +283,13 @@ class ScannerMixin:
         arb = getattr(self, "hybrid_arbiter", None)
         if arb is not None:
             arb.record_wefax_scan(self.scan_station, tier, score if np.isfinite(score) else 0.0, proxy)
-        self._populate_freq_table()
+        self.refresh_station_table()
         self.log_event(
             f"SCAN {self.scan_station['id']} tier={tier} modulation={len(mod)}/6 "
             f"center={len(tones)}/6 stable_center={stable_center} status={status}"
             + ("" if tier == 3 else " ; WEFAX non identifie")
         )
-        self.root.after(50, self._scan_next)
+        self.call_later(50, self._scan_next)
 
     def _scan_wefax_signature(self):
         ring = getattr(self, "audio_long_ring", None)
@@ -365,7 +367,7 @@ class ScannerMixin:
                 self._prepare_rf(auto)
             except Exception as exc:
                 error = repr(exc)
-            self.ui_events.put(lambda e=error: self._rf_final_complete(best, e))
+            self.run_on_ui_thread(lambda e=error: self._rf_final_complete(best, e))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -380,15 +382,14 @@ class ScannerMixin:
         if error:
             self.log_event("RF_FINAL_REJECT : " + error)
             self.rx_decoding_active = False
-            self.btn_rx_start.set_state(False)
-            self.btn_top_rx.set_state(False)
+            self.show_decoding_state()
             self.connection_busy = False
             self.carrier_scan_active = False
             self.last_scan_request = time.monotonic()
             self.set_busy_state(False)
             return
         self.log_event("RF_FINAL_READY stabilisation 1.8s")
-        self.root.after(1800, lambda: self._rf_final_resume())
+        self.call_later(1800, lambda: self._rf_final_resume())
 
     def _rf_final_resume(self):
         if self.closing:
@@ -405,64 +406,27 @@ class ScannerMixin:
         self.last_scan_request = time.monotonic()
         self.set_busy_state(False)
         self.log_event("RF_FINAL_RESUME profil verifie ; attente confirmation WEFAX")
-        self.root.after(1500, lambda: self._check_audio_passband("WEFAX"))
+        self.call_later(1500, lambda: self._check_audio_passband("WEFAX"))
 
-    def _check_day_night_schedule(self):
-        utc_h = datetime.now(timezone.utc).hour
-        if 6 <= utc_h < 18:
-            self.lbl_daynight_badge.config(text=f"☀️ JOUR UTC ({utc_h:02d}h)", bg="#0284c7")
-        else:
-            self.lbl_daynight_badge.config(text=f"🌙 NUIT UTC ({utc_h:02d}h)", bg="#4338ca")
-        self._sync_ui_from_hardware()
-
-    def _toggle_auto_daynight(self):
-        self.auto_day_night_active = not self.auto_day_night_active
-        self.btn_daynight.set_state(self.auto_day_night_active)
-
-    # ------------------------------------------------ table des stations
-    def _populate_freq_table(self):
-        for item in self.tree_freqs.get_children():
-            self.tree_freqs.delete(item)
-        offset = self.radio.usb_dial_offset_khz if self.apply_usb_offset.get() else 0.0
-        for st in WEFAX_STATIONS:
-            dial = st["freq"] + offset
-            snr_val = self.station_snr_map.get(st["id"], "-- dB")
-            self.tree_freqs.insert(
-                "",
-                "end",
-                iid=st["id"],
-                values=(st["id"], st["station"], f"{st['freq']:.1f}", f"{dial:.2f}", st["period"], snr_val),
-            )
-        self._highlight_station()
-
-    def _highlight_station(self):
-        if not hasattr(self, "tree_freqs"):
-            return
-        self.tree_freqs.tag_configure(
-            "active_station", background="#155e75", foreground="#ffffff", font=("Segoe UI", 9, "bold")
-        )
-        for item in self.tree_freqs.get_children():
-            self.tree_freqs.item(
-                item, tags=("active_station",) if item == self.radio.active_station_id else ()
-            )
-
-    def _on_station_row_clicked(self, event=None):
+    # ------------------------------------------------ choix d'une station par l'opérateur
+    def select_wefax_station(self, station_id):
+        """QSY demandé par l'opérateur (clic dans la table des stations). Une carte en cours est d'abord
+        archivée, avec son accord."""
         if self.connection_busy or self.carrier_scan_active:
             return
         if self.rx_current_line > 25:
-            if not messagebox.askyesno(
-                "Changement de fréquence", "Archiver la carte partielle avant le changement ?"
-            ):
+            if not self.ask_yes_no("Changement de fréquence", "Archiver la carte partielle avant le changement ?"):
                 return
-            self._finalize_completed_wefax_chart("QSY manuel")
+            self.finish_current_chart("QSY manuel")
             self.rx_current_line = 0
             self.rx_sheet_initialized_for_live = False
-        sel = self.tree_freqs.selection()
-        if not sel:
-            return
         for st in WEFAX_STATIONS:
-            if st["id"] == sel[0]:
+            if st["id"] == station_id:
                 self.radio.set_wefax_frequency(st["freq"], self.apply_usb_offset.get())
                 self._sync_ui_from_hardware()
-                self._refresh_canvas()
+                self.refresh_image_view()
                 break
+
+    def continue_scan(self):
+        """Passe à la fréquence suivante du scan en cours (contrat INTERFACE.md)."""
+        return self._scan_next()

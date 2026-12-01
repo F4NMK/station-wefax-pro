@@ -618,6 +618,25 @@ class CanvasViewMixin:
         self._refresh_canvas()
 
     # ------------------------------------------------------- QTH et ROI
+    def _validate_margin_shift(self, mx: int):
+        self.set_busy_state(True, "RECALAGE MARGE...")
+        try:
+            mx = int(mx) % self.raw_wefax_img.shape[1]
+            self.raw_wefax_img = np.roll(self.raw_wefax_img, -mx, axis=1)
+            self._roll_confidence(-mx)
+            self.processed_wefax_img = np.roll(self.processed_wefax_img, -mx, axis=1)
+            self.line_phase_offset_px = (self.line_phase_offset_px + mx) % self.raw_wefax_img.shape[1]
+            self.auto_margin_locked_for_chart = True
+            self.pending_margin_x = None
+            self.canvas_tool_mode = "NONE"
+            self.btn_mode_margin.set_state(False)
+            self._apply_full_restoration()
+            self.log_event(
+                f"✅ Marge manuelle recalée (-{mx} px) et phase verrouillée pour la suite de la carte."
+            )
+        finally:
+            self.set_busy_state(False)
+
     def _recompute_roi_from_qth(self):
         ih, iw = self.raw_wefax_img.shape[:2]
         qx, qy = int(iw * self.qth_rel_pos[0]), int(ih * self.qth_rel_pos[1])

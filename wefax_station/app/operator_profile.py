@@ -303,6 +303,10 @@ class OperatorProfileMixin:
         except Exception as exc:
             self.log_event("Préférences opérateur ignorées : " + repr(exc))
 
+    def save_preferences(self):
+        """Service : réglages de l'opérateur enregistrés."""
+        return self._save_preferences()
+
     def _save_preferences(self):
         if not hasattr(self, "config_path"):
             return

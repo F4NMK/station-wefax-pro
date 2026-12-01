@@ -348,7 +348,7 @@ class LayoutMixin:
             relief="raised",
         )
         self.btn_auto_restore.grid(row=0, column=6, padx=3)
-        self.btn_auto_restore.grid_remove()  # caché par défaut ; affiché par _update_auto_btn()
+        self.btn_auto_restore.grid_remove()  # caché par défaut ; affiché par show_auto_button()
 
         box = tk.Frame(self.diagnostics_window, bg="#0b1424", padx=8, pady=8)
         box.pack(fill="both", expand=True)

@@ -146,7 +146,7 @@ def main():
         ("10_diagnostics", app._show_diagnostics),
         ("11_aide", app._general_help),
         ("12_winlink", getattr(app, "_open_winlink_desk", lambda: None)),
-        ("13_sources", lambda: app.schedule_planner.open_sources_window(refresh=False)),
+        ("13_sources", lambda: app.show_sources_window(refresh=False)),
         ("14_correction_geometrie", app._geometry_dialog),
     ]
     real_launch = getattr(app, "_wl_launch_express", None)

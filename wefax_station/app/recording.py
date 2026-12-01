@@ -171,6 +171,14 @@ class RecordingMixin:
             on = self.audio_recorder.active
             self.btn_rec.configure(text="⏺ REC ON" if on else "⏺ REC", bg="#b91c1c" if on else "#334155")
 
+    def recording_chart_started(self):
+        """Service : START reçu (enregistrement audio automatique, si l'option est cochée)."""
+        return self._auto_record_chart_start()
+
+    def recording_chart_ended(self, reason):
+        """Service : carte terminée (fin de l'enregistrement automatique)."""
+        return self._auto_record_chart_end(reason)
+
     def _auto_record_chart_start(self):
         if self.auto_record_var.get() and not self.audio_recorder.active and self.audio_live_connected:
             self._start_recording("Automatique : APT START")

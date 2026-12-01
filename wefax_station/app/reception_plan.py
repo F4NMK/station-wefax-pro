@@ -139,7 +139,7 @@ class ReceptionPlanMixin:
         """Bouton « Stations » de l'écran principal : montre le choix opérateur en cours.
 
         Synchronise aussi le bouton ⟳ Auto (2.13.0) : un choix de station active
-        operator_choice sans changer requested_mode, donc _update_auto_btn doit être
+        operator_choice sans changer requested_mode, donc show_auto_button doit être
         appelé ici pour que le bouton orange apparaisse / disparaisse correctement.
         """
         btn = getattr(self, "btn_stations", None)
@@ -155,8 +155,8 @@ class ReceptionPlanMixin:
         except Exception:
             pass
         # Synchroniser le bouton ⟳ Auto avec l'état du choix de station
-        if hasattr(self, "_update_auto_btn"):
-            self._update_auto_btn()
+        if hasattr(self, "show_auto_button"):
+            self.show_auto_button()
 
     # ------------------------------------------------------------- actions
     def _tune_from_tree(self, tree):
