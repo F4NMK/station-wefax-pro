@@ -18,6 +18,13 @@ from wefax_station.dsp.scan_diagnostics import assess_scan_audio
 from wefax_station.radio.rf_verify import RFVerified705
 
 SCAN_REFERENCE_PAMP = 1  # 2.9.0 : P.AMP de référence pendant les mesures du scan
+# 2.16.3 — familles dont les fréquences diffusent le même programme au même moment. Vérifié dans les
+# journaux F4NMK du 01/12 : DDH3 et DDK3 « WEFAX probable » ensemble à 07:08 et 16:45, DDK3 et DDK6 à 10:45
+# et 11:16. Pour ces familles, entre deux fréquences sœurs, la plus forte donne la même carte, plus propre.
+SIMULCAST_FAMILIES = ("DWD",)
+SISTER_MARGIN_DB = 8.0  # écart de niveau (proxy, dB) qui justifie de préférer la sœur la plus forte
+CARRIER_MIN_CONTRAST_DB = 30.0  # porteuse blanche de la station : raie nette au-dessus du bruit
+CARRIER_TOL_HZ = 40.0
 from wefax_station.dsp.wefax_signature import wefax_signature
 
 
@@ -257,6 +264,13 @@ class ScannerMixin:
             if tier == 2
             else float(np.median([v["center_prominence_db"] for v in tones])) if tier == 1 else float("-inf")
         )
+        # 2.16.3 — porteuse blanche de la station (entre deux cartes, l'émetteur reste sur le blanc,
+        # 1900 Hz + demi-shift) : la station est sur l'air, même sans modulation à cet instant. Le 01/12 à
+        # 17:03, DDK3 (S9+, raie à 2320 Hz à +48 dB) était classé « rien » et le scan a pris DDH3, faible.
+        carrier = self._scan_station_carrier(samples)
+        if tier == 0 and len(carrier) >= 4:
+            tier = 1
+            score = float(np.median([v["proxy_db"] for v in carrier]))
         # Niveau 3 : structure WEFAX reconnue selon la spécification (continuité de ligne à 120 l/min,
         # START/STOP/phasage) sur les 4 dernières secondes. Une raie fixe ou un brouilleur n'y parvient pas.
         sig = self._scan_wefax_signature()
@@ -275,8 +289,13 @@ class ScannerMixin:
         status = {0: "non confirme", 1: "1900 a confirmer", 2: "modulation compatible?", 3: "WEFAX reconnu"}[
             tier
         ]
+        if tier == 1 and len(carrier) >= 4:
+            status = "porteuse de la station"
         valid = [v["proxy_db"] for v in samples if v.get("proxy_db") is not None]
         proxy = float(np.median(valid)) if valid else None
+        levels = getattr(self, "_scan_levels", {})
+        levels[self.scan_station["id"]] = proxy
+        self._scan_levels = levels
         self.station_snr_map[self.scan_station["id"]] = (
             f"{proxy:+.1f} / {status}" if proxy is not None else "audio indisponible"
         )
@@ -290,6 +309,44 @@ class ScannerMixin:
             + ("" if tier == 3 else " ; WEFAX non identifie")
         )
         self.call_later(50, self._scan_next)
+
+    def _scan_station_carrier(self, samples):
+        """Mesures où une raie fixe et nette se trouve sur le blanc de la station (1900 Hz + demi-shift)."""
+        shift = 850.0 if self.scan_station.get("family") == "DWD" else 800.0
+        white = 1900.0 + shift / 2.0
+        return [
+            v
+            for v in samples
+            if v.get("peak_hz") is not None
+            and v.get("proxy_db") is not None
+            and abs(float(v["peak_hz"]) - white) <= CARRIER_TOL_HZ
+            and float(v.get("peak_contrast_db") or 0.0) >= CARRIER_MIN_CONTRAST_DB
+            and float(v.get("clip_ratio") or 0.0) <= 0.01
+        ]
+
+    def _strongest_sister(self, best, eligible, ranks):
+        """2.16.3 — même programme sur plusieurs fréquences : la sœur nettement plus forte, sinon None."""
+        if best is None or ranks.get(best[1]["id"], 0) >= 3:
+            return None  # structure WEFAX reconnue : on ne quitte pas une carte identifiée
+        fam = best[1].get("family")
+        if fam not in SIMULCAST_FAMILIES:
+            return None
+        levels = getattr(self, "_scan_levels", {})
+        ref = levels.get(best[1]["id"])
+        if ref is None:
+            return None
+        sisters = [
+            r
+            for r in eligible
+            if r is not best
+            and r[1].get("family") == fam
+            and ranks.get(r[1]["id"], 0) >= 1
+            and levels.get(r[1]["id"]) is not None
+        ]
+        if not sisters:
+            return None
+        top = max(sisters, key=lambda r: levels[r[1]["id"]])
+        return top if levels[top[1]["id"]] >= ref + SISTER_MARGIN_DB else None
 
     def _scan_wefax_signature(self):
         ring = getattr(self, "audio_long_ring", None)
@@ -332,6 +389,15 @@ class ScannerMixin:
                     f"SCAN_PREFERENCE {old_best[1]['id']} (rang {ranks.get(old_best[1]['id'], 0)}, sans modulation WEFAX) "
                     f"écarté : carte {pref} au programme, retour sur {best[1]['id']}"
                 )
+        sister = self._strongest_sister(best, eligible, ranks)
+        if sister is not None:
+            lv = getattr(self, "_scan_levels", {})
+            self.log_event(
+                f"SCAN_SISTER {sister[1]['id']} ({lv[sister[1]['id']]:+.1f} dB, rang {ranks.get(sister[1]['id'], 0)}) "
+                f"retenu au lieu de {best[1]['id']} ({lv[best[1]['id']]:+.1f} dB, rang {ranks.get(best[1]['id'], 0)}) : "
+                "même programme, signal nettement plus fort"
+            )
+            best = sister
         # 2.9.3 — contrôle limité à une famille (Athènes) : l'arbitre en tient compte
         fams = {r[1].get("family") for r in eligible}
         if arb is not None and len(fams) == 1 and hasattr(arb, "note_family_scan"):

@@ -4330,6 +4330,73 @@ def test_2165(app, root):
           str({k: res.get(k) for k in ("history", "history_row", "consult", "back_to_live")}))
 
 
+def test_2166(app, root):
+    """2.16.3 — choix de la fréquence : sœur DWD la plus forte, porteuse blanche reconnue, retour après contrôle."""
+    print("2.16.3 — choix de la fréquence la plus forte (01/12, cartes exécrables sur DDH3 puis GYA3)")
+    from wefax_station.core.stations import WEFAX_STATIONS
+
+    st = {s["id"]: s for s in WEFAX_STATIONS}
+    arb = app.hybrid_arbiter
+    saved_station = getattr(app, "scan_station", None)
+    saved_levels = dict(getattr(app, "_scan_levels", {}))
+    try:
+        # mesures réelles de DDK3 à 17:03 : raie fixe à 2320 Hz, +48 dB au-dessus du bruit, proxy +25 dB
+        app.scan_station = st["DDK3"]
+        smp = [dict(peak_hz=2320.0, peak_contrast_db=47.8, proxy_db=25.5, clip_ratio=0.0,
+                    reasons=["steady_tone_unidentified"]) for _ in range(6)]
+        noise = [dict(peak_hz=1610.0, peak_contrast_db=12.0, proxy_db=2.0, clip_ratio=0.0) for _ in range(6)]
+        app.scan_station = st["GYA3"]
+        gya_white = [dict(v, peak_hz=2300.0) for v in smp]
+        n_gya = len(app._scan_station_carrier(gya_white))
+        app.scan_station = st["DDK3"]
+        check("Porteuse blanche de la station reconnue (DDK3 : 2320 Hz à +48 dB ; Northwood : 2300 Hz), pas le bruit",
+              len(app._scan_station_carrier(smp)) == 6 and not app._scan_station_carrier(noise) and n_gya == 6,
+              f"DDK3 {len(app._scan_station_carrier(smp))}/6 · bruit {len(app._scan_station_carrier(noise))} · GYA3 {n_gya}")
+        ddh3, ddk3, ddk6, gya3 = (9.0, st["DDH3"]), (25.5, st["DDK3"]), (3.0, st["DDK6"]), (12.0, st["GYA3"])
+        app._scan_levels = {"DDH3": 13.3, "DDK3": 25.5, "DDK6": 2.0, "GYA3": 30.0, "GYA4": 2.0}
+        ranks = {"DDH3": 2, "DDK3": 1, "DDK6": 0, "GYA3": 2, "GYA4": 1}
+        r1 = app._strongest_sister(ddh3, [ddh3, ddk3, ddk6], ranks)
+        app._scan_levels["DDK3"] = 18.0
+        r2 = app._strongest_sister(ddh3, [ddh3, ddk3, ddk6], ranks)
+        app._scan_levels["DDK3"] = 25.5
+        r3 = app._strongest_sister(ddh3, [ddh3, ddk3, ddk6], dict(ranks, DDH3=3))
+        r4 = app._strongest_sister(ddh3, [ddh3, ddk6], ranks)
+        app._scan_levels["GYA4"] = 40.0
+        r5 = app._strongest_sister(gya3, [gya3, (5.0, st["GYA4"])], ranks)
+        check("Même programme DWD : DDK3 (+25 dB) préféré à DDH3 (+13 dB) ; pas pour 5 dB d'écart, ni contre une "
+              "carte reconnue, ni vers une fréquence muette, ni hors DWD",
+              r1 is ddk3 and r2 is None and r3 is None and r4 is None and r5 is None,
+              f"{r1 and r1[1]['id']} {r2} {r3} {r4} {r5}")
+    finally:
+        app.scan_station = saved_station
+        app._scan_levels = saved_levels
+    # contrôle des autres fréquences : sans rien trouver, retour sur la fréquence de départ
+    radio = app.radio
+    saved = (radio.handshake_ok, app.audio_live_connected, app.carrier_scan_active, app.connection_busy,
+             radio.actual_freq_khz, getattr(app, "scan_origin", None), arb.wefax_guard_until_mono,
+             getattr(app, "scan_candidates", []), getattr(app, "scan_results", []))
+    origins = []
+    try:
+        app.continue_scan = lambda: origins.append(app.scan_origin)
+        app.set_busy_state = lambda *a, **k: None
+        for code in ("CONTROLE", "AVANT"):
+            radio.handshake_ok, app.audio_live_connected = True, True
+            app.carrier_scan_active = app.connection_busy = False
+            radio.actual_freq_khz = 3855.0
+            arb.trigger_targeted_wefax_prescan("GYA", code, "maintenant", force=True)
+    finally:
+        app.__dict__.pop("continue_scan", None)
+        app.__dict__.pop("set_busy_state", None)
+        (radio.handshake_ok, app.audio_live_connected, app.carrier_scan_active, app.connection_busy,
+         radio.actual_freq_khz, app.scan_origin, arb.wefax_guard_until_mono, app.scan_candidates,
+         app.scan_results) = saved
+        arb.deliberate_wefax_scan_authorized = False
+        app.set_busy_state(False)
+    check("Contrôle de Northwood parti de DDH3 sans rien trouver : retour sur 3855 kHz (et non GYA3) ; "
+          "avant une carte de Northwood, fréquence de la famille",
+          len(origins) == 2 and origins[0] == 3855.0 and origins[1] in (8040.0, 4610.0), str(origins))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4431,6 +4498,7 @@ def main():
             test_2163,
             test_2164,
             test_2165,
+            test_2166,
             test_scan,
             test_ui,
         )

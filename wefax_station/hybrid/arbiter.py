@@ -690,7 +690,10 @@ class HybridModeArbiter:
             default_freq = 8105.0 if is_day else 4481.0
         else:
             default_freq = 8040.0 if is_day else 4610.0
-        self.app.scan_origin = default_freq
+        # 2.16.3 — contrôle des autres fréquences (CONTROLE) : sans émission reconnue, on revient d'où l'on
+        # vient. Le 01/12 à 17:11, le contrôle de GYA parti de DDH3 n'a rien trouvé et a laissé le poste sur
+        # GYA3 (fréquence par défaut de la famille contrôlée), faible ce soir-là.
+        self.app.scan_origin = cur_f if (code == "CONTROLE" and cur_f) else default_freq
         self.app.scan_offset = bool(self.app.apply_usb_offset.get())
         # 2.15.6 — une bande après l'autre, en partant de celle du poste
         from wefax_station.core.band_order import order_by_band
@@ -1729,7 +1732,7 @@ class HybridModeArbiter:
         status = {
             3: "carte reconnue",
             2: "modulation compatible",
-            1: "porteuse 1900 Hz",
+            1: "porteuse seule",
             0: "rien d'exploitable",
         }
         self.prop.update(

@@ -1,3 +1,23 @@
+# Version 2.16.3 (01/12/2026) — cartes exécrables : la station la plus forte, pas la première venue
+
+Demande de F4NMK (« vérifies la qualité des images reçues et vois pourquoi elles sont exécrables »).
+Journaux du 01/12 lus sans rien modifier : la cause est le choix de la fréquence, pas le traitement d'image.
+
+* **Fréquences sœurs DWD** : DDH3, DDK3 et DDK6 diffusent le même programme au même moment (vérifié dans les
+  journaux du 01/12 : DDH3 et DDK3 reconnues ensemble à 07:08 et 16:45, DDK3 et DDK6 à 10:45 et 11:16). Le
+  scan garde désormais la sœur nettement plus forte (≥ 8 dB) quand aucune carte n'est encore reconnue.
+  À 17:03, DDK3 (S9+, +25 dB) avait été écarté au profit de DDH3 (+13 dB, carte de 16:43 tachée).
+  Pour Northwood et Athènes, faute de vérification équivalente, rien ne change.
+* **Porteuse blanche** : une raie fixe et nette sur le blanc de la station (1900 Hz + demi-shift, 2325 Hz
+  pour le DWD), émise entre deux cartes, compte maintenant comme « porteuse de la station » (rang 1) et non
+  plus comme « rien ».
+* **Contrôle des autres fréquences** (« aucune carte depuis 8 min ») : s'il ne trouve rien, le poste revient
+  sur la fréquence de départ. À 17:11, le contrôle de Northwood parti de DDH3 avait laissé le poste sur GYA3
+  (fréquence par défaut de la famille), faible ce soir-là : carte de 17:12 à SNR 0 à 8 dB.
+* Traitement d'image vérifié au banc HF simulé (corrélation carte restaurée / émise, 2 tirages) : 0 dB
+  0,35 → 0,84 ; 3 dB 0,54 → 0,91 ; 6 dB 0,70 → 0,94. La restauration améliore nettement les cartes faibles :
+  elle n'est pas en cause et reste inchangée. Mesures sur simulateur uniquement.
+
 # Version 2.16.2 (01/12/2026) — interface Qt : historique et consultation des cartes
 
 * **Historique** (bouton « 🗂 Historique ») : cartes du jour UTC, la plus récente d'abord, avec heure, station,
