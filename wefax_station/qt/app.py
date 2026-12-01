@@ -1,4 +1,5 @@
-"""Station WEFAX Pro — fenêtre Qt (PySide6), sur le même moteur que la version Tkinter (2.16.0).
+"""Station WEFAX Pro — fenêtre Qt (PySide6), sur le même moteur que la version Tkinter (2.16.0 ; 2.17.0 : menus
+et toutes les fenêtres secondaires).
 
 L'application Qt réunit les mixins de logique (app/station_core.py, chart_stamp.py, operator_profile.py,
 radio_link.py, scanner.py, reception.py, spectral_watch.py), sans aucun widget Tkinter, et la vue Qt
@@ -11,6 +12,7 @@ import os
 import sys
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -25,16 +27,19 @@ from PySide6.QtWidgets import (
 
 from wefax_station.app.archive_access import ArchiveAccessMixin
 from wefax_station.app.audio_recording import AudioRecordingMixin
+from wefax_station.app.bulletin_compose import BulletinComposeMixin
 from wefax_station.app.chart_stamp import ChartStampMixin
 from wefax_station.app.operator_profile import OperatorProfileMixin
 from wefax_station.app.radio_link import RadioLinkMixin
 from wefax_station.app.reception import ReceptionMixin
 from wefax_station.app.scanner import ScannerMixin
 from wefax_station.app.spectral_watch import SpectralWatchMixin
+from wefax_station.app.station_actions import RECEPTION_MODES, QSY_POLICIES, StationActionsMixin
 from wefax_station.app.station_core import StationCoreMixin
+from wefax_station.app.winlink_link import WinlinkLinkMixin
 from wefax_station.qt.view import QtViewMixin
 from wefax_station.qt.widgets import STYLE, BargraphWidget, ChartView, SpectrumWidget, VfoHeader
-from wefax_station.version import SOFTWARE_BRAND, SOFTWARE_VERSION
+from wefax_station.version import SOFTWARE_BRAND
 
 
 class StationWindow(QMainWindow):
@@ -43,7 +48,8 @@ class StationWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.station = None
-        self.setWindowTitle(f"{SOFTWARE_BRAND} {SOFTWARE_VERSION} — interface Qt (aperçu)")
+        self.setWindowTitle(f"{SOFTWARE_BRAND} — interface Qt")
+        self.dialogs = {}
         self.resize(1400, 900)
         central = QWidget()
         lay = QVBoxLayout(central)
@@ -94,6 +100,17 @@ class StationWindow(QMainWindow):
         self.lbl_consult.hide()
         self.btn_live.hide()
         lay.addLayout(consult)
+        wl = QHBoxLayout()  # 2.17.0 — bandeau de session Winlink (poste libéré pour VARA HF)
+        self.lbl_winlink = QLabel("")
+        self.lbl_winlink.setWordWrap(True)
+        self.lbl_winlink.setStyleSheet("background:#0b1324; color:#e2e8f0; border:1px solid #334155; padding:8px;")
+        self.btn_winlink_end = QPushButton("⏹  Terminer la session Winlink (retour météo)")
+        self.btn_winlink_end.setStyleSheet("background:#047857; color:#fff; font-weight:bold;")
+        wl.addWidget(self.lbl_winlink, 1)
+        wl.addWidget(self.btn_winlink_end)
+        self.lbl_winlink.hide()
+        self.btn_winlink_end.hide()
+        lay.addLayout(wl)
         self.chart = ChartView()
         middle = QHBoxLayout()
         middle.addWidget(self.chart, 1)
@@ -113,6 +130,7 @@ class StationWindow(QMainWindow):
         side_box = QWidget()
         side_box.setLayout(side)
         side_box.setFixedWidth(380)
+        self.side_box = side_box
         middle.addWidget(side_box, 0)
         lay.addLayout(middle, 1)
 
@@ -167,6 +185,8 @@ class StationWindow(QMainWindow):
         self.btn_history.clicked.connect(self._history_dialog)
         self.btn_last.clicked.connect(lambda: station.consult_last_chart())
         self.btn_live.clicked.connect(lambda: station.show_live_view())
+        self.btn_winlink_end.clicked.connect(self._winlink_end_from_banner)
+        self.build_menus()
 
     def _history_dialog(self):
         from wefax_station.qt.history import HistoryDialog
@@ -196,6 +216,296 @@ class StationWindow(QMainWindow):
         except Exception as exc:
             self.station.log_event(f"Dossier des cartes : {exc!r}")
 
+    # ------------------------------------------------------------------ menus (2.17.0, comme la version Tkinter)
+    def build_menus(self):
+        st = self.station
+        bar = self.menuBar()
+        bar.clear()
+        self.actions = {}
+
+        def act(menu, key, text, fn, shortcut=None, checkable=False, checked=False):
+            a = QAction(text, self)
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+            if checkable:
+                a.setCheckable(True)
+                a.setChecked(bool(checked))
+                a.toggled.connect(lambda on: fn(on))
+            else:
+                a.triggered.connect(lambda _=False: fn())
+            menu.addAction(a)
+            self.actions[key] = a
+            return a
+
+        m = bar.addMenu("Réception")
+        act(m, "one_click", "Démarrer en auto (connexion et meilleure fréquence)", st._one_click)
+        act(m, "resume", "Reprendre en milieu de carte", st._resume_midchart)
+        m.addSeparator()
+        act(m, "scan", "Chercher la meilleure fréquence des cartes (scan WEFAX)", st._trigger_carrier_scan)
+        act(m, "stations", "Résultats du dernier scan / choisir la fréquence…", self.open_stations)
+        act(m, "quality", "Qualité des cartes par fréquence et par heure…", self.open_quality)
+        m.addSeparator()
+        mode = m.addMenu("Mode de réception")
+        group = QActionGroup(self)
+        self.mode_actions = {}
+        for value, label in RECEPTION_MODES:
+            a = QAction(label, self, checkable=True)
+            a.setChecked(st.reception_mode() == value)
+            a.triggered.connect(lambda _=False, v=value: st.set_reception_mode(v))
+            group.addAction(a)
+            mode.addAction(a)
+            self.mode_actions[value] = a
+        mode.aboutToShow.connect(self._sync_mode_menu)
+        rec = m.addMenu("Enregistrement audio")
+        act(rec, "rec", "Démarrer / arrêter l'enregistrement", st._toggle_recording)
+        act(rec, "auto_rec", "Enregistrer automatiquement chaque carte (START → fin)",
+            lambda on: (st.auto_record_var.set(bool(on)), st.save_preferences()), checkable=True, checked=st.auto_record_var.get())
+        rec.addSeparator()
+        act(rec, "replay", "Rejouer un enregistrement WAV dans le décodeur…", self._replay_dialog)
+        act(rec, "stop_replay", "Arrêter la relecture", lambda: st._stop_replay("Arrêt opérateur"))
+        rec.addSeparator()
+        act(rec, "rec_dir", "Ouvrir le dossier des enregistrements", lambda: st.open_path(st._recordings_dir()))
+
+        m = bar.addMenu("Cartes")
+        act(m, "live", "Réception directe", st.show_live_view)
+        act(m, "last", "Dernière carte reçue", st.consult_last_chart)
+        act(m, "history", "Historique…", self._history_dialog)
+        m.addSeparator()
+        act(m, "open_image", "Ouvrir une image…", self.open_image)
+        act(m, "export", "Exporter en PNG…", self.export_png)
+        act(m, "web", "Télécharger la carte Web (Internet)", lambda: st.download_web_chart())
+        m.addSeparator()
+        act(m, "auto_geom", "Recaler automatiquement (marge et inclinaison)", self.auto_geometry)
+        act(m, "geometry", "Corriger à la main (marge, inclinaison, rotation)…", self.geometry_dialog)
+        act(m, "rot_left", "Tourner de 90° à gauche", lambda: st.rotate_view(-1))
+        act(m, "rot_right", "Tourner de 90° à droite", lambda: st.rotate_view(1))
+        m.addSeparator()
+        act(m, "raw", "Afficher l'image brute (décodée, sans restauration)",
+            lambda on: st.show_display_mode("RAW" if on else "PROCESSED"), checkable=True, checked=getattr(st, "display_mode", "") == "RAW")
+        act(m, "dashboard", "Replier le tableau de bord (carte agrandie)", self.toggle_dashboard, "F9", checkable=True)
+        act(m, "fullscreen", "Plein écran", self.toggle_fullscreen, "F11")
+        act(m, "archives", "Dossier des cartes", self._open_archives)
+
+        m = bar.addMenu("Bulletins")
+        act(m, "teleprinter", "Téléscripteur RTTY / NAVTEX (direct et bulletins reçus)", self.open_teleprinter)
+        act(m, "desk", "Météo && bulletin (réceptions, analyse, rédaction)", self.open_bulletin_desk)
+        act(m, "report", st.report_label() + " (1 clic)", self.one_click_report)
+        m.addSeparator()
+        act(m, "sources", "Programmes : sources officielles (télécharger et comparer)…", lambda: st.show_sources_window(refresh=True))
+
+        m = bar.addMenu("Winlink")
+        act(m, "winlink", "Assistant Winlink par VARA HF…", self.open_winlink)
+
+        m = bar.addMenu("Réglages")
+        act(m, "set_radio", "Radio…", lambda: self.open_settings("RADIO"))
+        act(m, "set_image", "Image…", lambda: self.open_settings("IMAGE"))
+        act(m, "set_op", "Opérateur && observations…", lambda: self.open_settings("METEO"))
+        act(m, "set_plan", "Plan de réception (bulletins à recevoir, veille)…", lambda: self.open_settings("PLAN"))
+        m.addSeparator()
+        qsy = m.addMenu("Nouveau scan quand le signal se perd")
+        group = QActionGroup(self)
+        for val in QSY_POLICIES:
+            a = QAction(val, self, checkable=True)
+            a.setChecked(st.qsy_policy.get() == val)
+            a.triggered.connect(lambda _=False, v=val: (st.qsy_policy.set(v), st.save_preferences()))
+            group.addAction(a)
+            qsy.addAction(a)
+        act(m, "sleep", "Empêcher la mise en veille de l'ordinateur",
+            lambda on: (st.prevent_sleep.set(bool(on)), st.save_preferences()), checkable=True, checked=st.prevent_sleep.get())
+        planner = getattr(st, "schedule_planner", None)
+        act(m, "net", "Autoriser l'accès Internet (horaires, cartes Web)", self._net_toggled, checkable=True,
+            checked=not getattr(planner, "network_cut_off_manual", False))
+        m.addSeparator()
+        act(m, "diag", "Diagnostics", self.open_diagnostics)
+        act(m, "csv", "Ouvrir le journal (CSV)", lambda: st.open_path(st.csv_path))
+        act(m, "archive_dir", "Ouvrir le dossier des archives", lambda: st.open_path(st.portable_ws.root_dir))
+
+        m = bar.addMenu("Aide")
+        act(m, "help", "Sommaire et recherche", lambda: self.open_help("demarrage"), "F1")
+        act(m, "guide", "Guide illustré (français / English)", st.open_illustrated_guide)
+        act(m, "help_ind", "Lire les indicateurs", lambda: self.open_help("spectre"))
+        act(m, "help_prog", "Prochaine carte / programme UTC", lambda: self.open_help("programmes"))
+        act(m, "help_rel", "Indices de qualité et choix de fréquence", self._reliability_help)
+        m.addSeparator()
+        act(m, "about", "À propos de Station WEFAX PRO…", self.open_about)
+
+    def _sync_mode_menu(self):
+        a = self.mode_actions.get(self.station.reception_mode())
+        if a is not None:
+            a.setChecked(True)
+
+    def _net_toggled(self, on):
+        planner = getattr(self.station, "schedule_planner", None)
+        if planner is not None:
+            planner.set_manual_network_cutoff(not on)
+            self.station._sync_ui_from_hardware()
+
+    def _reliability_help(self):
+        from wefax_station.weather.reliability import WeatherReliabilityEstimator
+
+        self.station.notify_info("Indices de qualité et choix de la fréquence", WeatherReliabilityEstimator.HELP_TEXT_FR)
+
+    # ------------------------------------------------------------------ fenêtres secondaires (une seule de chaque)
+    def _dialog(self, key, factory):
+        d = self.dialogs.get(key)
+        try:
+            if d is not None and d.isVisible():
+                d.raise_()
+                d.activateWindow()
+                return d
+        except RuntimeError:  # fenêtre détruite
+            pass
+        d = factory()
+        d.setAttribute(Qt.WA_DeleteOnClose, False)
+        self.dialogs[key] = d
+        d.show()
+        return d
+
+    def open_stations(self):
+        from wefax_station.qt.dialogs import StationsDialog
+
+        return self._dialog("stations", lambda: StationsDialog(self.station, self))
+
+    def open_quality(self):
+        from wefax_station.qt.dialogs import TextDialog
+
+        return self._dialog("quality", lambda: TextDialog("Qualité des cartes par fréquence et par heure",
+                                                           self.station.history_quality_text, self, size=(780, 580)))
+
+    def open_diagnostics(self):
+        from wefax_station.qt.dialogs import TextDialog
+
+        st = self.station
+        return self._dialog("diagnostics", lambda: TextDialog(
+            "Diagnostics — état de la station", st.diagnostics_text, self, size=(900, 520), refresh_ms=2000,
+            buttons=(("Ouvrir le journal (CSV)", lambda: st.open_path(st.csv_path)),
+                     ("Journal tournant", lambda: st.open_path(st.portable_ws.reception_day_dir() / "journaux")),
+                     ("Recharger les horaires", st._reload_schedules)),
+        ))
+
+    def open_settings(self, tab="RADIO"):
+        from wefax_station.qt.settings import SettingsDialog
+
+        d = self._dialog("settings", lambda: SettingsDialog(self.station, self, tab))
+        d.select(tab)
+        return d
+
+    def open_teleprinter(self, doc_id=None):
+        from wefax_station.qt.bulletins import TeleprinterDialog
+
+        d = self._dialog("teleprinter", lambda: TeleprinterDialog(self.station, self))
+        if doc_id is not None:
+            d.show_document(doc_id)
+        return d
+
+    def open_bulletin_desk(self):
+        from wefax_station.qt.bulletins import BulletinDeskDialog
+
+        return self._dialog("desk", lambda: BulletinDeskDialog(self.station, self))
+
+    def open_winlink(self):
+        from wefax_station.qt.winlink import WinlinkDialog
+
+        d = self._dialog("winlink", lambda: WinlinkDialog(self.station, self))
+        d.update_steps()
+        return d
+
+    def open_help(self, topic="demarrage"):
+        from wefax_station.qt.dialogs import HelpDialog
+
+        d = self._dialog("help", lambda: HelpDialog(self.station, self, topic))
+        d.show_topic(topic)
+        return d
+
+    def open_about(self):
+        from wefax_station.qt.dialogs import AboutDialog
+
+        return self._dialog("about", lambda: AboutDialog(self))
+
+    def open_sources(self):
+        from wefax_station.qt.dialogs import SourcesDialog
+
+        d = self._dialog("sources", lambda: SourcesDialog(self.station, self))
+        d.fill()
+        return d
+
+    def one_click_report(self):
+        st = self.station
+        path = st.hybrid_arbiter.generate_adrasec_orsec_report_1click()
+        st.notify_info(st.report_label() + " généré", f"Bulletin de situation avec indice de fiabilité enregistré dans :\n\n{path}")
+        return path
+
+    # ------------------------------------------------------------------ cartes
+    def open_image(self, path=None):
+        from PySide6.QtWidgets import QFileDialog
+
+        st = self.station
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Ouvrir une image", str(st.archive_dir), "Images (*.png *.jpg *.jpeg *.bmp *.tif)")
+        if path:
+            st.consult_archive(path)
+
+    def export_png(self, path=None):
+        from pathlib import Path
+
+        from PySide6.QtWidgets import QFileDialog
+
+        st = self.station
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, "Exporter la carte en PNG", str(Path(st.archive_dir) / st.default_export_name()), "PNG (*.png)")
+        return bool(path) and st.export_chart_png(path)
+
+    def auto_geometry(self):
+        st = self.station
+        if st.pin_completed:
+            return self.geometry_dialog()
+        ok, msg = st.auto_margin_and_slant()
+        st.show_status(msg, "#34d399" if ok else "#fbbf24")
+        return ok
+
+    def geometry_dialog(self, initial_rotation=0):
+        from wefax_station.qt.dialogs import GeometryDialog
+
+        st = self.station
+        original = st.geometry_source()
+        if original is None or len(original) < 2:
+            st.notify_info("Géométrie", "Ouvrir l'image décodée associée (ou attendre quelques lignes) pour la corriger.")
+            return None
+        d = GeometryDialog(st, original, self, initial_rotation)
+        self.dialogs["geometry"] = d
+        d.show()
+        return d
+
+    def toggle_dashboard(self, folded):
+        self.side_box.setVisible(not folded)
+        self.vfo.setVisible(not folded)
+
+    def toggle_fullscreen(self):
+        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+
+    # ------------------------------------------------------------------ Winlink
+    def show_winlink_banner(self, gw):
+        if gw is None:
+            self.lbl_winlink.hide()
+            self.btn_winlink_end.hide()
+            return
+        self.lbl_winlink.setText(
+            f"📮  SESSION WINLINK — poste libéré pour VARA HF · passerelle {gw['call']} ({gw.get('grid', '?')}, "
+            f"{gw['dist_km']:.0f} km, azimut {gw['bearing']:.0f}°) · {gw['dial_khz']:.1f} kHz USB-D · réception météo en "
+            "pause, port CI-V et carte son libres. Les étapes sont dans l'assistant Winlink."
+        )
+        self.lbl_winlink.show()
+        self.btn_winlink_end.show()
+
+    def _winlink_end_from_banner(self):
+        d = self.dialogs.get("winlink")
+        if d is not None:
+            d.finish_session()
+            d.show()
+            d.raise_()
+        else:
+            self.station.winlink_session_end()
+
     def closeEvent(self, event):
         s = self.station
         if s is not None and not getattr(s, "closing", False):
@@ -208,6 +518,11 @@ class StationWindow(QMainWindow):
                 return
             if s.rx_current_line > 25 and s.saved_generation != s.generation:
                 s.finish_current_chart("Fermeture ; fragment")
+            for d in list(self.dialogs.values()):
+                try:
+                    d.close()
+                except RuntimeError:
+                    pass
             s.close_station()
             s._qt_closed = True
         event.accept()
@@ -223,6 +538,9 @@ class QtStationApp(
     ScannerMixin,
     ReceptionMixin,
     SpectralWatchMixin,
+    StationActionsMixin,
+    BulletinComposeMixin,
+    WinlinkLinkMixin,
     QtViewMixin,
 ):
     """Station complète (même moteur que la version Tkinter) affichée dans une fenêtre Qt."""
@@ -255,8 +573,8 @@ class QtStationApp(
         self.refresh_programme_view()
         self.refresh_image_view()
         self.log_event(
-            f"🚀 {SOFTWARE_BRAND} {SOFTWARE_VERSION} — interface Qt (aperçu) prête : même moteur que la version "
-            f"Tkinter ; archives {self.portable_ws.root_dir}"
+            f"🚀 {SOFTWARE_BRAND} — interface Qt prête : même moteur que la version Tkinter ; "
+            f"archives {self.portable_ws.root_dir}"
         )
         # 3. toutes les tâches périodiques (mêmes délais que la version Tkinter)
         self.start_station_loops()

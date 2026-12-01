@@ -8,13 +8,10 @@
   NAVTEX), veille de propagation, même tableau des stations et liste des prochains bulletins planifiés.
 """
 
-import time
 import tkinter as tk
-from datetime import datetime, timedelta, timezone
 from tkinter import messagebox, ttk
 
-from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
-from wefax_station.hybrid.scheduler import CATEGORIES, PROGRAM_LABEL, PROGRAM_STATIONS, RttyItem
+from wefax_station.hybrid.scheduler import CATEGORIES, PROGRAM_LABEL, PROGRAM_STATIONS
 from wefax_station.ui.placement import ensure_visible, show_over_root
 from wefax_station.ui.theme import UITheme
 
@@ -67,22 +64,7 @@ class ReceptionPlanMixin:
         return frame, tree
 
     def _station_rows(self):
-        arb = getattr(self, "hybrid_arbiter", None)
-        prop = arb.prop if arb is not None else None
-        rows = []
-        for st in WEFAX_STATIONS:
-            rows.append(("WEFAX", st, st.get("period", "")))
-        for st in RTTY_WEATHER_STATIONS:
-            mode = "NAVTEX" if "NAVTEX" in st.get("protocol", "") else "RTTY"
-            prog = _program_of(st["id"]) or st.get("period", "")
-            rows.append((mode, st, prog))
-        out = []
-        for mode, st, prog in rows:
-            e = prop.get(st["id"]) if prop is not None else None
-            out.append((mode, st, prog, e))
-        order = {"WEFAX": 0, "RTTY": 1, "NAVTEX": 2}
-        out.sort(key=lambda r: (order[r[0]], -(r[3].quality if r[3] else -1)))
-        return out
+        return self.station_rows()  # 2.17.0 : app/station_actions.py
 
     def _fill_station_tree(self, tree):
         try:
@@ -90,29 +72,13 @@ class ReceptionPlanMixin:
             tree.delete(*tree.get_children())
         except tk.TclError:
             return
-        cur_freq = float(getattr(self.radio, "actual_freq_khz", 0.0))
-        now = time.time()
-        for mode, st, prog, e in self._station_rows():
-            if e is None:
-                qual, state, age, tag = "—", "jamais mesurée", "—", "none"
-            else:
-                qual = f"{e.quality} %"
-                state = ("✓ émission reconnue · " if e.active else "") + (e.detail or "")
-                mins = int((now - e.measured) // 60)
-                age = (f"il y a {mins} min" if mins < 120 else f"il y a {mins // 60} h") + f" ({e.source})"
-                tag = "good" if e.quality >= 70 and e.active else ("mid" if e.quality >= 40 else "bad")
-            tags = [tag]
-            if abs(cur_freq - st["freq"]) < 0.8:
-                tags.append("current")
+        for r in self.station_table():  # 2.17.0 : app/station_actions.py
             tree.insert(
                 "",
                 "end",
-                iid=st["id"],
-                tags=tags,
-                values=(
-                    mode, st["id"], st["station"], f"{st['freq']:.1f}", prog, qual, state, age,
-                    self.spectral_cell(st["id"]) if hasattr(self, "spectral_cell") else "—",
-                ),
+                iid=r["id"],
+                tags=[r["tag"]] + (["current"] if r["current"] else []),
+                values=tuple(r[k] for k in ("mode", "id", "station", "freq", "prog", "qual", "state", "age", "spec")),
             )
         for s in sel:
             if tree.exists(s):
@@ -164,69 +130,11 @@ class ReceptionPlanMixin:
         if not sel:
             messagebox.showinfo("Accorder", "Choisissez d'abord une station dans le tableau.", parent=tree)
             return
-        sid = sel[0]
-        arb = getattr(self, "hybrid_arbiter", None)
-        if arb is None or self.carrier_scan_active or self.connection_busy:
-            return
-        if not self.radio.handshake_ok:
-            messagebox.showwarning("Accorder", "La radio n'est pas connectée.", parent=tree)
-            return
-        wf = next((s for s in WEFAX_STATIONS if s["id"] == sid), None)
-        if wf is not None:
-            if self.rx_current_line > 25 and not self.waiting_after_stop:
-                if not messagebox.askyesno(
-                    "Carte en cours",
-                    "Une carte est en cours : l'archiver et changer de fréquence ?",
-                    parent=tree,
-                ):
-                    return
-                self._finalize_completed_wefax_chart("QSY opérateur")
-            arb.wefax_return_freq_khz, arb.wefax_return_station = float(wf["freq"]), wf["id"]
-            # 2.11.0 — le choix est gardé jusqu'à la fin de la carte suivante
-            if hasattr(arb, "set_manual_hold"):
-                arb.set_manual_hold(wf["id"])
-                self._on_manual_hold_changed()
-            if arb.active_pipeline == "RTTY":
-                arb.end_rtty_and_return(f"Choix opérateur : {wf['id']} ({wf['freq']:.1f} kHz)")
-            else:
-                self.radio.set_wefax_frequency(wf["freq"], self.apply_usb_offset.get())
-                self._sync_ui_from_hardware()
-                self.log_event(f"📻 Choix opérateur : {wf['id']} ({wf['freq']:.1f} kHz), sans nouveau scan.")
-            self._refresh_propagation_views()
-            return
-        st = next((s for s in RTTY_WEATHER_STATIONS if s["id"] == sid), None)
-        if st is None:
-            return
-        now = datetime.now(timezone.utc)
-        # créneau « opérateur » de 15 min : les règles de fin de bulletin s'appliquent ensuite normalement
-        arb.current_item = RttyItem(
-            now, now + timedelta(minutes=15), "OPERATEUR", "OPERATEUR", "choix opérateur"
-        )
-        arb._reset_rtty_tracking()
-        arb.switch_to_rtty_pipeline(st, reason=f"Choix opérateur depuis les résultats de scan : {sid}")
-        if hasattr(self, "bulletins_ui"):
-            self.bulletins_ui.sync_station_combo()
-            self.bulletins_ui.refresh_status()
-        self._refresh_propagation_views()
+        if self.tune_station(sel[0]):  # 2.17.0 : app/station_actions.py
+            self._on_manual_hold_changed()
 
     def _measure_from_tree(self, tree):
-        arb = getattr(self, "hybrid_arbiter", None)
-        sel = list(tree.selection())
-        if arb is None or not sel:
-            messagebox.showinfo("Mesurer", "Sélectionnez une ou plusieurs stations (Ctrl+clic).", parent=tree)
-            return
-        if self.rx_current_line > 25 and not self.waiting_after_stop:
-            if not messagebox.askyesno(
-                "Carte en cours",
-                "Une carte est en cours : la mesure va l'interrompre. Continuer ?",
-                parent=tree,
-            ):
-                return
-            self._finalize_completed_wefax_chart("Mesure opérateur")
-        if not self.radio.handshake_ok or not self.audio_live_connected:
-            messagebox.showwarning("Mesurer", "Radio et audio nécessaires.", parent=tree)
-            return
-        arb.run_veille(sel, reason="Mesure demandée par l'opérateur", max_stations=8)
+        self.measure_stations(tree.selection())
 
     def _station_buttons(self, parent, tree):
         bar = tk.Frame(parent, bg=UITheme.BG_PANEL)
@@ -300,36 +208,6 @@ class ReceptionPlanMixin:
                 win.after(5000, tick)
 
         win.after(5000, tick)
-
-    def history_quality_text(self):
-        """2.15.3 — texte du bilan : note de chaque fréquence WEFAX par tranche de 2 h UTC (historique)."""
-        arb = getattr(self, "hybrid_arbiter", None)
-        if arb is None:
-            return "Plan de réception indisponible."
-        h = arb.reception_history()
-        L = [
-            "Qualité de VOS cartes (% de pixels fiables, moyenne des 45 derniers jours, les plus récentes",
-            "comptant davantage). « · » : aucune carte ; « (n) » : trop peu de cartes pour une note.",
-            "L'automatisme choisit la fréquence la mieux notée à l'heure de la carte quand l'écart dépasse",
-            "8 points ; sinon les règles générales (jour / nuit) et les mesures de propagation décident.",
-            "",
-        ]
-        fams = []
-        for st in WEFAX_STATIONS:
-            if st.get("family") and st["family"] not in fams:
-                fams.append(st["family"])
-        shown = 0
-        for fam in fams:
-            ids = [st["id"] for st in WEFAX_STATIONS if st.get("family") == fam]
-            if not any(r[0] in ids for r in h.records):
-                continue
-            shown += 1
-            L.append(f"== {fam} : " + ", ".join(f"{st['id']} {st['freq']:g} kHz" for st in WEFAX_STATIONS if st['id'] in ids))
-            L += h.table(ids)
-            L.append("")
-        if not shown:
-            L.append("Aucune carte archivée pour l'instant : le bilan se remplit au fil des réceptions.")
-        return "\n".join(L)
 
     def _open_history_quality(self):
         win = tk.Toplevel(self.root)
@@ -580,14 +458,12 @@ class ReceptionPlanMixin:
 
     def _reactivate_text_station(self, key):
         arb = getattr(self, "hybrid_arbiter", None)
-        health = getattr(arb, "text_health", None)
-        if health is None:
+        if getattr(arb, "text_health", None) is None:
             return
-        health.reset(key)
+        self.reactivate_text_station(key)
         v = (getattr(self, "_plan_station_vars", None) or {}).get(key)
         if v is not None:
             v.set(True)
-        self.log_event(f"✅ [STATIONS TEXTE] {key} réactivée par l'opérateur (compteur remis à zéro).")
         self._refresh_text_station_labels()
         self._refresh_plan_next()
 
@@ -597,51 +473,28 @@ class ReceptionPlanMixin:
         if arb is None or lbl is None:
             return
         try:
-            items = arb.scheduler.next_items(datetime.now(timezone.utc), n=8)
-            text = "\n".join(it.describe() for it in items) or "Aucun bulletin d'intérêt dans les 4 h."
-            lbl.configure(text=text)
+            lbl.configure(text=self.next_planned_text())
             lbl.after(60000, self._refresh_plan_next)
         except tk.TclError:
             pass
 
     def _save_plan_from_ui(self):
-        arb = getattr(self, "hybrid_arbiter", None)
-        if arb is None:
-            return
-        cats = [k for k in CATEGORIES if self._plan_cat_vars[k].get()]
-        progs = [p for p in (1, 2) if self._plan_prog_vars[p].get()]
-        if not progs:
-            progs = [1]
+        if not self._plan_prog_vars[1].get() and not self._plan_prog_vars[2].get():
             self._plan_prog_vars[1].set(True)
-        try:
-            float(self._plan_lat.get().replace(",", "."))
-            float(self._plan_lon.get().replace(",", "."))
-            float(self._plan_radius.get().replace(",", "."))
-        except ValueError:
-            messagebox.showwarning("Position", "Latitude, longitude et rayon doivent être des nombres.")
-            return
-        health = getattr(arb, "text_health", None)
-        if health is not None:
-            for key, v in (getattr(self, "_plan_station_vars", None) or {}).items():
-                if bool(v.get()) != health.is_enabled(key):
-                    health.set_enabled(key, bool(v.get()))
-                    self.log_event(
-                        f"🗓️ [STATIONS TEXTE] {key} {'activée' if v.get() else 'désactivée'} par l'opérateur."
-                    )
-            self._refresh_text_station_labels()
-        arb.save_plan(
+        ok = self.save_reception_plan(  # 2.17.0 : app/station_actions.py
             {
-                "categories": cats,
-                "programs": progs,
+                "categories": [k for k in CATEGORIES if self._plan_cat_vars[k].get()],
+                "programs": [p for p in (1, 2) if self._plan_prog_vars[p].get()],
                 "rtty_enabled": bool(self._plan_rtty_var.get()),
                 "veille_enabled": bool(self._plan_veille_var.get()),
                 "athens_enabled": bool(self._plan_athens_var.get()),
                 "spectral_watch": bool(self._plan_spectral_var.get()),
-                "qth": [
-                    float(self._plan_lat.get().replace(",", ".")),
-                    float(self._plan_lon.get().replace(",", ".")),
-                ],
-                "radius_km": max(50, min(3000, int(float(self._plan_radius.get().replace(",", "."))))),
-            }
+                "lat": self._plan_lat.get(),
+                "lon": self._plan_lon.get(),
+                "radius_km": self._plan_radius.get(),
+            },
+            {k: bool(v.get()) for k, v in (getattr(self, "_plan_station_vars", None) or {}).items()},
         )
-        self._refresh_plan_next()
+        if ok:
+            self._refresh_text_station_labels()
+            self._refresh_plan_next()

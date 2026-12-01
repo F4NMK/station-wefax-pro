@@ -37,7 +37,7 @@ au vert, rien de visible ne change.
 | 5 | Archivage d'une carte terminée → `core/chart_archive.py` : nettoyage de la géométrie (`finalize_sheet_geometry`) et écriture des fichiers + fiche JSON (`write_chart_files`) ; restent dans l'interface : curseur de pente, restauration, signature visuelle | fait (2.15.6) |
 | 5b | Ordre des scans « une bande après l'autre » : `core/band_order.py` ; historique de qualité par fréquence : `core/reception_history.py` | fait (2.15.3, 2.15.6) |
 | 6 | Automatismes radio (P.AMP, gain RF, suivi VFO), scan, veille spectrale, boucle de réception, arbitre et planificateur sans widget ni Tkinter : affichage par services publics (`app/station_view.py`, fenêtre des sources `ui/sources_window.py`), options `core/options.Option`, contrôle automatique `outils/verifier_decoupage.py` (0 écart sur 75 fichiers) | fait (2.15.14) |
-| 7 | Interface Qt mince sur ce noyau, en parallèle de Tkinter, même autotest. Fait (2.16.0) : socle commun `app/station_core.py`, cartouche / zone `app/chart_stamp.py`, enregistrement et relecture `app/audio_recording.py`, préférences sans widget ; `wefax_station/qt/` (bandeau du poste, carte, journal, téléscripteur, REC, relecture) ; essai `outils/essai_qt.py`. Reste : fenêtres secondaires (réglages, historique, bulletins, archives, outils d'image, aide) | en cours (aperçu 2.16.0) |
+| 7 | Interface Qt mince sur ce noyau, en parallèle de Tkinter, même autotest. Fait (2.16.0) : socle commun `app/station_core.py`, cartouche / zone `app/chart_stamp.py`, enregistrement et relecture `app/audio_recording.py`, préférences sans widget ; `wefax_station/qt/` (bandeau du poste, carte, journal, téléscripteur, REC, relecture) ; essai `outils/essai_qt.py`. 2.17.0 : toutes les fenêtres secondaires (menus, réglages, stations, bulletins, Météo & bulletin, Winlink, sources, géométrie, aide, diagnostics), logique commune `app/station_actions.py`, `app/bulletin_compose.py`, `app/winlink_link.py`. Reste : pointage à la souris sur la carte (marge, repère, zone, repérage), annotations | presque fait (2.17.0) |
 
 Les anciens noms (`raw_wefax_img`, `rx_current_line`, `apt_start_hits`…) restent valables dans
 l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`).
@@ -77,7 +77,7 @@ l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`
 | `version.py` | `SOFTWARE_VERSION`, titres, chemins du projet | part01 |
 | `deps.py` | pyserial / sounddevice optionnels | part01 |
 | `app/station_core.py`, `chart_stamp.py`, `audio_recording.py` | Socle commun sans interface : état, journal, tâches périodiques, préférences, cartouche, zone d'analyse, enregistrement / relecture (2.16.0) | nouveau |
-| `qt/app.py`, `qt/view.py`, `qt/widgets.py` | Interface Qt (PySide6), aperçu 2.16.0 | nouveau |
+| `qt/app.py`, `qt/view.py`, `qt/widgets.py`, `qt/dialogs.py`, `qt/settings.py`, `qt/bulletins.py`, `qt/winlink.py`, `qt/history.py` | Interface Qt (PySide6) : 2.16.0, toutes les fenêtres en 2.17.0 | nouveau |
 | `core/options.py` | `Option` (get / set / observateurs) et liste des réglages lus par la logique (2.15.14) | nouveau |
 | `core/background.py` | `LatestJob` : calcul long hors du fil de l'interface, appliqué par `poll()` (2.15.12) | nouveau |
 | `core/stations.py` | `WEFAX_STATIONS`, `RTTY_WEATHER_STATIONS`, identification de fréquence | part01, hf_bulletins |

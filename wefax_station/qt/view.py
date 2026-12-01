@@ -1,10 +1,10 @@
 """Services d'affichage de la station pour Qt (PySide6) : le pendant de app/station_view.py et des parties
 Tkinter de app/lifecycle.py (INTERFACE.md, section 2).
 
-Première version (2.16.0) : bandeau du poste, carte en cours, journal, téléscripteur, état de la réception.
-Les fenêtres secondaires (réglages, historique, bulletins, archives, sources officielles, outils d'image) ne
-sont pas encore portées : leurs services ne font rien ou renvoient « rien » ; la version Tkinter reste la
-version complète.
+2.16.0 : bandeau du poste, carte en cours, journal, téléscripteur, état de la réception.
+2.17.0 : toutes les fenêtres secondaires (menus, réglages, stations, bulletins, Météo & bulletin, Winlink,
+sources officielles, géométrie, aide, diagnostics) : qt/app.py, dialogs.py, settings.py, bulletins.py,
+winlink.py. Les services ci-dessous les tiennent à jour.
 """
 
 import itertools
@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication, QTextCursor
 from PySide6.QtWidgets import QMessageBox
 
 
@@ -130,7 +130,19 @@ class QtViewMixin:
             self._qt_audio_choice = name
 
     def operator_observation_form(self):
-        return {}
+        """Formulaire « Observations locales » (Réglages › Opérateur), tel que saisi."""
+        obs = self.__dict__.get("_qt_obs") or {}
+        keys = ("Date UTC", "Pression hPa", "Tendance 3 h", "Vent", "Force du vent", "Mer")
+        return {k: obs.get(k, "") for k in keys} if obs else {}
+
+    def _qt_dialog(self, key):
+        """Fenêtre secondaire ouverte et visible, sinon None."""
+        w = getattr(self, "window", None)
+        d = getattr(w, "dialogs", {}).get(key) if w is not None else None
+        try:
+            return d if d is not None and d.isVisible() else None
+        except RuntimeError:
+            return None
 
     def slant_value(self):
         return float(self.__dict__.get("_qt_slant", 0.0))
@@ -207,6 +219,9 @@ class QtViewMixin:
     def show_radio_controls(self):
         self._refresh_vfo_now()
         self.refresh_programme_view()
+        d = self._qt_dialog("settings")
+        if d is not None:
+            d.sync()
 
     def show_radio_state(self, is_rtty, reliability, net_ok):
         self._refresh_vfo_now()
@@ -227,7 +242,9 @@ class QtViewMixin:
         self.window.btn_auto.setVisible(manual)
 
     def show_adrasec_mode(self):
-        pass
+        a = getattr(self.window, "actions", {}).get("report")
+        if a is not None:
+            a.setText(self.report_label() + " (1 clic)")
 
     def show_logo(self):
         pass
@@ -335,7 +352,8 @@ class QtViewMixin:
             return
         from pathlib import Path
 
-        txt = f"🗂 Consultation : {Path(str(name)).name}"
+        label = Path(str(name)).name if Path(str(name)).exists() else str(name)  # carte Internet : nom en clair
+        txt = f"🗂 Consultation : {label}"
         if self._live_chart_in_progress():
             left = self.CONSULT_IDLE_RETURN_S - int(idle or 0)
             txt += f" — carte en réception : retour au direct dans {max(0, left)} s"
@@ -382,18 +400,34 @@ class QtViewMixin:
             self._report_loop_error("programme", exc)
 
     def refresh_propagation_views(self):
-        pass
+        d = self._qt_dialog("stations")
+        if d is not None:
+            d.table.fill()
+        d = self._qt_dialog("settings")
+        if d is not None and d.tabs.currentIndex() == 3:
+            d.plan_table.fill()
 
     # ------------------------------------------------------------------ bulletins et téléscripteur
     def refresh_bulletins_view(self, scanning_station=None, stations_changed=False):
-        pass
+        d = self._qt_dialog("teleprinter")
+        if d is not None:
+            if stations_changed:
+                d.sync_station_combo()
+            d.refresh_status(scanning_station=scanning_station)
 
     def append_bulletin_text(self, text):
-        self.window.txt_teleprinter.insertPlainText(str(text))
-        self.window.txt_teleprinter.ensureCursorVisible()
+        """Texte RTTY / NAVTEX décodé en direct : archivage par l'arbitre (tampon, un fichier par bulletin),
+        puis affichage dans le téléscripteur (2.17.0 ; avant, la version Qt n'archivait pas les bulletins)."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        saved = arb.receive_rtty_text(str(text)) if arb is not None else self.append_teleprinter(text)
+        d = self._qt_dialog("teleprinter")
+        if d is not None:
+            d.append_live(str(text), bool(saved))
 
     def append_teleprinter(self, text):
-        self.append_bulletin_text(text)
+        self.window.txt_teleprinter.moveCursor(QTextCursor.End)
+        self.window.txt_teleprinter.insertPlainText(str(text))
+        self.window.txt_teleprinter.ensureCursorVisible()
 
     def show_teleprinter(self, on, station=None, item=None):
         dock = self.window.dock_teleprinter
@@ -404,21 +438,37 @@ class QtViewMixin:
         dock.setWindowTitle(f"Téléscripteur — {st.get('id', '?')} · {float(st.get('freq', 0.0)):.1f} kHz · {proto}")
         dock.show()
 
-    # ------------------------------------------------------------------ fenêtres pas encore portées
-    def _qt_not_yet(self, what):
-        shown = self.__dict__.setdefault("_qt_not_yet_logged", set())
-        if what not in shown:
-            shown.add(what)
-            self.log_event(f"ℹ️ {what} : pas encore dans la version Qt (disponible dans la version Tkinter).")
-
+    # ------------------------------------------------------------------ fenêtres secondaires (2.17.0)
     def show_sources_window(self, refresh=True):
-        self._qt_not_yet("Fenêtre « Programmes : sources officielles »")
+        d = self.window.open_sources()
+        if refresh:
+            self.schedule_planner.trigger_web_schedule_sync(manual=True)
+        return d
 
     def refresh_sources_window(self):
-        pass
+        d = self._qt_dialog("sources")
+        if d is not None:
+            d.fill()
 
     def close_sources_window(self):
-        pass
+        d = self._qt_dialog("sources")
+        if d is not None:
+            d.close()
+
+    def show_web_chart(self, img_arr, source_label):
+        """Carte Internet affichée en consultation (bandeau, retour automatique au direct)."""
+        import time as _time
+
+        name = self.load_web_chart(img_arr, source_label)
+        self._qt_consult_t0 = _time.monotonic()
+        self.show_archive_state("Consultation : " + name)
+        self.refresh_image_view()
+
+    def show_winlink_session(self, gw):
+        self.window.show_winlink_banner(gw)
+        d = self._qt_dialog("winlink")
+        if d is not None:
+            d.update_steps()
 
     def show_recording_state(self):
         rec = getattr(self, "audio_recorder", None)
@@ -427,9 +477,3 @@ class QtViewMixin:
         b.setChecked(on)
         b.setText("⏺ REC ON" if on else "⏺ REC")
         b.setStyleSheet("background:#b91c1c; color:#fff; font-weight:bold;" if on else "")
-
-    def winlink_grib_rows(self, qth, radius_km, now=None):
-        return None, None
-
-    def winlink_grib_section(self, qth, radius_km, now=None):
-        return None

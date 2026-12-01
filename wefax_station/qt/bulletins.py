@@ -1,0 +1,560 @@
+"""Bulletins dans la version Qt (2.17.0).
+
+* « Téléscripteur RTTY / NAVTEX » : émetteur écouté (choix manuel 15 min), état du signal, bulletins reçus
+  classés par jour (recherche, période), texte reçu et lecture en français, archivage, retour aux cartes ;
+* « Météo & bulletin » : réceptions des dernières 24 h à cocher, bulletin compilé modifiable (copier,
+  enregistrer), statistiques par station, rapport en un clic.
+
+Toute la logique (tampon RTTY, archivage par bulletin, interprétation, compilation) est commune :
+hybrid/arbiter.py et app/bulletin_compose.py.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QTextCursor
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QSplitter,
+    QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QAbstractItemView,
+    QHeaderView,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from wefax_station.core.stations import RTTY_WEATHER_STATIONS
+from wefax_station.qt.dialogs import button, note
+from wefax_station.weather.plain_language import clean_raw
+
+PERIODS = (("24 heures", 24), ("3 jours", 72), ("7 jours", 168))
+WMO_KIND = (
+    ("WO", "Avis de vent fort"), ("WW", "Avis de tempête"), ("FQ", "Prévision marine"), ("FE", "Prévision longue"),
+    ("FP", "Prévision"), ("FX", "Prévision"), ("AX", "Situation générale"), ("SM", "Observations (SYNOP)"),
+    ("SI", "Observations (SYNOP)"), ("SN", "Observations (SYNOP)"), ("SX", "Observations"), ("NO", "Message de service"),
+)
+
+
+def doc_label(d):
+    import re
+
+    prod = (d.get("product") or "").strip()
+    m = re.search(r"\b([A-Z]{4}\d{2})\s+[A-Z]{4}\b", prod.upper())
+    if m:
+        code = m.group(1)
+        prod = f"{next((n for p, n in WMO_KIND if code.startswith(p)), 'Bulletin')} ({code})"
+    elif not prod or prod.upper().startswith("FLUX"):
+        prod = d.get("status") or "bulletin"
+    if "NAVTEX" in str(d.get("station", "")).upper() or d.get("kind") == "NAVTEX":
+        prod = "NAVTEX · " + prod
+    return f"{d['start']:%H:%M}  {d['station']}  ·  {prod}"[:80]
+
+
+class TeleprinterDialog(QDialog):
+    def __init__(self, station, parent=None):
+        super().__init__(parent)
+        self.station = station
+        self.arb = station.hybrid_arbiter
+        self.viewing = None
+        self._text_cache = {}
+        self.setWindowTitle("Téléscripteur — bulletins RTTY / NAVTEX")
+        self.resize(1240, 780)
+        lay = QVBoxLayout(self)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Émetteur :"))
+        self.c_station = QComboBox()
+        self.c_station.activated.connect(self._station_chosen)
+        row.addWidget(self.c_station, 1)
+        row.addWidget(button("🔍 Chercher la meilleure fréquence", station.start_rtty_scan, "#1d4ed8"))
+        row.addWidget(button("🗺️ Revenir aux cartes WEFAX", self.back_to_charts, "#059669"))
+        lay.addLayout(row)
+        self.l_status = QLabel("")
+        self.l_status.setWordWrap(True)
+        self.l_status.setStyleSheet("background:#174f68; color:#fff; font-weight:bold; padding:6px;")
+        lay.addWidget(self.l_status)
+        self.l_sched = note("", "#bae6fd")
+        lay.addWidget(self.l_sched)
+        self.l_tech = note("")
+        self.l_tech.setStyleSheet("color:#94a3b8; font-family:Consolas, monospace; font-size:8pt;")
+        lay.addWidget(self.l_tech)
+        split = QSplitter(Qt.Horizontal)
+        side = QWidget()
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.addWidget(QLabel("📚 BULLETINS REÇUS"))
+        fr = QHBoxLayout()
+        self.c_period = QComboBox()
+        self.c_period.addItems([p[0] for p in PERIODS])
+        self.c_period.currentIndexChanged.connect(lambda _i: self.refresh_archive())
+        fr.addWidget(self.c_period)
+        self.e_search = QLineEdit()
+        self.e_search.setPlaceholderText("🔎 station, produit ou mot du texte (GALE, LION…)")
+        self._search_t = QTimer(self)
+        self._search_t.setSingleShot(True)
+        self._search_t.timeout.connect(self.refresh_archive)
+        self.e_search.textChanged.connect(lambda _t: self._search_t.start(350))
+        fr.addWidget(self.e_search, 1)
+        sl.addLayout(fr)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Heure UTC · station · contenu", "Fiab."])
+        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.header().setStretchLastSection(False)
+        self.tree.setColumnWidth(1, 56)
+        self.tree.itemSelectionChanged.connect(self._selected)
+        self.tree.itemDoubleClicked.connect(lambda *_: self.open_file())
+        sl.addWidget(self.tree, 1)
+        self.l_count = note("")
+        sl.addWidget(self.l_count)
+        split.addWidget(side)
+        main = QWidget()
+        ml = QVBoxLayout(main)
+        ml.setContentsMargins(0, 0, 0, 0)
+        hr = QHBoxLayout()
+        self.l_view = QLabel("")
+        self.l_view.setStyleSheet("color:#4ade80; font-weight:bold;")
+        hr.addWidget(self.l_view, 1)
+        self.b_live = button("● Revenir au direct", self.show_live, "#065f46")
+        self.b_live.hide()
+        hr.addWidget(self.b_live)
+        ml.addLayout(hr)
+        texts = QSplitter(Qt.Horizontal)
+        self.t_orig = QPlainTextEdit()
+        self.t_orig.setReadOnly(True)
+        self.t_trad = QPlainTextEdit()
+        self.t_trad.setReadOnly(True)
+        self.t_trad.setStyleSheet("color:#e2e8f0;")
+        for title, w in (("TEXTE REÇU", self.t_orig), ("LECTURE EN FRANÇAIS", self.t_trad)):
+            box = QWidget()
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
+            bl.addWidget(QLabel(title))
+            bl.addWidget(w, 1)
+            texts.addWidget(box)
+        ml.addWidget(texts, 1)
+        bar = QHBoxLayout()
+        self.b_save = button("💾 Archiver le bulletin", self.save_now)
+        self.b_clear = button("🧹 Effacer le direct", self.clear_live)
+        for b in (self.b_save, self.b_clear, button("🌐 Retraduire", self.translate_now),
+                  button("📄 Ouvrir le fichier", self.open_file), button("📂 Dossier des bulletins", self.open_dir),
+                  button("📋 " + station.report_label() + " (1 clic)", self.report),
+                  button("? Indices de qualité", self.reliability_help)):
+            bar.addWidget(b)
+        bar.addStretch(1)
+        ml.addLayout(bar)
+        split.addWidget(main)
+        split.setSizes([380, 860])
+        lay.addWidget(split, 1)
+        self.sync_station_combo()
+        self.refresh_archive()
+        self.show_live()
+        self.refresh_status()
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.refresh_status)
+        self._timer.start(2000)
+
+    # ---------------------------------------------------------------- en haut
+    def sync_station_combo(self):
+        a = self.arb
+        self.c_station.blockSignals(True)
+        self.c_station.clear()
+        self.c_station.addItems([
+            f"{s['id']} ({s['freq']} kHz) · {s['station']} [{a.rtty_snr_map.get(s['id'], s['period'])}]"
+            for s in RTTY_WEATHER_STATIONS
+        ])
+        idx = next((i for i, s in enumerate(RTTY_WEATHER_STATIONS) if s["id"] == a.active_rtty_station["id"]), 0)
+        self.c_station.setCurrentIndex(idx)
+        self.c_station.blockSignals(False)
+
+    def _station_chosen(self, idx):
+        from wefax_station.hybrid.scheduler import RttyItem
+
+        if not 0 <= idx < len(RTTY_WEATHER_STATIONS):
+            return
+        st = RTTY_WEATHER_STATIONS[idx]
+        a = self.arb
+        a.active_rtty_station = st
+        now = datetime.now(timezone.utc)  # 2.8.6 — choix manuel : créneau d'écoute de 15 min
+        a.current_item = RttyItem(now, now + timedelta(minutes=15), "OPERATEUR", "OPERATEUR", "choix opérateur")
+        a._reset_rtty_tracking()
+        a.switch_to_rtty_pipeline(st, reason=f"Sélection manuelle de {st['id']} ({st['freq']} kHz)")
+        self.refresh_status()
+
+    def back_to_charts(self):
+        a = self.arb
+        if a.active_pipeline == "RTTY":
+            a.end_rtty_and_return("Retour manuel aux cartes WEFAX")
+        else:
+            a.switch_to_wefax_pipeline(reason="Retour manuel aux cartes WEFAX", launch_prescan=False)
+        self.refresh_status()
+
+    def refresh_status(self, scanning_station=None):
+        from wefax_station.weather.reliability import WeatherReliabilityEstimator
+
+        a = self.arb
+        try:
+            _d, code, _desc, when_str, wf_fam, _ = a.get_next_wefax_countdown()
+            cur_line, later = a.plan_summary(n=3)
+            why = getattr(a, "last_decision", "")
+            if a.current_item is not None and a.active_pipeline == "RTTY":
+                self.l_sched.setText(f"🟢 Bulletin en cours : {a.current_item.describe()}   ·   Ensuite : {later}")
+            else:
+                self.l_sched.setText(f"📅 {cur_line}   ·   Prochains bulletins : {later}" + (f"\n🤖 Automatisme : {why}" if why else ""))
+            st = scanning_station or a.active_rtty_station
+            m = a.rtty.last_metrics
+            rel = WeatherReliabilityEstimator.compute_rtty_reliability(a.rtty, a.rtty_raw_buffer)
+            if scanning_station is not None:
+                txt, bg = f"🔍 SCAN RTTY EN COURS — mesure de {st['id']} ({st['freq']:.1f} kHz · {st['station']})…", "#1d4ed8"
+            elif a.active_pipeline == "RTTY":
+                if m.get("signal_compatible") and m.get("bit_clock_locked"):
+                    txt = (f"🟢 SIGNAL {m.get('protocol', 'RTTY')} ACTIF SUR {st['id']} ({st['freq']:.1f} kHz) — DÉCODAGE "
+                           f"({a.rtty.accepted_chars} car. | {rel['badge_text']})")
+                    bg = "#15803d"
+                elif m.get("signal_compatible"):
+                    txt, bg = f"🟠 PORTEUSE FSK DÉTECTÉE SUR {st['id']} ({st['freq']:.1f} kHz) — validation…", "#b45309"
+                else:
+                    txt, bg = (f"⏳ SQUELCH FSK FERMÉ SUR {st['id']} ({st['freq']:.1f} kHz · {st['baud']:.0f} Bd / "
+                               f"shift {st['shift_hz']:.0f} Hz) — en attente d'un signal RTTY valide", "#174f68")
+            else:
+                r = self.station.radio
+                txt, bg = (f"🗺️ POSTE EN VEILLE CARTES WEFAX ({r.active_station_id} · {r.actual_freq_khz:.1f} kHz) — "
+                           "bascule automatique au prochain bulletin choisi dans le plan de réception.", "#065f46")
+            self.l_status.setText(txt)
+            self.l_status.setStyleSheet(f"background:{bg}; color:#fff; font-weight:bold; padding:6px;")
+            self.l_tech.setText(
+                f"{m.get('protocol', 'RTTY')} ({st['baud']:.0f} Bd / {st['shift_hz']:.0f} Hz · {m.get('polarity_used', 'Auto')}) | "
+                f"Mark {m.get('f_mark_hz', 2125):.0f} Hz = {m.get('mark_snr_db', 0):+.1f} dB · "
+                f"Space {m.get('f_space_hz', 1675):.0f} Hz = {m.get('space_snr_db', 0):+.1f} dB | {rel['badge_text']} | "
+                f"Prochaine carte {wf_fam} [{code}] ({when_str})"
+            )
+            if self.viewing is None:
+                self.l_view.setText(f"● EN DIRECT — {a.active_rtty_station['id']} · {a.active_rtty_station['freq']:.1f} kHz")
+        except Exception as exc:
+            self.station.report_loop_error("téléscripteur (Qt)", exc)
+
+    # ---------------------------------------------------------------- liste des bulletins
+    def refresh_archive(self):
+        hours = PERIODS[self.c_period.currentIndex()][1]
+        try:
+            docs = [d for d in self.station.desk_documents(hours=hours) if d["kind"] != "Carte WEFAX"]
+        except Exception:
+            docs = []
+        q = self.e_search.text().strip().upper()
+        if q:
+            def match(d):
+                if q in f"{d['station']} {d.get('product', '')} {d.get('status', '')}".upper():
+                    return True
+                if len(q) < 3:
+                    return False
+                if d["id"] not in self._text_cache:
+                    self._text_cache[d["id"]] = self.station.doc_text(d).upper()
+                return q in self._text_cache[d["id"]]
+
+            docs = [d for d in docs if match(d)]
+        keep = self.viewing["id"] if self.viewing else None
+        self.tree.blockSignals(True)
+        self.tree.clear()
+        st = self.arb.active_rtty_station
+        live = QTreeWidgetItem([f"● En direct — {st['id']} {st['freq']:.1f} kHz", ""])
+        live.setForeground(0, QColor("#4ade80"))
+        live.setData(0, Qt.UserRole, None)
+        self.tree.addTopLevelItem(live)
+        today = datetime.now(timezone.utc).date()
+        days = {}
+        self.docs = {}
+        for d in docs:
+            day = d["start"].date()
+            if day not in days:
+                delta = (today - day).days
+                name = "Aujourd'hui" if delta == 0 else ("Hier" if delta == 1 else f"{day:%d/%m}")
+                it = QTreeWidgetItem([f"{name}  {day:%d/%m}", ""])
+                it.setForeground(0, QColor("#fde68a"))
+                self.tree.addTopLevelItem(it)
+                it.setExpanded(delta <= 1 or bool(q))
+                days[day] = it
+            rel = d.get("rel")
+            label = doc_label(d)
+            item = QTreeWidgetItem([label, f"{rel:.0f} %" if rel is not None else "—"])
+            up = f"{d.get('product', '')} {d.get('status', '')} {label}".upper()
+            if any(w in up for w in ("GALE", "WARN", "STORM", "AVIS")):
+                item.setForeground(0, QColor("#f87171"))
+            elif rel is not None and rel < 40:
+                item.setForeground(0, QColor("#94a3b8"))
+            item.setData(0, Qt.UserRole, d["id"])
+            days[day].addChild(item)
+            self.docs[d["id"]] = d
+            if d["id"] == keep:
+                item.setSelected(True)
+        self.tree.blockSignals(False)
+        self.l_count.setText(f"{len(docs)} bulletin(s) sur {self.c_period.currentText()}"
+                             + (f" contenant « {q.lower()} »" if q else "") + " · double-clic : ouvrir le fichier")
+
+    def _selected(self):
+        items = self.tree.selectedItems()
+        if not items:
+            return
+        doc_id = items[0].data(0, Qt.UserRole)
+        if doc_id is None:
+            if items[0].text(0).startswith("●"):
+                self.show_live()
+            return
+        self.show_document(doc_id)
+
+    def show_document(self, doc_id):
+        d = self.docs.get(doc_id)
+        if d is None:
+            self.c_period.setCurrentIndex(len(PERIODS) - 1)
+            self.e_search.setText("")
+            self.refresh_archive()
+            d = self.docs.get(doc_id)
+        if d is None:
+            return False
+        self.viewing = d
+        text = self.station.doc_text(d)
+        rel = d.get("rel")
+        self.l_view.setText(f"📄 ARCHIVE — {d['start']:%d/%m %H:%M} UTC · {d['station']} · {d.get('product') or ''}"
+                            + (f" · fiabilité {rel:.0f} %" if rel is not None else ""))
+        self.l_view.setStyleSheet("color:#fde68a; font-weight:bold;")
+        self.b_live.show()
+        self.b_save.setEnabled(False)
+        self.b_clear.setEnabled(False)
+        self.t_orig.setPlainText(text.strip("\n"))
+        plain, _ = self.arb.interpret_text(clean_raw(text), f"{d['station']} {d['start']:%d/%m %H:%M} UTC", live=False)
+        res = self.arb.translator.translate_preserve_critical(text)
+        self._fill_translation(plain, res["translated"], keep=False)
+        return True
+
+    def show_live(self):
+        self.viewing = None
+        self.b_live.hide()
+        self.b_save.setEnabled(True)
+        self.b_clear.setEnabled(True)
+        self.l_view.setStyleSheet("color:#4ade80; font-weight:bold;")
+        self.t_orig.setPlainText(self.arb.rtty_raw_buffer.replace("\r", ""))
+        self.t_orig.moveCursor(QTextCursor.End)
+        self.translate_now()
+        self.refresh_status()
+
+    def append_live(self, chars, saved):
+        """Texte reçu en direct (appelé par la vue Qt après l'arbitre)."""
+        if self.viewing is None:
+            bar = self.t_orig.verticalScrollBar()
+            at_end = bar.value() >= bar.maximum() - 4
+            self.t_orig.moveCursor(QTextCursor.End)
+            self.t_orig.insertPlainText(chars.replace("\r", ""))
+            if at_end:
+                self.t_orig.ensureCursorVisible()
+            if "\n" in chars or len(self.arb.rtty_raw_buffer) % 25 < len(chars):
+                self.translate_now()
+        if saved:
+            self.refresh_archive()
+
+    def translate_now(self):
+        if self.viewing is not None:
+            return self.show_document(self.viewing["id"])
+        a = self.arb
+        raw = a.rtty_raw_buffer
+        res = a.translator.translate_preserve_critical(raw)
+        st = a.active_rtty_station
+        plain, _it = a.interpret_text(clean_raw(raw), f"{st['id']} {st['freq']:.1f} kHz", live=True)
+        self._fill_translation(plain, res["translated"], keep=True)
+
+    def _fill_translation(self, plain, translated, keep=True):
+        bar = self.t_trad.verticalScrollBar()
+        pos = bar.value() if keep else 0
+        self.t_trad.setPlainText(
+            plain + "\n\n" + "─" * 60 + "\nTRADUCTION DU BULLETIN REÇU (texte complet, dans l'ordre de réception)\n" + translated
+        )
+        bar.setValue(pos)
+
+    # ---------------------------------------------------------------- actions
+    def save_now(self):
+        if self.viewing is not None:
+            return None
+        orig_p, trad_p = self.arb.save_current_rtty_bulletin(trigger_reason="Archivage manuel opérateur", manual=True)
+        if orig_p:
+            self.refresh_archive()
+            self.station.notify_info(
+                "Bulletin archivé",
+                f"Bulletin original et traduction enregistrés dans :\n{orig_p.parent}\n\n• Original : {orig_p.name}\n"
+                f"• Traduction : {trad_p.name}",
+            )
+        return orig_p
+
+    def clear_live(self):
+        if self.viewing is not None:
+            return
+        a = self.arb
+        a.rtty_raw_buffer = ""
+        a.rtty_segment = ""
+        a.rtty.reset()
+        self.t_orig.clear()
+        self.t_trad.clear()
+        self.refresh_status()
+
+    def _viewed_file(self):
+        d = self.viewing
+        return next((f for f in d["files"] if f.name.endswith("_original.txt")), None) if d else None
+
+    def open_file(self):
+        f = self._viewed_file()
+        if f is not None and f.exists():
+            self.station.open_path(f)
+
+    def open_dir(self):
+        f = self._viewed_file()
+        target = f.parent if f is not None else None
+        if target is None:
+            try:
+                target = self.arb.workspace.reception_day_dir() / "bulletins"
+            except Exception:
+                return
+        self.station.open_path(target)
+
+    def report(self):
+        path = self.arb.generate_adrasec_orsec_report_1click()
+        self.station.notify_info(self.station.report_label() + " généré",
+                                 f"Bulletin de situation avec indice de fiabilité enregistré dans :\n\n{path}")
+        return path
+
+    def reliability_help(self):
+        from wefax_station.weather.reliability import WeatherReliabilityEstimator
+
+        self.station.notify_info("Indices de qualité et choix de la fréquence", WeatherReliabilityEstimator.HELP_TEXT_FR)
+
+
+DESK_COLUMNS = ("✓", "Heure UTC", "Type", "Station", "kHz", "Fiabilité", "État", "Contenu")
+
+
+class BulletinDeskDialog(QDialog):
+    """« Météo & bulletin » : réceptions 24 h, bulletin compilé, statistiques."""
+
+    def __init__(self, station, parent=None):
+        super().__init__(parent)
+        self.station = station
+        self.included = set()
+        self.docs = {}
+        self.setWindowTitle("Météo & bulletin — réceptions, analyse, rédaction")
+        self.resize(1200, 780)
+        lay = QVBoxLayout(self)
+        self.tabs = QTabWidget()
+        # 1. réceptions
+        page = QWidget()
+        pl = QVBoxLayout(page)
+        pl.addWidget(note("Réceptions des dernières 24 h. Cochez ce qui entre dans le bulletin ; double-clic : ouvrir."))
+        self.table = QTableWidget(0, len(DESK_COLUMNS))
+        self.table.setHorizontalHeaderLabels(DESK_COLUMNS)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(len(DESK_COLUMNS) - 1, QHeaderView.Stretch)
+        self.table.cellClicked.connect(self._clicked)
+        self.table.cellDoubleClicked.connect(lambda r, _c: self.open_row(r))
+        pl.addWidget(self.table, 1)
+        bar = QHBoxLayout()
+        bar.addWidget(button("⟳ Actualiser", self.refresh))
+        bar.addWidget(button("📝 Établir le bulletin avec la sélection ▸", lambda: (self.compile(), self.tabs.setCurrentIndex(1)), "#1d4ed8"))
+        bar.addStretch(1)
+        pl.addLayout(bar)
+        self.tabs.addTab(page, "1 · Réceptions 24 h")
+        # 2. bulletin
+        page = QWidget()
+        pl = QVBoxLayout(page)
+        self.text = QPlainTextEdit()
+        self.text.setStyleSheet("font-family:Consolas, 'DejaVu Sans Mono', monospace; font-size:10pt; color:#e2e8f0;")
+        pl.addWidget(self.text, 1)
+        bar = QHBoxLayout()
+        bar.addWidget(button("⟳ Recompiler", self.compile))
+        bar.addWidget(button("📋 Copier", self.copy))
+        bar.addWidget(button("💾 Enregistrer…", self.save, "#047857"))
+        bar.addWidget(button("📋 " + station.report_label() + " (1 clic)", self.report))
+        bar.addStretch(1)
+        pl.addLayout(bar)
+        self.tabs.addTab(page, "2 · Bulletin")
+        # 3. statistiques
+        self.stats = QPlainTextEdit()
+        self.stats.setReadOnly(True)
+        self.stats.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.tabs.addTab(self.stats, "3 · Statistiques")
+        lay.addWidget(self.tabs, 1)
+        bar = QHBoxLayout()
+        bar.addStretch(1)
+        bar.addWidget(button("Fermer", self.close))
+        lay.addLayout(bar)
+        self.refresh(first=True)
+        self.compile()
+
+    def refresh(self, first=False):
+        s = self.station
+        docs = s.desk_documents()
+        self.docs = {d["id"]: d for d in docs}
+        self.order = [d["id"] for d in docs]
+        if first:
+            self.included |= s.default_included(docs)
+        self.table.setRowCount(len(docs))
+        for r, d in enumerate(docs):
+            vals = (
+                "☑" if d["id"] in self.included else "☐", d["start"].strftime("%d/%m %H:%M"), d["kind"], d["station"],
+                f"{d['freq']:.1f}" if d["freq"] else "", f"{d['rel']} % {d['grade']}" if d["rel"] is not None else "—",
+                d["status"], s.doc_info(d),
+            )
+            for c, v in enumerate(vals):
+                self.table.setItem(r, c, QTableWidgetItem(str(v)))
+        self.table.resizeColumnsToContents()
+        self.stats.setPlainText(s.desk_stats_text(docs))
+
+    def _clicked(self, row, col):
+        if col != 0 or not 0 <= row < len(self.order):
+            return
+        doc_id = self.order[row]
+        if doc_id in self.included:
+            self.included.discard(doc_id)
+        else:
+            self.included.add(doc_id)
+        self.table.item(row, 0).setText("☑" if doc_id in self.included else "☐")
+
+    def open_row(self, row):
+        if not 0 <= row < len(self.order):
+            return
+        d = self.docs[self.order[row]]
+        par = self.parent()
+        if d["kind"] != "Carte WEFAX" and par is not None and hasattr(par, "open_teleprinter"):
+            par.open_teleprinter(d["id"])
+            return
+        f = self.station.doc_file_to_open(d)
+        if f is None:
+            self.station.notify_info("Ouvrir", "Fichier introuvable (purgé par la rétention ?).")
+        else:
+            self.station.open_path(f)
+
+    def compile(self):
+        docs = [d for d in self.docs.values() if d["id"] in self.included]
+        obs = dict(self.station.__dict__.get("_qt_obs") or {})
+        self.text.setPlainText(self.station.compose_desk_bulletin(docs, obs))
+
+    def copy(self):
+        QGuiApplication.clipboard().setText(self.text.toPlainText())
+        self.station.show_status("Bulletin copié dans le presse-papiers.")
+
+    def save(self, path=None):
+        s = self.station
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, "Enregistrer le bulletin", str(s.bulletin_save_dir() / s.default_bulletin_name()), "Texte (*.txt)")
+        if path:
+            return s.save_bulletin_file(path, self.text.toPlainText())
+        return False
+
+    def report(self):
+        s = self.station
+        path = s.hybrid_arbiter.generate_adrasec_orsec_report_1click()
+        s.notify_info(s.report_label() + " généré", f"Bulletin de situation avec indice de fiabilité enregistré dans :\n\n{path}")
+        return path

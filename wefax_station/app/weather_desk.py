@@ -1,21 +1,15 @@
 """Poste météo : analyse assistée, annotations de carte, bulletin documentaire, cartes Internet."""
 
-import io
 import json
 import os
-import threading
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-import numpy as np
-from PIL import Image
 from wefax_station.core.bulletin_text import build_bulletin
-from wefax_station.core.web_charts import WEB_WEATHER_CHARTS
 from wefax_station.storage.atomic import atomic_json
 from wefax_station.ui.placement import show_over_root
-from wefax_station.version import SOFTWARE_TITLE, SOFTWARE_VERSION
+from wefax_station.version import SOFTWARE_TITLE
 from wefax_station.weather.geometry import geostrophic_estimate, local_line_axis
 
 
@@ -393,74 +387,17 @@ class WeatherDeskMixin:
             messagebox.showerror("Erreur sauvegarde bulletin", str(exc))
 
     def _download_web_weather_chart(self):
-        """Carte du site de la DWD, affichée en CONSULTATION (2.10.0).
+        """Carte du site de la DWD, affichée en CONSULTATION (2.10.0 ; 2.17.0 : app/station_actions.py).
 
-        Avant : l'image téléchargée remplaçait la feuille de réception radio (raw_wefax_img) et restait à
-        l'écran sans bandeau — le 19/11 de 19:23 à 20:40 UTC elle a pu passer pour une réception ; si le
-        serveur ne répondait pas, une carte de TEST fabriquée était affichée à la place. Maintenant : bandeau
-        « Carte Internet », retour automatique au direct comme pour une archive, jamais de carte fabriquée,
-        et rien n'est tenté si l'accès Internet est coupé dans les Réglages.
+        Bandeau « Carte Internet », retour automatique au direct comme pour une archive, jamais de carte
+        fabriquée, et rien n'est tenté si l'accès Internet est coupé dans les Réglages.
         """
-        chart_title = (
-            self.cmb_web_chart.get() if hasattr(self, "cmb_web_chart") else list(WEB_WEATHER_CHARTS.keys())[0]
-        )
-        cfg = WEB_WEATHER_CHARTS.get(chart_title, list(WEB_WEATHER_CHARTS.values())[0])
-        url_list = cfg["urls"]
-        planner = getattr(self, "schedule_planner", None)
-        if planner is not None and getattr(planner, "network_cut_off_manual", False):
-            msg = "Accès Internet coupé (Réglages) : carte Web non téléchargée."
-            self.lbl_status.configure(text=msg, fg="#fbbf24")
-            self.log_event("🔒 " + msg)
-            return
-
-        self.set_busy_state(True, "TÉLÉCHARGEMENT CARTE DWD...")
-        self.log_event(f"🌐 Téléchargement Web demandé : {chart_title}...")
-
-        def _worker():
-            last_error_str = "Serveur DWD injoignable"
-            downloaded_np = None
-            for candidate_url in url_list:
-                try:
-                    req = urllib.request.Request(
-                        candidate_url,
-                        headers={
-                            "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64; StationWEFAXPro/{SOFTWARE_VERSION})"
-                        },
-                    )
-                    with urllib.request.urlopen(req, timeout=12) as resp:
-                        raw_bytes = resp.read()
-                    pil_in = Image.open(io.BytesIO(raw_bytes)).convert("L")
-                    downloaded_np = np.array(pil_in, dtype=np.uint8)
-                    break
-                except Exception as exc:
-                    last_error_str = str(exc)
-
-            def _display_loaded_chart(img_arr, source_label):
-                self.set_busy_state(False)
-                self.show_web_chart(img_arr, source_label)
-
-            def _failed():
-                self.set_busy_state(False)
-                msg = f"⚠️ Carte Web non téléchargée ({last_error_str}) — aucune carte affichée."
-                self.lbl_status.configure(text=msg, fg="#fbbf24")
-                self.log_event(msg)
-
-            if downloaded_np is not None:
-                self.ui_events.put(lambda arr=downloaded_np: _display_loaded_chart(arr, chart_title))
-            else:
-                self.ui_events.put(_failed)
-
-        threading.Thread(target=_worker, daemon=True).start()
+        title = self.cmb_web_chart.get() if hasattr(self, "cmb_web_chart") else None
+        self.download_web_chart(title)
 
     def show_web_chart(self, img_arr, source_label):
         """Affiche une carte Internet en consultation, sans toucher à la feuille de réception radio."""
-        gray = np.asarray(img_arr, dtype=np.uint8)
-        self.completed_raw = gray.copy()
-        self.completed_rgb = np.dstack([gray, gray, gray])
-        self.pin_completed = True
-        self.current_metadata_path = None
-        name = f"Carte Internet (pas une réception radio) — {source_label}"
-        self.viewing_archived_file = name
+        name = self.load_web_chart(img_arr, source_label)
         if hasattr(self, "lbl_archive_state"):
             self.lbl_archive_state.configure(text="Consultation : " + name)
         if hasattr(self, "_begin_consultation"):
@@ -468,7 +405,3 @@ class WeatherDeskMixin:
             self.viewing_archived_file = name
         self._reset_zoom_pan()
         self._refresh_canvas()
-        ih, iw = gray.shape[:2]
-        msg = f"✅ Carte Web DWD affichée en consultation ({iw}x{ih} px) : {source_label}"
-        self.lbl_status.configure(text=msg, fg="#34d399")
-        self.log_event(msg)

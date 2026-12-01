@@ -13,21 +13,16 @@ Les faits (ce qui a été reçu) et les hypothèses (calculs, projections) reste
 bulletin documentaire existant (core/bulletin_text.py), qui est réutilisé pour la partie opérateur.
 """
 
-import json
 import os
 import subprocess
 import sys
 import tkinter as tk
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from datetime import datetime, timezone
 from tkinter import filedialog, messagebox, ttk
 
-from wefax_station.core.bulletin_text import build_bulletin
 from wefax_station.ui.placement import ensure_visible, show_over_root
 from wefax_station.ui.theme import UITheme
 from wefax_station.version import SOFTWARE_TITLE
-from wefax_station.weather.plain_language import clean_raw
-from wefax_station.weather.rtty_parse import gale_warnings, parse_point_forecasts
 
 
 def _parse_dt(s):
@@ -39,60 +34,15 @@ def _parse_dt(s):
 
 
 class BulletinDeskMixin:
-    # ------------------------------------------------------------- données
+    # ------------------------------------------------------------- données (2.17.0 : app/bulletin_compose.py)
     def _desk_documents(self, hours=24):
-        ws = getattr(self, "portable_ws", None)
-        if ws is None:
-            return []
-        idx = ws.operator_dir() / "index_receptions.json"
-        try:
-            docs = json.loads(idx.read_text(encoding="utf-8")).get("documents", [])
-        except (OSError, ValueError):
-            docs = []
-        now = datetime.now(timezone.utc)
-        out = []
-        for d in docs:
-            start = _parse_dt(d.get("start_utc"))
-            if start is None or now - start > timedelta(hours=hours):
-                continue
-            rec_path = ws.root_dir / d.get("record_rel_path", "")
-            rec = {}
-            try:
-                rec = json.loads(rec_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-            files = [ws.root_dir / s["rel_path"] for s in rec.get("sources", []) if s.get("rel_path")]
-            files += [ws.root_dir / s["rel_path"] for s in rec.get("derived", []) if s.get("rel_path")]
-            q = rec.get("quality", {})
-            kind = (
-                "Carte WEFAX"
-                if d.get("category") == "cartes"
-                else ("NAVTEX" if "NAVTEX" in d.get("station", "") else "Bulletin RTTY")
-            )
-            out.append(
-                {
-                    "id": d.get("document_id"),
-                    "kind": kind,
-                    "start": start,
-                    "station": d.get("station", "?"),
-                    "freq": d.get("freq_khz"),
-                    "status": d.get("status", ""),
-                    "rel": q.get("reliability_pct"),
-                    "grade": q.get("reliability_grade", ""),
-                    "product": q.get("product", ""),
-                    "files": files,
-                }
-            )
-        out.sort(key=lambda x: x["start"], reverse=True)
-        return out
+        return self.desk_documents(hours)
 
     @staticmethod
     def _doc_text(doc):
-        orig = next((f for f in doc["files"] if f.name.endswith("_original.txt")), None)
-        if orig is None or not orig.is_file():
-            return ""
-        text = orig.read_text(encoding="utf-8", errors="ignore")
-        return text.split("=" * 78)[-1] if "=" * 78 in text else text
+        from wefax_station.app.bulletin_compose import BulletinComposeMixin
+
+        return BulletinComposeMixin.doc_text(doc)
 
     # ------------------------------------------------------------- fenêtre
     def _open_bulletin_desk(self):
@@ -218,22 +168,11 @@ class BulletinDeskMixin:
             return
         docs = self._desk_documents()
         self._desk_docs = {d["id"]: d for d in docs}
-        if first:
-            # par défaut : les bulletins texte et la dernière carte de chaque station
-            seen = set()
-            for d in docs:
-                if d["kind"] != "Carte WEFAX":
-                    self._desk_included.add(d["id"])
-                elif d["station"] not in seen:
-                    seen.add(d["station"])
-                    self._desk_included.add(d["id"])
+        if first:  # par défaut : les bulletins texte et la dernière carte de chaque station
+            self._desk_included |= self.default_included(docs)
         tree.delete(*tree.get_children())
         for d in docs:
-            info = d["product"] or ""
-            if d["kind"] != "Carte WEFAX":
-                pts = parse_point_forecasts(self._doc_text(d))
-                if pts:
-                    info = f"{len(pts)} point(s) de prévision : " + ", ".join(p["point"] for p in pts[:4])
+            info = self.doc_info(d)
             tree.insert(
                 "",
                 "end",
@@ -274,8 +213,7 @@ class BulletinDeskMixin:
         if d["kind"] != "Carte WEFAX" and hasattr(self, "bulletins_ui"):
             self.bulletins_ui.show_document(d["id"])
             return
-        prefer = ("_carte.png", "_traduction_fr.txt", "_original.txt", "_traitee.png")
-        f = next((f for p in prefer for f in d["files"] if f.name.endswith(p) and f.is_file()), None)
+        f = self.doc_file_to_open(d)
         if f is None:
             messagebox.showinfo("Ouvrir", "Fichier introuvable (purgé par la rétention ?).", parent=tree)
             return
@@ -293,76 +231,7 @@ class BulletinDeskMixin:
         txt = getattr(self, "_desk_text", None)
         if txt is None or not txt.winfo_exists():
             return
-        now = datetime.now(timezone.utc)
         docs = [d for d in getattr(self, "_desk_docs", {}).values() if d["id"] in self._desk_included]
-        charts = [d for d in docs if d["kind"] == "Carte WEFAX"]
-        texts = [d for d in docs if d["kind"] != "Carte WEFAX"]
-        zone = self.zone_var.get() if hasattr(self, "zone_var") else ""
-        op = (
-            self.operator_callsign_var.get().strip().upper() if hasattr(self, "operator_callsign_var") else ""
-        )
-        L = [
-            f"BULLETIN MÉTÉO MARINE — {now:%d/%m/%Y %H:%M} UTC" + (f" — {op}" if op else ""),
-            f"Zone d'analyse : {self.analysis_zone()['label']} — {self.analysis_zone()['source']}",
-            "=" * 72,
-            "",
-            "CE QU'IL FAUT RETENIR",
-            "",
-        ]
-        arb = getattr(self, "hybrid_arbiter", None)
-        combined = "\n".join(clean_raw(self._doc_text(d)) for d in texts)
-        if arb is not None and combined.strip():
-            # 2.8.6 — même méthode que le rapport 1 clic : bulletins triés par heure, messages sans
-            # prévision écartés, prévision la plus récente pour chaque zone, zones illisibles signalées.
-            from wefax_station.weather import dossier as weather_dossier
-
-            dos = weather_dossier.assemble(
-                [
-                    {
-                        "station": d["station"],
-                        "freq": d["freq"] or 0.0,
-                        "time": d["start"],
-                        "product": d.get("product") or d.get("status", ""),
-                        "body": self._doc_text(d),
-                    }
-                    for d in texts
-                ]
-            )
-            plain, _it = arb.interpret_text("", dossier=dos)
-            L += plain.split("\n")
-        else:
-            dos = None
-            L.append(
-                "Aucun bulletin texte sélectionné : seules les cartes et vos observations sont disponibles."
-            )
-        # 2.10.0 — situation actuelle et prévision 3 à 6 h, avec indice de fiabilité
-        if arb is not None and hasattr(arb, "_nowcast_block"):
-            L += [""] + arb._nowcast_block(dos)
-        L += [
-            "",
-            "=" * 72,
-            "A. CARTES WEFAX REÇUES",
-        ]
-        if charts:
-            for d in sorted(charts, key=lambda x: x["start"]):
-                L.append(
-                    f"  • {d['start']:%d/%m %H:%M} UTC — {d['station']} ({d['freq']:.1f} kHz) — "
-                    f"fiabilité {d['rel'] if d['rel'] is not None else '?'} % — {d['status'].lower()}"
-                )
-            L.append("    (heure de réception ; l'échéance figure dans le cartouche de chaque carte)")
-        else:
-            L.append("  Aucune carte sélectionnée.")
-        L += ["", "B. BULLETINS TEXTE REÇUS (RTTY DWD / NAVTEX)"]
-        if not texts:
-            L.append("  Aucun bulletin texte sélectionné.")
-        for d in sorted(texts, key=lambda x: x["start"]):
-            L.append(
-                f"  ▸ {d['start']:%d/%m %H:%M} UTC — {d['station']} ({d['freq']:.1f} kHz) — réception "
-                f"{'fiable' if (d['rel'] or 0) >= 70 else 'à vérifier'} ({d['rel'] if d['rel'] is not None else '?'} %)"
-            )
-            for w in gale_warnings(self._doc_text(d), translate=True):
-                L.append(f"    ⚠ {w}")
-        L += ["", "C. OBSERVATIONS, ÉVOLUTION ET COMPLÉMENTS DE L'OPÉRATEUR", ""]
         observations = {}
         if hasattr(self, "ent_press"):
             observations = {
@@ -374,41 +243,8 @@ class BulletinDeskMixin:
                 "Vent": self.cmb_wind.get(),
                 "Ciel": self.cmb_sky.get(),
             }
-        cards = []
-        for p in Path(self.archive_dir).glob("*.json"):
-            try:
-                c = json.loads(p.read_text(encoding="utf-8"))
-                if c.get("annotations"):
-                    c["file"] = p.name
-                    cards.append(c)
-            except (OSError, ValueError):
-                pass
-        doc = build_bulletin(cards, zone, observations, now=now).split("\n")
-        # on ne reprend que les parties 1 à 4 du bulletin documentaire (sans l'en-tête)
-        start = next((i for i, x in enumerate(doc) if x.startswith("1. ")), 0)
-        L += ["  " + x if x else "" for x in doc[start:]]
-        L += ["", "D. QUALITÉ DE RÉCEPTION"]
-        arb = getattr(self, "hybrid_arbiter", None)
-        if arb is not None:
-            best = sorted((e for e in arb.prop.entries.values() if e.active), key=lambda e: -e.quality)[:5]
-            for e in best:
-                L.append(
-                    f"  • {e.station} {e.freq_khz:.1f} kHz ({e.mode}) : {e.quality} % — {e.detail} "
-                    f"(il y a {int(e.age_s() // 60)} min)"
-                )
-            if not best:
-                L.append("  Aucune mesure récente.")
-        if texts:
-            # 2.11.0 — plus de copie intégrale des textes reçus (jusqu'à 2 500 caractères chacun) : le
-            # bulletin reste lisible ; les originaux et leur traduction sont dans le dossier « bulletins ».
-            L += ["", f"Textes originaux ({len(texts)}) et traductions : dossier « bulletins » du jour."]
-        L += [
-            "",
-            "Faits reçus et hypothèses de l'opérateur sont distingués. Ce bulletin ne remplace pas",
-            "les avis officiels (Météo-France, CROSS, NAVTEX).",
-        ]
         txt.delete("1.0", "end")
-        txt.insert("1.0", "\n".join(L))
+        txt.insert("1.0", self.compose_desk_bulletin(docs, observations))  # 2.17.0 : app/bulletin_compose.py
 
     def _desk_copy(self):
         text = self._desk_text.get("1.0", "end-1c")
@@ -417,57 +253,19 @@ class BulletinDeskMixin:
         self.lbl_status.configure(text="Bulletin copié dans le presse-papiers.")
 
     def _desk_save(self):
-        op = (
-            self.operator_callsign_var.get().strip().upper() if hasattr(self, "operator_callsign_var") else ""
-        )
-        name = f"BULLETIN_METEO{('_' + op) if op else ''}_{datetime.now(timezone.utc):%Y%m%d_%H%M}Z.txt"
-        ws = getattr(self, "portable_ws", None)
-        init = ws.reception_day_dir() / "mes_bulletins" if ws is not None else Path(self.archive_dir)
-        init.mkdir(parents=True, exist_ok=True)
         path = filedialog.asksaveasfilename(
             parent=self._desk_win,
-            initialdir=str(init),
-            initialfile=name,
+            initialdir=str(self.bulletin_save_dir()),
+            initialfile=self.default_bulletin_name(),
             defaultextension=".txt",
             filetypes=[("Texte", "*.txt")],
         )
         if path:
-            Path(path).write_text(self._desk_text.get("1.0", "end-1c") + "\n", encoding="utf-8")
-            self.log_event(f"📝 Bulletin enregistré : {Path(path).name}")
+            self.save_bulletin_file(path, self._desk_text.get("1.0", "end-1c"))
 
     def _desk_fill_stats(self, docs):
         box = getattr(self, "_desk_stats", None)
         if box is None or not box.winfo_exists():
             return
-        per = {}
-        for d in docs:
-            s = per.setdefault(d["station"], {"cartes": 0, "textes": 0, "rel": [], "hours": []})
-            s["cartes" if d["kind"] == "Carte WEFAX" else "textes"] += 1
-            if d["rel"] is not None:
-                s["rel"].append(d["rel"])
-            s["hours"].append(d["start"].hour)
-        arb = getattr(self, "hybrid_arbiter", None)
-        L = [
-            "RÉCEPTIONS DES DERNIÈRES 24 H PAR STATION",
-            "",
-            f"{'Station':<10}{'Cartes':>8}{'Textes':>8}{'Fiab. moy.':>12}  Heures UTC de réception      Dernière mesure",
-            "-" * 96,
-        ]
-        for sid in sorted(per):
-            s = per[sid]
-            mean = f"{sum(s['rel']) / len(s['rel']):.0f} %" if s["rel"] else "—"
-            hours = ",".join(f"{h:02d}" for h in sorted(set(s["hours"])))
-            e = arb.prop.get(sid) if arb is not None else None
-            last = f"{e.quality} % il y a {int(e.age_s() // 60)} min ({e.source})" if e else "—"
-            L.append(f"{sid:<10}{s['cartes']:>8}{s['textes']:>8}{mean:>12}  {hours:<28} {last}")
-        if not per:
-            L.append("Aucune réception archivée sur 24 h.")
-        if arb is not None:
-            L += ["", "TABLE DE PROPAGATION (toutes stations mesurées)", ""]
-            for e in sorted(arb.prop.entries.values(), key=lambda e: (e.mode, -e.quality)):
-                L.append(
-                    f"  {e.mode:<7}{e.station:<11}{e.freq_khz:>9.1f} kHz  {e.quality:>3} %  "
-                    f"{'émission ✓' if e.active else '          '}  il y a {int(e.age_s() // 60):>4} min  {e.detail}"
-                )
         box.delete("1.0", "end")
-        box.insert("1.0", "\n".join(L))
+        box.insert("1.0", self.desk_stats_text(docs))

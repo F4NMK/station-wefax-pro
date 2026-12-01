@@ -4324,6 +4324,13 @@ def test_2165(app, root):
           rp.get("start") and rp.get("phasing") and rp.get("stop") and rp.get("saved") and rp.get("start_received")
           and (rp.get("lines") or 0) >= 230 and (rp.get("corr") or 0) >= 0.85 and not res["loop_errors_after_replay"],
           str(rp))
+    fn = res.get("functions", {})
+    bad = {k: v for k, v in fn.items() if v != "ok"}
+    check("Interface Qt 2.17.0 : chaque fonction des menus essayée hors écran (%d : stations, qualité, diagnostics, "
+          "réglages, outils de la carte, carte Internet, téléscripteur et archivage au NNNN, Météo & bulletin, rapport, "
+          "sources, Winlink, aide), sans erreur de boucle" % len(fn),
+          len(fn) >= 16 and not bad and not res.get("loop_errors_after_functions"),
+          str(bad or res.get("loop_errors_after_functions"))[:400])
     check("Interface Qt : historique des cartes (heure, station, lignes, fin, \u00e9tat), consultation d'une carte "
           "archiv\u00e9e en couleurs avec bandeau, puis retour au direct",
           res.get("history", 0) >= 1 and res.get("consult") and res.get("back_to_live"),

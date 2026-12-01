@@ -1070,6 +1070,44 @@ class HybridModeArbiter:
             return True
         return (datetime.now(timezone.utc) - it.start).total_seconds() >= self.END_MIN_ELAPSED_S
 
+    def receive_rtty_text(self, new_chars):
+        """2.17.0 — texte RTTY / NAVTEX décodé en direct (sorti de la fenêtre Tkinter, commun à Qt) : tampon de
+        la session, téléscripteur, suivi du bulletin, journal tous les 40 caractères, et archivage d'un fichier
+        par bulletin (à son NNNN, ou au ZCZC suivant quand le NNNN a été perdu). Vrai si un bulletin a été archivé."""
+        if not new_chars:
+            return False
+        self.rtty_raw_buffer += new_chars
+        self.rtty_segment += new_chars
+        self.app.append_teleprinter(new_chars)
+        self.on_rtty_text(new_chars)
+        cur_len = len(self.rtty_raw_buffer)
+        if (cur_len - self.rtty_last_logged_len) >= 40:
+            snippet = self.rtty_raw_buffer[-40:].replace("\n", " ").replace("\r", "")
+            self.app.log_event(f"📠 [RTTY RX {self.active_rtty_station['id']}] {cur_len} caractères reçus : « {snippet} »")
+            self.rtty_last_logged_len = cur_len
+        # 2.8.5 — un fichier par bulletin : le segment en cours est archivé à son NNNN puis vidé ; le texte de la
+        # session (rtty_raw_buffer) reste affiché et sert à la synthèse.
+        saved = False
+        while True:
+            seg = self.rtty_segment
+            # 2.8.6 — un nouveau « ZCZC » ferme aussi le bulletin précédent quand son NNNN a été perdu (17/11).
+            z = find_marker(seg[40:], "ZCZC")
+            n = find_marker(seg, "NNNN")
+            if z is not None and (n is None or n[0] > z[0] + 40) and z[1] + 40 < len(seg):
+                cut = z[0] + 40
+                if len(seg[:cut].strip()) >= 45:
+                    self.save_current_rtty_bulletin(trigger_reason="Nouveau ZCZC (fin du bulletin précédent perdue)", text=seg[:cut])
+                    self.rtty_segment = seg[cut:]
+                    saved = True
+                    continue
+            mark = find_marker(seg, "NNNN")
+            if mark is None or not (seg[mark[0] : mark[1]].upper() == "NNNN" or mark[1] < len(seg)):
+                break  # pas de fin de bulletin, ou mot « à un caractère près » encore en cours de réception
+            self.save_current_rtty_bulletin(trigger_reason="Séquence NNNN détectée", text=seg[: mark[1]])
+            self.rtty_segment = seg[mark[1] :].lstrip("\r\n ")
+            saved = True
+        return saved
+
     def on_rtty_text(self, chars):
         now = time.monotonic()
         self._rtty_recent = (self._rtty_recent + chars)[-200:]

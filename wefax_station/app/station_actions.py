@@ -1,0 +1,494 @@
+"""Actions de l'opérateur, sans interface (2.17.0) : communes à la version Tkinter et à la version Qt.
+
+* tableau des stations (dernière mesure de chaque fréquence), choix manuel d'une station, mesure rapide,
+  main rendue à l'automatique, mode de réception, plan de réception ;
+* bilan « qualité des cartes par fréquence et par heure » ;
+* export de la carte affichée, carte Internet du DWD (consultation), recalage automatique (marge et
+  inclinaison), copie corrigée à la main (marge, inclinaison, rotation) ;
+* ouverture d'un fichier ou d'un dossier par l'application du système ;
+* état de la station pour la fenêtre « Diagnostics ».
+
+Les questions et messages passent par les services de l'interface (ask_yes_no, notify_*) : INTERFACE.md, §2.
+"""
+
+import io
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
+from wefax_station.hybrid.scheduler import CATEGORIES, PROGRAM_LABEL, PROGRAM_STATIONS, RttyItem
+from wefax_station.storage.atomic import atomic_json, atomic_png
+from wefax_station.version import SOFTWARE_VERSION
+
+RECEPTION_MODES = (
+    ("HYBRIDE", "Cartes + bulletins planifiés (recommandé)"),
+    ("WEFAX", "Cartes WEFAX seulement"),
+    ("BULLETINS", "Bulletins RTTY / NAVTEX seulement"),
+    ("MANUEL", "Manuel (aucune bascule automatique)"),
+)
+QSY_POLICIES = ("Jamais", "Confirmation", "Automatique")
+
+# cartes du site du DWD (consultation, jamais mêlées aux réceptions radio)
+from wefax_station.core.web_charts import WEB_WEATHER_CHARTS  # noqa: E402
+
+
+def program_of(sid):
+    for p, ids in PROGRAM_STATIONS.items():
+        if sid in ids:
+            return PROGRAM_LABEL[p]
+    return ""
+
+
+class StationActionsMixin:
+    # ------------------------------------------------------------- tableau des stations
+    def station_rows(self):
+        """[(mode, station, programme, mesure ou None)] : WEFAX puis RTTY puis NAVTEX, meilleure qualité d'abord."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        prop = arb.prop if arb is not None else None
+        rows = [("WEFAX", st, st.get("period", "")) for st in WEFAX_STATIONS]
+        for st in RTTY_WEATHER_STATIONS:
+            mode = "NAVTEX" if "NAVTEX" in st.get("protocol", "") else "RTTY"
+            rows.append((mode, st, program_of(st["id"]) or st.get("period", "")))
+        out = [(mode, st, prog, prop.get(st["id"]) if prop is not None else None) for mode, st, prog in rows]
+        order = {"WEFAX": 0, "RTTY": 1, "NAVTEX": 2}
+        out.sort(key=lambda r: (order[r[0]], -(r[3].quality if r[3] else -1)))
+        return out
+
+    def station_table(self):
+        """Lignes prêtes à afficher : dict(mode, id, station, freq, prog, qual, state, age, spec, tag, current)."""
+        cur = float(getattr(self.radio, "actual_freq_khz", 0.0))
+        now = time.time()
+        out = []
+        for mode, st, prog, e in self.station_rows():
+            if e is None:
+                qual, state, age, tag = "—", "jamais mesurée", "—", "none"
+            else:
+                qual = f"{e.quality} %"
+                state = ("✓ émission reconnue · " if e.active else "") + (e.detail or "")
+                mins = int((now - e.measured) // 60)
+                age = (f"il y a {mins} min" if mins < 120 else f"il y a {mins // 60} h") + f" ({e.source})"
+                tag = "good" if e.quality >= 70 and e.active else ("mid" if e.quality >= 40 else "bad")
+            out.append(
+                dict(
+                    mode=mode, id=st["id"], station=st["station"], freq=f"{st['freq']:.1f}", prog=prog,
+                    qual=qual, state=state, age=age, tag=tag, current=abs(cur - st["freq"]) < 0.8,
+                    spec=self.spectral_cell(st["id"]) if hasattr(self, "spectral_cell") else "—",
+                )
+            )
+        return out
+
+    def tune_station(self, sid):
+        """Choix de l'opérateur : le poste passe sur la station sans nouveau scan. Vrai si le choix est appliqué."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is None or self.carrier_scan_active or self.connection_busy:
+            return False
+        if not self.radio.handshake_ok:
+            self.notify_warning("Accorder", "La radio n'est pas connectée.")
+            return False
+        wf = next((s for s in WEFAX_STATIONS if s["id"] == sid), None)
+        if wf is not None:
+            if self.rx_current_line > 25 and not self.waiting_after_stop:
+                if not self.ask_yes_no("Carte en cours", "Une carte est en cours : l'archiver et changer de fréquence ?"):
+                    return False
+                self._finalize_completed_wefax_chart("QSY opérateur")
+            arb.wefax_return_freq_khz, arb.wefax_return_station = float(wf["freq"]), wf["id"]
+            if hasattr(arb, "set_manual_hold"):  # 2.11.0 — gardé jusqu'à la fin de la carte suivante
+                arb.set_manual_hold(wf["id"])
+            if arb.active_pipeline == "RTTY":
+                arb.end_rtty_and_return(f"Choix opérateur : {wf['id']} ({wf['freq']:.1f} kHz)")
+            else:
+                self.radio.set_wefax_frequency(wf["freq"], self.apply_usb_offset.get())
+                self._sync_ui_from_hardware()
+                self.log_event(f"📻 Choix opérateur : {wf['id']} ({wf['freq']:.1f} kHz), sans nouveau scan.")
+            self.show_auto_button()
+            self.refresh_propagation_views()
+            return True
+        st = next((s for s in RTTY_WEATHER_STATIONS if s["id"] == sid), None)
+        if st is None:
+            return False
+        now = datetime.now(timezone.utc)
+        # créneau « opérateur » de 15 min : les règles de fin de bulletin s'appliquent ensuite normalement
+        arb.current_item = RttyItem(now, now + timedelta(minutes=15), "OPERATEUR", "OPERATEUR", "choix opérateur")
+        arb._reset_rtty_tracking()
+        arb.switch_to_rtty_pipeline(st, reason=f"Choix opérateur depuis les résultats de scan : {sid}")
+        self.refresh_bulletins_view(stations_changed=True)
+        self.refresh_propagation_views()
+        return True
+
+    def measure_stations(self, ids):
+        """Mesure rapide des seules stations choisies (veille). Vrai si la mesure est lancée."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        ids = list(ids)
+        if arb is None or not ids:
+            self.notify_info("Mesurer", "Sélectionnez une ou plusieurs stations.")
+            return False
+        if self.rx_current_line > 25 and not self.waiting_after_stop:
+            if not self.ask_yes_no("Carte en cours", "Une carte est en cours : la mesure va l'interrompre. Continuer ?"):
+                return False
+            self._finalize_completed_wefax_chart("Mesure opérateur")
+        if not self.radio.handshake_ok or not self.audio_live_connected:
+            self.notify_warning("Mesurer", "Radio et audio nécessaires.")
+            return False
+        arb.run_veille(ids, reason="Mesure demandée par l'opérateur", max_stations=8)
+        return True
+
+    def release_manual_hold(self):
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is not None and hasattr(arb, "release_manual_hold"):
+            arb.release_manual_hold()
+        self.show_auto_button()
+
+    def set_reception_mode(self, mode):
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is not None:
+            arb.set_requested_mode(mode, True)
+            self.show_auto_button()
+
+    def reception_mode(self):
+        arb = getattr(self, "hybrid_arbiter", None)
+        return arb.requested_mode if arb is not None else "MANUEL"
+
+    def start_rtty_scan(self):
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is not None:
+            arb.trigger_rtty_frequency_scan(family_filter="DWD_RTTY")
+
+    def history_quality_text(self):
+        """2.15.3 — texte du bilan : note de chaque fréquence WEFAX par tranche de 2 h UTC (historique)."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is None:
+            return "Plan de réception indisponible."
+        h = arb.reception_history()
+        L = [
+            "Qualité de VOS cartes (% de pixels fiables, moyenne des 45 derniers jours, les plus récentes",
+            "comptant davantage). « · » : aucune carte ; « (n) » : trop peu de cartes pour une note.",
+            "L'automatisme choisit la fréquence la mieux notée à l'heure de la carte quand l'écart dépasse",
+            "8 points ; sinon les règles générales (jour / nuit) et les mesures de propagation décident.",
+            "",
+        ]
+        fams = []
+        for st in WEFAX_STATIONS:
+            if st.get("family") and st["family"] not in fams:
+                fams.append(st["family"])
+        shown = 0
+        for fam in fams:
+            ids = [st["id"] for st in WEFAX_STATIONS if st.get("family") == fam]
+            if not any(r[0] in ids for r in h.records):
+                continue
+            shown += 1
+            L.append(f"== {fam} : " + ", ".join(f"{st['id']} {st['freq']:g} kHz" for st in WEFAX_STATIONS if st["id"] in ids))
+            L += h.table(ids)
+            L.append("")
+        if not shown:
+            L.append("Aucune carte archivée pour l'instant : le bilan se remplit au fil des réceptions.")
+        return "\n".join(L)
+
+    # ------------------------------------------------------------- plan de réception
+    def reception_plan(self):
+        arb = getattr(self, "hybrid_arbiter", None)
+        return (
+            arb.plan if arb is not None
+            else {"categories": [], "programs": [1], "rtty_enabled": True, "veille_enabled": True}
+        )
+
+    def text_station_states(self):
+        """[(clé, nom, activée, état lisible)] des stations texte (NAVTEX / RTTY)."""
+        from wefax_station.hybrid.text_station_health import STATION_NAMES
+
+        arb = getattr(self, "hybrid_arbiter", None)
+        health = getattr(arb, "text_health", None) if arb is not None else None
+        if health is None:
+            return []
+        return [(k, n, health.is_enabled(k), health.status_text(k)) for k, n in STATION_NAMES.items()]
+
+    def reactivate_text_station(self, key):
+        arb = getattr(self, "hybrid_arbiter", None)
+        health = getattr(arb, "text_health", None)
+        if health is None:
+            return
+        health.reset(key)
+        self.log_event(f"✅ [STATIONS TEXTE] {key} réactivée par l'opérateur (compteur remis à zéro).")
+
+    def next_planned_text(self):
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is None:
+            return ""
+        items = arb.scheduler.next_items(datetime.now(timezone.utc), n=8)
+        return "\n".join(it.describe() for it in items) or "Aucun bulletin d'intérêt dans les 4 h."
+
+    def save_reception_plan(self, values, stations=None):
+        """values : categories, programs, rtty_enabled, veille_enabled, athens_enabled, spectral_watch,
+        lat, lon, radius_km (textes ou nombres) ; stations : {clé: activée}. Vrai si enregistré."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is None:
+            return False
+        try:
+            lat = float(str(values["lat"]).replace(",", "."))
+            lon = float(str(values["lon"]).replace(",", "."))
+            radius = float(str(values["radius_km"]).replace(",", "."))
+        except (KeyError, ValueError):
+            self.notify_warning("Position", "Latitude, longitude et rayon doivent être des nombres.")
+            return False
+        health = getattr(arb, "text_health", None)
+        if health is not None:
+            for key, on in (stations or {}).items():
+                if bool(on) != health.is_enabled(key):
+                    health.set_enabled(key, bool(on))
+                    self.log_event(f"🗓️ [STATIONS TEXTE] {key} {'activée' if on else 'désactivée'} par l'opérateur.")
+        progs = [p for p in (1, 2) if p in values.get("programs", ())] or [1]
+        arb.save_plan(
+            {
+                "categories": [k for k in CATEGORIES if k in values.get("categories", ())],
+                "programs": progs,
+                "rtty_enabled": bool(values.get("rtty_enabled", True)),
+                "veille_enabled": bool(values.get("veille_enabled", True)),
+                "athens_enabled": bool(values.get("athens_enabled", True)),
+                "spectral_watch": bool(values.get("spectral_watch", True)),
+                "qth": [lat, lon],
+                "radius_km": max(50, min(3000, int(radius))),
+            }
+        )
+        return True
+
+    # ------------------------------------------------------------- fichiers
+    def open_path(self, path):
+        """Ouvre un fichier ou un dossier avec l'application du système. Vrai si la demande est partie."""
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(path))  # noqa: S606 — ouverture par l'application associée
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(path)])
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+            return True
+        except Exception as exc:
+            self.notify_error("Ouverture", str(exc))
+            return False
+
+    def open_illustrated_guide(self):
+        """2.10.0 — guide illustré autonome (docs/Guide_Station_WEFAX_PRO.html), lisible sans Internet."""
+        from wefax_station.version import PROJECT_ROOT
+
+        guide = Path(PROJECT_ROOT) / "docs" / "Guide_Station_WEFAX_PRO.html"
+        if not guide.is_file():
+            self.notify_warning("Guide illustré", f"Guide introuvable :\n{guide}")
+            return False
+        ok = self.open_path(guide)
+        if ok:
+            self.log_event(f"📘 Guide illustré ouvert : {guide.name}")
+        return ok
+
+    def chart_image_for_export(self):
+        """Carte affichée, avec son cartouche (carte archivée telle quelle, sinon feuille en cours signée)."""
+        if self.pin_completed and self.completed_rgb is not None:
+            return self.completed_rgb
+        body = self.processed_wefax_img[: self.rx_current_line or len(self.processed_wefax_img)]
+        if self.rotation_quarters:
+            body = np.rot90(body, k=-self.rotation_quarters)
+        return self._signed(body, datetime.now(timezone.utc), "Export manuel")
+
+    def export_chart_png(self, path):
+        try:
+            atomic_png(str(path), self.chart_image_for_export())
+            self.log_event("EXPORT VERIFIE : " + str(path))
+            return True
+        except Exception as exc:
+            self.notify_error("Export", str(exc))
+            return False
+
+    def default_export_name(self):
+        return "carte_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + ".png"
+
+    # ------------------------------------------------------------- carte Internet (consultation)
+    def download_web_chart(self, title=None, on_done=None):
+        """Télécharge une carte du site du DWD et l'affiche en consultation (jamais à la place d'une réception).
+        on_done(ok, message) est appelé sur le fil de l'interface."""
+        title = title or next(iter(WEB_WEATHER_CHARTS))
+        cfg = WEB_WEATHER_CHARTS.get(title, next(iter(WEB_WEATHER_CHARTS.values())))
+        planner = getattr(self, "schedule_planner", None)
+        if planner is not None and getattr(planner, "network_cut_off_manual", False):
+            msg = "Accès Internet coupé (Réglages) : carte Web non téléchargée."
+            self.show_status(msg, "#fbbf24")
+            self.log_event("🔒 " + msg)
+            if on_done:
+                on_done(False, msg)
+            return False
+        self.set_busy_state(True, "TÉLÉCHARGEMENT CARTE DWD...")
+        self.log_event(f"🌐 Téléchargement Web demandé : {title}...")
+
+        def worker():
+            err, arr = "Serveur DWD injoignable", None
+            for url in cfg["urls"]:
+                try:
+                    req = urllib.request.Request(
+                        url, headers={"User-Agent": f"Mozilla/5.0 (StationWEFAXPro/{SOFTWARE_VERSION})"}
+                    )
+                    with urllib.request.urlopen(req, timeout=12) as resp:
+                        arr = np.array(Image.open(io.BytesIO(resp.read())).convert("L"), dtype=np.uint8)
+                    break
+                except Exception as exc:
+                    err = str(exc)
+
+            def done():
+                self.set_busy_state(False)
+                if arr is not None:
+                    self.show_web_chart(arr, title)
+                    msg = f"✅ Carte Web DWD affichée en consultation ({arr.shape[1]}x{arr.shape[0]} px) : {title}"
+                    self.show_status(msg, "#34d399")
+                else:
+                    msg = f"⚠️ Carte Web non téléchargée ({err}) — aucune carte affichée."
+                    self.show_status(msg, "#fbbf24")
+                self.log_event(msg)
+                if on_done:
+                    on_done(arr is not None, msg)
+
+            self.run_on_ui_thread(done)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def load_web_chart(self, img_arr, source_label):
+        """État de consultation d'une carte Internet (l'affichage est fait par l'interface)."""
+        gray = np.asarray(img_arr, dtype=np.uint8)
+        self.completed_raw = gray.copy()
+        self.completed_rgb = np.dstack([gray, gray, gray])
+        self.pin_completed = True
+        self.current_metadata_path = None
+        name = f"Carte Internet (pas une réception radio) — {source_label}"
+        self.viewing_archived_file = name
+        return name
+
+    # ------------------------------------------------------------- géométrie
+    def reprocess_chart(self, slope=None):
+        """Restauration de la feuille en cours avec l'inclinaison donnée (px par ligne / 25)."""
+        slope = self.slant_value() if slope is None else float(slope)
+        img = self.raw_wefax_img.copy()
+        h, w = img.shape
+        conf = getattr(self, "rx_confidence_img", None)
+        conf = conf[:h].copy() if conf is not None and conf.shape[1] == w and len(conf) >= h else None
+        if abs(slope) > 1e-6:
+            shifts = np.round(np.arange(h) * slope * 25.0).astype(int)
+            for r in range(h):
+                if shifts[r]:
+                    img[r, :] = np.roll(img[r, :], -shifts[r])
+                    if conf is not None:
+                        conf[r, :] = np.roll(conf[r, :], -shifts[r])
+        self.processed_wefax_img = self.dsp.restore_image_v1_9(
+            img,
+            use_fft_notch=self.fft_notch_var.get(),
+            use_structure_tensor=self.tensor_var.get(),
+            use_adaptive_bin=self.adapt_bin_var.get(),
+            conf=conf,
+        )
+        self.refresh_image_view()
+
+    def auto_margin_and_slant(self):
+        """Recalage automatique de la feuille en cours. (vrai, message) ou (faux, raison)."""
+        if self.pin_completed:
+            return False, "Carte archivée : utiliser la correction à la main (copie non destructive)."
+        n = self.rx_current_line if self.rx_current_line >= 40 else self.raw_wefax_img.shape[0]
+        margin, slope, confidence = self.dsp.auto_detect_margin_and_slant(self.raw_wefax_img[:n])
+        self.last_margin_confidence_pct = confidence
+        if confidence < 55.0:
+            msg = f"Géométrie automatique refusée : score {confidence:.1f}/100 ; utiliser la correction manuelle"
+            self.log_event(msg)
+            return False, msg
+        if margin > 4:
+            self.raw_wefax_img = np.roll(self.raw_wefax_img, -margin, axis=1)
+            self._roll_confidence(-margin)
+            self.processed_wefax_img = np.roll(self.processed_wefax_img, -margin, axis=1)
+            self.line_phase_offset_px = (self.line_phase_offset_px + margin) % self.raw_wefax_img.shape[1]
+        self.auto_margin_locked_for_chart = True
+        if np.isfinite(slope) and abs(slope) <= 0.12:
+            self.set_slant_value(float(slope) / 25.0)
+            self.log_event(f"Slant estime : {slope:+.5f} px/ligne ; commande={slope / 25.0:+.6f}")
+        self.reprocess_chart()
+        return True, f"Marge {margin} px, inclinaison {slope:+.4f} px/ligne (score {confidence:.0f}/100)"
+
+    def geometry_source(self):
+        """Image à corriger à la main : carte archivée décodée, sinon feuille en cours. None si indisponible."""
+        if self.pin_completed:
+            return None if self.completed_raw is None else self.completed_raw.copy()
+        return self.raw_wefax_img[: self.rx_current_line or len(self.raw_wefax_img)].copy()
+
+    @staticmethod
+    def corrected_geometry(original, margin, slant, rotation):
+        work = np.asarray(original).copy()
+        for i in range(len(work)):
+            work[i] = np.roll(work[i], -int(margin + round(i * slant)))
+        return np.rot90(work, k=-int(rotation))
+
+    def estimate_geometry(self, original):
+        """(marge, inclinaison) estimées, ou None si l'estimation n'est pas assez sûre."""
+        mx, slope, confidence = self.dsp.auto_detect_margin_and_slant(original)
+        return None if confidence < 55.0 else (int(mx), float(slope), float(confidence))
+
+    def save_corrected_copy(self, path, original, margin, slant, rotation):
+        """Copie corrigée (PNG signé + fiche JSON) ; la carte d'origine n'est jamais modifiée."""
+        try:
+            image = self._signed(
+                self.corrected_geometry(original, margin, slant, rotation), datetime.now(timezone.utc), "Correction manuelle"
+            )
+            atomic_png(str(path), image)
+            atomic_json(
+                str(Path(path).with_suffix(".json")),
+                {
+                    "manual_geometry": True, "margin_px": int(margin), "slant_px_per_line": float(slant),
+                    "rotation_quarters": int(rotation), "source_metadata": str(self.current_metadata_path or ""),
+                    "annotations": {},
+                },
+            )
+            self.completed_rgb = image
+            self.pin_completed = True
+            self.refresh_image_view()
+            self.log_event("CORRECTION VERIFIEE : " + str(path))
+            return True
+        except Exception as exc:
+            self.notify_error("Correction", str(exc))
+            return False
+
+    def rotate_view(self, steps):
+        self.rotation_quarters = (self.rotation_quarters + int(steps)) % 4
+        self.refresh_image_view()
+
+    # ------------------------------------------------------------- diagnostics
+    def diagnostics_text(self):
+        r = self.radio
+        arb = getattr(self, "hybrid_arbiter", None)
+        cat = f"CAT vérifié · {r.cat_label}" if (r.port_open and r.handshake_ok) else "CAT non connecté"
+        L = [
+            f"Station WEFAX PRO {SOFTWARE_VERSION} — état au {datetime.now(timezone.utc):%d/%m/%Y %H:%M:%S} UTC",
+            "",
+            f"Poste      : {cat}",
+            f"Fréquence  : {r.active_station_id} {r.actual_freq_khz:.1f} kHz (cadran {r.actual_dial_khz:.2f} kHz) · "
+            f"{r.actual_mode_str} · {r.actual_filter_str} · AGC {r.actual_agc_str}",
+            f"Étage RF   : P.AMP {r.actual_preamp} · ATT {'oui' if r.actual_att else 'non'} · gain RF {r.actual_rf_gain} · "
+            f"S {r.s_meter_raw} · OVF {'oui' if r.ovf_active else 'non'}",
+            f"Audio      : {'connecté' if self.audio_live_connected else 'non connecté'} · {self.audio_fs} Hz · "
+            f"{getattr(self, 'audio_device_name', '') or self.audio_device_selection()}",
+            f"Réception  : {'décodage actif' if self.rx_decoding_active else 'décodage arrêté'} · ligne {self.rx_current_line} · "
+            f"SNR {float(getattr(self, 'current_snr_db', 0.0)):+.1f} dB",
+        ]
+        if arb is not None:
+            L.append(
+                f"Automatisme: mode {arb.requested_mode} · {arb.active_pipeline} · "
+                f"{'pause opérateur' if getattr(arb, 'manual_hold', False) else 'actif'}"
+                + (f" · choix opérateur {arb.operator_choice['station']}" if getattr(arb, "operator_choice", None) else "")
+            )
+        errs = getattr(self, "_loop_errors", None) or {}
+        L += ["", f"Erreurs de boucle : {len(errs)}"] + [
+            f"  {k[0]} : {k[1]} {k[2]} ({v[2]} fois)" for k, v in list(errs.items())[:10]
+        ]
+        ws = getattr(self, "portable_ws", None)
+        if ws is not None:
+            L += ["", f"Archives : {ws.root_dir}", f"Journal  : {getattr(self, 'csv_path', '')}"]
+        return "\n".join(L)

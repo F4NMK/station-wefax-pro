@@ -7,15 +7,11 @@ dossier météo. Pendant la session, l'application libère le port CI-V et la ca
 (sinon VARA ne peut pas commander l'émission), puis reprend la réception d'un clic.
 """
 
-import json
-import subprocess
-import sys
 import tkinter as tk
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from datetime import datetime, timezone
+from tkinter import filedialog, ttk
 
-from wefax_station.weather import grib as grib_mod
+from wefax_station.app.winlink_link import GUIDE
 from wefax_station.winlink import express as wlx
 from wefax_station.ui.placement import ensure_visible, show_over_root
 from wefax_station.winlink import saildocs
@@ -27,238 +23,15 @@ DIM = "#94a3b8"
 AMBER = "#f5c46b"
 LEVEL_COLORS = {"OK": "#34d399", "INFO": "#93c5fd", "ATTENTION": "#fbbf24", "BLOQUANT": "#f87171"}
 
-GUIDE = """PREMIERS PAS AVEC WINLINK PAR HF (VARA)
-
-Winlink est une messagerie par radio. Votre poste joint une « passerelle » (RMS) tenue par un autre
-radioamateur ; elle transmet vos messages vers Internet et vous remet ceux qui vous attendent. En HF,
-la passerelle n'a pas besoin d'être proche : entre 300 et 1 000 km, c'est même l'idéal.
-
-UNE FOIS POUR TOUTES
-   • Brancher l'IC-705 en USB AVANT de lancer VARA HF.
-   • IC-705 : SET › Connectors › MOD Input › DATA MOD = USB ; USB MOD Level ≈ 50 %.
-   • VARA HF › Settings › Soundcard : entrée « Microphone (USB Audio CODEC) », sortie
-     « Haut-parleurs (USB Audio CODEC) ».
-   • Winlink Express › session « Vara HF Winlink » › Settings › Radio Setup : modèle IC-705 s'il est
-     proposé, adresse CI-V A4, port série du poste (celui de Station WEFAX, COM14 chez F4NMK), mode
-     USB-D (données), commande d'émission (PTT) par CAT plutôt que par VOX.
-   • Niveau d'émission : bouton « Tune » de VARA, ALC du poste au seuil (indication nulle ou très
-     faible). Si le Drive de VARA doit descendre très bas (ex. -25 dB) pour éviter l'ALC, c'est en
-     général que USB MOD Level est trop haut : le baisser sur le poste et remonter le Drive.
-   • Puissance : réduite pour les modes numériques (émission continue). À vérifier sur votre station.
-   • Le bouton « Installation » en haut de l'assistant vérifie ces réglages (sans rien modifier).
-   • Station WEFAX PRO n'émet jamais : c'est VARA HF qui émet, quand vous cliquez « Start ».
-
-À CHAQUE SESSION : trois étapes dans l'assistant
-   1. Choisir la passerelle (la meilleure pour l'heure est déjà sélectionnée).
-   2. « CONNEXION À WINLINK » : le poste est réglé et libéré, Winlink Express s'ouvre, l'indicatif de
-      la passerelle est copié. L'assistant affiche ensuite quoi faire dans Winlink Express :
-      Open Session « Vara HF Winlink » › Channel Selection › la passerelle › Start.
-      Écoutez avant d'émettre : si la fréquence est occupée, attendez ou prenez la suivante.
-   3. Une fois « Disconnected », fermer la fenêtre VARA HF Winlink, puis « DÉCONNEXION · RÉCUPÉRER LE
-      GRIB · RETOUR WEFAX / RTTY » : les fichiers reçus sont lus et la réception météo reprend seule.
-
-DEMANDER UNE PRÉVISION (GRIB) À SAILDOCS — facultatif
-   • « Demander une prévision GRIB » (étape 2) : régler la zone, copier la demande.
-   • Winlink Express › Message › New Message. À : query@saildocs.com ; Objet : meteo ; coller la
-     demande dans le texte. « Post to Outbox ».
-   • La demande part à la connexion ; la réponse arrive en général à la session suivante.
-
-BON À SAVOIR
-   • Version gratuite de VARA : débit réduit, mais une demande GRIB bien dosée (quelques ko) passe
-     en quelques minutes. Les passerelles « VARA HF 2750 » peuvent refuser la version gratuite.
-   • Gardez les messages petits : au-delà de 100 ko, ce n'est plus raisonnable par radio.
-   • Le GRIB est une prévision brute de modèle (GFS) : utile pour la tendance, à comparer toujours
-     aux bulletins officiels.
-"""
-
 
 class WinlinkDeskMixin:
-    # ------------------------------------------------------------- configuration
-    def _wl_cfg_path(self):
-        return Path(self.portable_ws.root_dir) / "configuration" / "winlink.json"
-
-    def _wl_cfg(self):
-        try:
-            return json.loads(self._wl_cfg_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError, AttributeError):
-            return {}
-
-    def _wl_save_cfg(self, cfg):
-        try:
-            p = self._wl_cfg_path()
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(json.dumps(cfg, indent=1, ensure_ascii=False), encoding="utf-8")
-        except OSError:
-            pass
-
-    def winlink_info(self):
-        cfg = self._wl_cfg()
-        return wlx.locate(cfg.get("rms_dir") or None, cfg.get("vara_dir") or None)
-
-    def winlink_grib_dir(self):
-        return Path(self.portable_ws.operator_dir()) / "grib"
-
-    # ------------------------------------------------------------- GRIB → dossier
-    def winlink_poll_gribs(self, quiet=True):
-        info = self.winlink_info()
-        udir = wlx.user_dir(info)
-        if udir is None:
-            return []
-        try:
-            new = saildocs.collect_gribs(udir, self.winlink_grib_dir())
-        except Exception as exc:
-            if not quiet:
-                self.log_event(f"⚠️ Lecture des messages Winlink impossible : {exc!r}")
-            return []
-        for g in new:
-            self.log_event(f"📨 GRIB reçu par Winlink ({g['received']:%d/%m %H:%M} UTC) : {Path(g['path']).name}")
-        return new
-
-    def winlink_grib_rows(self, qth, radius_km, now=None):
-        """2.10.0 — (lignes summarize, heure de réception) du GRIB le plus récent de moins de 36 h, sinon (None, None)."""
-        now = now or datetime.now(timezone.utc)
-        f = saildocs.latest_grib(self.winlink_grib_dir())
-        if f is None:
-            return None, None
-        try:
-            received = datetime.strptime(f.name[:14], "%Y%m%d_%H%MZ").replace(tzinfo=timezone.utc)
-        except ValueError:
-            received = None
-        if received is not None and now - received > timedelta(hours=36):
-            return None, received
-        try:
-            fields = grib_mod.read_messages(f.read_bytes())
-        except Exception:
-            return None, received
-        return grib_mod.summarize(fields, qth, radius_km=min(150, radius_km)), received
-
-    def winlink_grib_section(self, qth, radius_km, now=None):
-        """(titre, lignes, source) du GRIB le plus récent de moins de 36 h, ou None."""
-        now = now or datetime.now(timezone.utc)
-        f = saildocs.latest_grib(self.winlink_grib_dir())
-        if f is None:
-            return None
-        try:
-            received = datetime.strptime(f.name[:14], "%Y%m%d_%H%MZ").replace(tzinfo=timezone.utc)
-        except ValueError:
-            received = None
-        if received is not None and now - received > timedelta(hours=36):
-            return None
-        try:
-            fields = grib_mod.read_messages(f.read_bytes())
-        except Exception as exc:
-            return ("PRÉVISION NUMÉRIQUE (GRIB reçu par Winlink)", [f" • Fichier {f.name} illisible : {exc}"], None)
-        rows = grib_mod.summarize(fields, qth, radius_km=min(150, radius_km))
-        lines = grib_mod.report_lines(rows, received=received, now=now)
-        src = ("GRIB Saildocs (Winlink)", f"{received:%d/%m %H:%M} UTC" if received else "?", f.name)
-        return ("PRÉVISION NUMÉRIQUE AU CANNET ET ALENTOURS (GRIB GFS reçu par Winlink)", lines, src)
-
-    def _wl_poll_loop(self):
-        """Toutes les 10 min : nouveaux GRIB reçus par Winlink (lecture de quelques fichiers seulement)."""
-        try:
-            if not getattr(self, "closing", False):
-                self.winlink_poll_gribs(quiet=True)
-        finally:
-            if not getattr(self, "closing", False):
-                self.call_later(600000, self._wl_poll_loop)
-
-    # ------------------------------------------------------------- session : poste libéré
-    def winlink_session_start(self, gw):
-        if getattr(self, "winlink_session_active", False):
-            return
-        if 20 < getattr(self, "rx_current_line", 0) and getattr(self, "rx_decoding_active", False):
-            if not messagebox.askyesno(
-                "Session Winlink",
-                "Une carte WEFAX est en cours de réception. L'interrompre pour la session Winlink ?",
-                parent=getattr(self, "_wl_win", None) or self.root,
-            ):
-                return
-        dial = float(gw["dial_khz"])
-        arb = getattr(self, "hybrid_arbiter", None)
-        if arb is not None:
-            arb.manual_hold = True
-            arb.current_activity = "WINLINK"
-        if getattr(self, "rx_decoding_active", False):
-            try:
-                self._toggle_rx_decoding_base()
-            except Exception:
-                self.rx_decoding_active = False
-        try:
-            if self.radio.port_open and self.radio.handshake_ok:
-                self.radio.set_wefax_frequency(dial, apply_usb_offset=False)
-            else:
-                self.radio.actual_freq_khz = dial
-        except Exception as exc:
-            self.log_event(f"⚠️ Réglage de la fréquence Winlink : {exc!r}")
-        self._wl_saved_link = {
-            "port": self.cmb_port.get() if hasattr(self, "cmb_port") else "",
-            "baud": self.cmb_baud.get() if hasattr(self, "cmb_baud") else "19200",
-            "proto": self.cmb_proto.get() if hasattr(self, "cmb_proto") else "ICOM CI-V",
-            "civ": self.ent_civ.get() if hasattr(self, "ent_civ") else "A4",
-            "audio": self.cmb_audio.get() if hasattr(self, "cmb_audio") else "",
-            "had_cat": bool(self.radio.port_open),
-            "had_audio": bool(getattr(self, "audio_live_connected", False)),
-        }
-        if getattr(self, "audio_recorder", None) is not None and self.audio_recorder.active:
-            self.audio_recorder.stop("Session Winlink")
-        if getattr(self, "audio_stream", None) is not None:
-            try:
-                self.audio_stream.stop()
-                self.audio_stream.close()
-            except Exception:
-                pass
-            self.audio_stream = None
-            self.audio_live_connected = False
-        self.radio.disconnect()
-        self.winlink_session_active = True
-        self.log_event(
-            f"📮 Session Winlink : poste réglé sur {gw['call']} {dial:.1f} kHz (USB-D), réception en pause, "
-            "port CI-V et carte son libérés pour VARA HF."
-        )
-        self._wl_gw_active = gw
-        self._wl_show_banner(gw)
-        try:
-            self._sync_ui_from_hardware()
-        except Exception:
-            pass
-
-    def winlink_session_end(self):
-        if not getattr(self, "winlink_session_active", False):
-            return
-        s = getattr(self, "_wl_saved_link", {}) or {}
-        self.winlink_session_active = False
-        self._wl_hide_banner()
-        if hasattr(self, "_connect_serialized"):
-            # 2.8.8 : même boucle que « radio absente au démarrage » : essais silencieux toutes les 15 s
-            # tant que Winlink Express garde le port (fenêtre de session VARA encore ouverte), sans
-            # boîte d'erreur, puis audio USB et scan dès que le poste répond.
-            self._wl_reconnect_hint = True
-            self._startup_waiting_radio = False
-            self._startup_radio_warned = False
-            self._startup_cat_autostart()
-        elif s.get("had_cat") and s.get("port"):  # pragma: no cover (ancien chemin)
-            try:
-                self.radio.connect(s["port"], int(s.get("baud") or 19200), s.get("proto"), s.get("civ") or "A4")
-            except Exception as exc:
-                self.log_event(f"⚠️ Reconnexion CAT après Winlink : {exc!r}")
-        try:
-            self._sync_ui_from_hardware()
-        except Exception:
-            pass
-        new = self.winlink_poll_gribs(quiet=False)
-        self._wl_last_new_gribs = new
-        self.log_event(
-            "▶️ Fin de session Winlink : réception météo reprise"
-            + (f" ; {len(new)} GRIB reçu(s) ajouté(s) au dossier météo." if new else ".")
-        )
-        if not getattr(self, "rx_decoding_active", False):
-            try:
-                self._toggle_rx_decoding_base()
-            except Exception:
-                self.rx_decoding_active = True
-        arb = getattr(self, "hybrid_arbiter", None)
-        if arb is not None:
-            arb.resume_automation()
+    # 2.17.0 — configuration, GRIB, session et lancement de Winlink Express : app/winlink_link.py
+    def show_winlink_session(self, gw):
+        """Bandeau « session Winlink » sur la carte (gw), ou retiré (None)."""
+        if gw is None:
+            self._wl_hide_banner()
+        else:
+            self._wl_show_banner(gw)
 
     def _wl_show_banner(self, gw):
         canvas = getattr(self, "canvas", None)
@@ -312,40 +85,6 @@ class WinlinkDeskMixin:
             self._wl_update_steps()
         except (tk.TclError, AttributeError):
             pass
-
-    # ------------------------------------------------------------- Winlink Express (lancement)
-    def _wl_express_running(self):
-        """True / False sous Windows, None si on ne peut pas savoir."""
-        if sys.platform != "win32":
-            return None
-        try:
-            out = subprocess.run(
-                ["tasklist", "/FI", "IMAGENAME eq RMS Express.exe", "/NH"],
-                capture_output=True,
-                text=True,
-                timeout=4,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            ).stdout
-            return "RMS Express.exe".lower() in out.lower()
-        except (OSError, subprocess.SubprocessError):
-            return None
-
-    def _wl_launch_express(self):
-        info = self.winlink_info()
-        rms = info.get("rms_dir")
-        if rms is None:
-            return "introuvable"
-        if self._wl_express_running():
-            return "déjà ouvert"
-        exe = Path(rms) / "RMS Express.exe"
-        if sys.platform != "win32" or not exe.exists():
-            return "non lancé"
-        try:
-            subprocess.Popen([str(exe)], cwd=str(rms))
-            return "lancé"
-        except OSError as exc:
-            self.log_event(f"⚠️ Lancement de Winlink Express impossible : {exc!r}")
-            return "non lancé"
 
     # ------------------------------------------------------------- fenêtre (2.8.8 : assistant en 3 étapes)
     def _open_winlink_desk(self, tab=0):

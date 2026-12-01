@@ -154,6 +154,8 @@ def main():
         app.processEvents()
         res["back_to_live"] = not st.pin_completed and not win.lbl_consult.isVisibleTo(win)
     res["loop_errors_after_replay"] = [f"{k[0]}: {k[1]} {k[2]}" for k in getattr(st, "_loop_errors", {})]
+    res["functions"] = exercise_all(st, win, app)  # 2.17.0 — chaque fonction des menus, hors écran
+    res["loop_errors_after_functions"] = [f"{k[0]}: {k[1]} {k[2]}" for k in getattr(st, "_loop_errors", {})]
     if len(sys.argv) > 2:
         st.refresh_image_view()
         app.processEvents()
@@ -168,6 +170,203 @@ def main():
     win.close()
     res["closed"] = bool(getattr(st, "closing", False)) and prefs.exists() and prefs.stat().st_mtime >= t0
     print(json.dumps(res, ensure_ascii=False))
+
+
+SAMPLE_BULLETIN = (
+    "ZCZCFQXX60 EDZW 140830\n"
+    "DWD PINNEBERG SHIPPING FORECAST AND GALE WARNING\n"
+    "ISSUED AT 140830 UTC\n"
+    "GALE WARNING IN EFFECT FOR GERMAN BIGHT AND DOGGER.\n"
+    "GENERAL SYNOPSIS: LOW PRESSURE 986 HPA OVER NORTH SEA MOVING NE RAPIDLY AND DEEPENING.\n"
+    "FORECAST FOR GERMAN BIGHT AND FISHER:\n"
+    "WIND SW TO W 28 TO 34 KT (7 TO 8 BFT), VEERING NW LATER, GUSTS 45 KT.\n"
+    "SEA STATE ROUGH TO VERY ROUGH, SWELL 4.0 M.\n"
+    "NNNN\n"
+)
+
+
+def exercise_all(st, win, app):
+    """2.17.0 — essaie chaque fonction de la version Qt (menus, fenêtres, boutons) sans poste ni Internet.
+    Renvoie {fonction: "ok" ou cause de l'échec}. Aucune fenêtre modale : hors écran, les messages vont au journal."""
+    import numpy as np
+
+    out = {}
+
+    def run(name, fn):
+        try:
+            r = fn()
+            app.processEvents()
+            out[name] = "ok" if r is not False else "refusé"
+        except Exception as exc:  # résultat de l'essai
+            import traceback
+
+            out[name] = f"{exc!r} @ {traceback.format_exc().strip().splitlines()[-3].strip()[:120]}"
+
+    def expect(cond, why):
+        if not cond:
+            raise AssertionError(why)
+        return True
+
+    menus = [a.text() for a in win.menuBar().actions()]
+    run("menus", lambda: expect(menus == ["Réception", "Cartes", "Bulletins", "Winlink", "Réglages", "Aide"]
+                                and len(win.actions) >= 40, f"{menus} {len(win.actions)}"))
+    run("mode de réception", lambda: (st.set_reception_mode("WEFAX"), expect(st.reception_mode() == "WEFAX", "WEFAX"),
+                                      st.set_reception_mode("HYBRIDE"), expect(st.reception_mode() == "HYBRIDE", "HYBRIDE")))
+
+    def stations():
+        d = win.open_stations()
+        from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
+
+        expect(d.table.rowCount() == len(WEFAX_STATIONS) + len(RTTY_WEATHER_STATIONS), "lignes du tableau")
+        expect(st.tune_station("DDK3") is False, "accord refusé sans poste")
+        d.close()
+
+    run("stations et choix de fréquence", stations)
+    run("qualité par heure", lambda: (expect("Qualité de VOS cartes" in win.open_quality().txt.toPlainText(), "texte"),
+                                      win.dialogs["quality"].close()))
+    run("diagnostics", lambda: (expect("Station WEFAX PRO" in win.open_diagnostics().txt.toPlainText(), "texte"),
+                                win.dialogs["diagnostics"].close()))
+
+    def settings():
+        d = win.open_settings("RADIO")
+        for tab in ("IMAGE", "METEO", "PLAN", "RADIO"):
+            d.select(tab)
+            app.processEvents()
+        v0 = st.fft_notch_var.get()
+        d._restoration("fft_notch_var")
+        d._restoration("fft_notch_var")
+        expect(st.fft_notch_var.get() == v0, "lissage")
+        sharp0 = st._sharpness_mode()
+        d.g_sharp.button(2).click()
+        expect(st._sharpness_mode() == "ROBUSTE", "netteté")
+        d.g_sharp.button(["AUTO", "DETAIL", "ROBUSTE"].index(sharp0)).click()
+        d.obs_fields["Pression hPa"].setText("1013")
+        expect(st.operator_observation_form().get("Pression hPa") == "1013", "observations")
+        d.e_rad.setText("400")
+        expect(d.save_plan() and int(st.hybrid_arbiter.plan["radius_km"]) == 400, "plan de réception")
+        d.sync()
+        d.close()
+
+    run("réglages (4 onglets)", settings)
+
+    def image_tools():
+        n = 400
+        st.raw_wefax_img[:n] = st.reference_sim_chart[:n]
+        st.processed_wefax_img[:n] = st.reference_sim_chart[:n]
+        st.rx_current_line = n
+        path = TMP / "export_essai.png"
+        expect(win.export_png(str(path)) and path.is_file(), "export PNG")
+        win.auto_geometry()
+        st.rotate_view(1)
+        st.rotate_view(-1)
+        g = win.geometry_dialog()
+        g.margin.setValue(12)
+        g.show_preview()
+        cpath = TMP / "copie_corrigee.png"
+        g.save(str(cpath))
+        expect(cpath.is_file() and cpath.with_suffix(".json").is_file(), "copie corrigée")
+        g.close()
+        st.show_live_view()
+        st.rx_current_line = 0
+        st.saved_generation = st.generation
+
+    run("outils de la carte (export, recalage, géométrie, rotation)", image_tools)
+
+    def web_chart():
+        planner = st.schedule_planner
+        cut = planner.network_cut_off_manual
+        planner.set_manual_network_cutoff(True)
+        expect(st.download_web_chart() is False, "Internet coupé : rien n'est tenté")
+        planner.set_manual_network_cutoff(cut)
+        st.show_web_chart(np.full((300, 400), 200, np.uint8), "essai")
+        app.processEvents()
+        expect(win.lbl_consult.isVisibleTo(win) and "Carte Internet" in win.lbl_consult.text(), "bandeau")
+        st.show_live_view()
+
+    run("carte Internet (consultation)", web_chart)
+    win.toggle_dashboard(True)
+    win.toggle_dashboard(False)
+    run("tableau de bord replié / déplié", lambda: expect(win.side_box.isVisibleTo(win), "colonne"))
+
+    def teleprinter():
+        arb = st.hybrid_arbiter
+        if not arb.rtty_session_start_utc:
+            arb.rtty_session_start_utc = arb.workspace.begin_document_reception()
+        d = win.open_teleprinter()
+        before = len([x for x in st.desk_documents(hours=24) if x["kind"] != "Carte WEFAX"])
+        for i in range(0, len(SAMPLE_BULLETIN), 40):  # texte reçu par morceaux, comme en réception
+            st.append_bulletin_text(SAMPLE_BULLETIN[i : i + 40])
+        app.processEvents()
+        docs = [x for x in st.desk_documents(hours=24) if x["kind"] != "Carte WEFAX"]
+        expect(len(docs) == before + 1, f"bulletin archivé à son NNNN ({before} → {len(docs)})")
+        expect("GALE WARNING" in win.txt_teleprinter.toPlainText(), "téléscripteur")
+        d.refresh_archive()
+        expect(d.show_document(docs[0]["id"]) and "GALE" in d.t_orig.toPlainText(), "lecture du bulletin archivé")
+        expect(len(d.t_trad.toPlainText()) > 50, "lecture en français")
+        d.show_live()
+        d.e_search.setText("GALE")
+        d.refresh_archive()
+        expect(len(d.docs) >= 1, "recherche")
+        d.close()
+
+    run("téléscripteur et bulletins reçus (archivage au NNNN)", teleprinter)
+
+    def desk():
+        d = win.open_bulletin_desk()
+        d.refresh()
+        d.compile()
+        txt = d.text.toPlainText()
+        expect("BULLETIN MÉTÉO MARINE" in txt and "B. BULLETINS TEXTE REÇUS" in txt, "bulletin compilé")
+        bpath = TMP / "bulletin_essai.txt"
+        expect(d.save(str(bpath)) and bpath.read_text(encoding="utf-8").startswith("BULLETIN"), "bulletin enregistré")
+        expect("RÉCEPTIONS DES DERNIÈRES 24 H" in d.stats.toPlainText(), "statistiques")
+        d.close()
+
+    run("Météo & bulletin (compilation, enregistrement, statistiques)", desk)
+    run("rapport en un clic", lambda: expect(Path(str(win.one_click_report())).is_file(), "fichier du rapport"))
+
+    def sources():
+        d = win.open_sources()
+        d.fill()
+        st.refresh_sources_window()
+        st.close_sources_window()
+
+    run("sources officielles des programmes", sources)
+
+    def winlink():
+        d = win.open_winlink()
+        r = d.show_request()
+        expect("saildocs" in r.txt.toPlainText().lower() and r.line, "demande GRIB")
+        r.close()
+        i = d.show_install()
+        expect("Diagnostic" in i.txt.toPlainText(), "diagnostic de l'installation")
+        i.close()
+        g = d.show_received()
+        expect("GRIB" in g.txt.toPlainText(), "GRIB reçus")
+        g.close()
+        gw = {"call": "TEST", "grid": "JN33", "dist_km": 400.0, "bearing": 270.0, "dial_khz": 7101.0, "center_khz": 7102.5,
+              "modes": ["VARA HF"]}
+        st.show_winlink_session(gw)
+        app.processEvents()
+        expect(win.lbl_winlink.isVisibleTo(win), "bandeau de session")
+        st.show_winlink_session(None)
+        expect(not win.lbl_winlink.isVisibleTo(win), "bandeau retiré")
+        d.close()
+
+    run("Winlink (assistant, demande GRIB, installation, GRIB reçus, bandeau)", winlink)
+
+    def help_():
+        d = win.open_help("scan")
+        expect(d.current == "scan" and "Scan" in d.body.toPlainText(), "rubrique")
+        d.search.setText("marge")
+        expect(0 < len(d.keys) < len(d.topics), "recherche")
+        d.show_topic("apt")
+        d.close()
+        win.open_about().close()
+
+    run("aide et à propos", help_)
+    run("relecture : arrêt sans relecture en cours", lambda: st._stop_replay("essai"))
+    return out
 
 
 if __name__ == "__main__":

@@ -34,13 +34,15 @@ précédente y sont copiés. Supprimer un ancien dossier de version ne supprime 
 
 Le dossier `wefax_station/` doit rester à côté de `station_wefax_pro.py`.
 
-### Interface Qt (aperçu, 2.16.0)
+### Interface Qt (2.16.0 ; complète depuis 2.17.0)
 
 Une deuxième interface, en Qt (PySide6), tourne sur **le même moteur**, avec les mêmes réglages et les
-mêmes archives. Elle contient pour l'instant le bandeau du poste (grande heure UTC, puces cliquables), la
-carte en cours, le journal, le téléscripteur, Connexion + scan, Réception, REC et la relecture d'un WAV.
-Les autres fenêtres (réglages, historique, bulletins, archives, aide) restent dans la version Tkinter, qui
-reste la version complète.
+mêmes archives. Depuis la 2.17.0 elle a toutes les fonctions de la version Tkinter : menus Réception,
+Cartes, Bulletins, Winlink, Réglages et Aide ; réglages Radio / Image / Opérateur & observations / Plan de
+réception ; stations et choix de fréquence ; qualité des cartes par heure ; historique et consultation ;
+export, recalage et correction de géométrie ; carte Internet ; téléscripteur et bulletins reçus ;
+Météo & bulletin ; rapport en un clic ; sources officielles des programmes ; assistant Winlink ; aide ;
+diagnostics. La version Tkinter reste disponible.
 
 ```
 python -m pip install PySide6          (une seule fois)
@@ -187,7 +189,7 @@ python station_wefax_pro_qt.py
 
 ```
 station_wefax_pro.py        lanceur (ne contient aucune logique)
-station_wefax_pro_qt.py     lanceur de l'interface Qt (aperçu, 2.16.0)
+station_wefax_pro_qt.py     lanceur de l'interface Qt (2.16.0, complète en 2.17.0)
 requirements.txt            dépendances pip
 requirements-qt.txt         dépendance de l'interface Qt (PySide6)
 README.md                   ce fichier

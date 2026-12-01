@@ -1,3 +1,33 @@
+# Version 2.17.0 (01/12/2026) — interface Qt complète : toutes les fenêtres et tous les menus
+
+Demande de F4NMK : « poursuis le déploiement de Qt en profondeur afin que je puisse rapidement passer sous Qt et
+vérifier que l'ensemble des fonctions fonctionne ».
+
+* **Menus Qt** identiques à la version Tkinter : Réception (démarrage auto, reprise en milieu de carte, scan,
+  stations, qualité par heure, mode de réception, enregistrement audio), Cartes (direct, dernière carte,
+  historique, ouvrir une image, export PNG, carte Internet, recalage, correction à la main, rotation, image
+  brute, tableau de bord replié F9, plein écran F11), Bulletins (téléscripteur, Météo & bulletin, rapport en un
+  clic, sources officielles), Winlink, Réglages (Radio, Image, Opérateur & observations, Plan de réception,
+  nouveau scan, mise en veille, accès Internet, diagnostics, journal, archives), Aide (F1, guide, à propos).
+* **Fenêtres Qt** : Réglages en 4 onglets (poste et audio, crans RF, automatismes, netteté, restauration,
+  copie Winlink, indicatif, ADRASEC, logo, observations locales, plan de réception et stations texte) ;
+  stations et choix de fréquence (accorder, mesurer, rendre la main, scans) ; téléscripteur avec bulletins
+  reçus par jour, recherche, lecture en français ; Météo & bulletin (réceptions à cocher, bulletin compilé,
+  copier, enregistrer, statistiques) ; assistant Winlink (passerelles, connexion, fin de session, demande
+  GRIB Saildocs, installation, GRIB reçus, bandeau de session) ; sources officielles ; géométrie ; aide ;
+  diagnostics. Restent propres à la version Tkinter : le pointage à la souris sur la carte (marge, repère
+  06/83, zone d'analyse, repérage) et les annotations.
+* **Correction (version Qt)** : le texte RTTY / NAVTEX reçu était affiché sans être archivé (le tampon et
+  l'archivage par bulletin vivaient dans la fenêtre Tkinter). Ils sont dans l'arbitre
+  (`receive_rtty_text`), commun aux deux interfaces.
+* **Logique commune** (sans interface, vérifiée par `outils/verifier_decoupage.py`, 83 fichiers) :
+  `app/station_actions.py` (tableau des stations, choix et mesure, mode et plan de réception, export, carte
+  Internet, géométrie, diagnostics), `app/bulletin_compose.py` (bulletin compilé, statistiques),
+  `app/winlink_link.py` (configuration, passerelles, session, GRIB). La version Tkinter les utilise aussi.
+* Essai hors écran (`outils/essai_qt.py`, repris par l'autotest) : 16 groupes de fonctions essayés, dont un
+  bulletin reçu par morceaux et archivé à son NNNN. Essai sans poste ni Internet : la connexion au poste réel,
+  la carte Internet et Winlink restent à vérifier chez F4NMK.
+
 # Version 2.16.3 (01/12/2026) — cartes exécrables : la station la plus forte, pas la première venue
 
 Demande de F4NMK (« vérifies la qualité des images reçues et vois pourquoi elles sont exécrables »).

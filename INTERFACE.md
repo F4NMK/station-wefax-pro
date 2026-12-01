@@ -124,6 +124,8 @@ logique manque dans ce tableau ou dans l'application.
 | `show_teleprinter(…)`, `append_teleprinter(texte)` | téléscripteur RTTY / NAVTEX |
 | `refresh_programme_view()`, `refresh_propagation_views()` | programme en cours, table de propagation |
 | `show_sources_window(refresh)`, `refresh_sources_window()`, `close_sources_window()` | fenêtre « Programmes : sources officielles » (`ui/sources_window.py`) |
+| `show_web_chart(image, titre)` | carte Internet affichée en consultation, avec bandeau (2.17.0 ; état préparé par `load_web_chart`) |
+| `show_winlink_session(passerelle ou None)` | bandeau « session Winlink en cours » sur la carte, ou retiré (2.17.0) |
 
 Dossier portable inaccessible au démarrage : `storage/portable.PortableWorkspaceManager.ask_root_folder`
 (fonction `(dossier, motif) -> chemin ou None`) est fournie par l'interface (Tkinter :
@@ -131,15 +133,23 @@ Dossier portable inaccessible au démarrage : `storage/portable.PortableWorkspac
 
 ### Services fournis par la logique à l'interface
 
+Depuis 2.17.0, trois mixins de logique supplémentaires servent les deux interfaces : `app/station_actions.py`
+(tableau des stations, `tune_station(id)`, `measure_stations(ids)`, mode et plan de réception, export, carte
+Internet, recalage et correction de géométrie, `diagnostics_text()`), `app/bulletin_compose.py` (réceptions
+archivées, bulletin compilé, statistiques) et `app/winlink_link.py` (passerelles, session, GRIB).
+
 `finish_current_chart(raison)`, `clear_sheet()` (réception), `continue_scan()`, `select_wefax_station(id)`
 (scan), `check_audio_passband(mode)`, `sync_radio_view()` (liaison radio), ainsi que les commandes de
 l'opérateur (`_toggle_auto_rf_loop`, `_toggle_auto_rf_gain`, `_toggle_rx_decoding`, `_one_click`,
 `_apply_optimal_defaults_preset`, `_on_vfo_option(clé)`…), déjà branchées sur les boutons Tkinter.
 
-## 3. Interface Qt (2.16.0, aperçu)
+## 3. Interface Qt (2.16.0 ; toutes les fenêtres en 2.17.0)
 
 `wefax_station/qt/` : `app.py` (`QtStationApp` = mixins de logique + `QtViewMixin` ; fenêtre `StationWindow`),
-`view.py` (services de la section 2 en Qt), `widgets.py` (bandeau du poste, image de la carte, thème).
+`view.py` (services de la section 2 en Qt), `widgets.py` (bandeau du poste, image de la carte, thème),
+`dialogs.py` (stations, texte, géométrie, aide, à propos, sources officielles), `settings.py` (Réglages en 4
+onglets), `bulletins.py` (téléscripteur et bulletins reçus, Météo & bulletin), `winlink.py` (assistant),
+`history.py` (historique). Menus dans `StationWindow.build_menus()`, une seule fenêtre de chaque sorte.
 Lancement : `python station_wefax_pro_qt.py` ou `python -m wefax_station.qt`. Ordre de démarrage :
 état (`_init_state_*`, `_init_options`, `_init_engine_state`), journal et feuille, programmes et
 préférences, espace de l'opérateur, services (`_init_station_services`), puis `start_station_loops()`
@@ -149,11 +159,15 @@ préférences, espace de l'opérateur, services (`_init_station_services`), puis
 chargé, que tous les services existent, que les puces et la fermeture fonctionnent, puis rejoue une émission
 WEFAX simulée (canal HF) : START, phasage, STOP, carte enregistrée et fidèle à l'originale.
 
-Portés : bandeau du poste, carte, spectre et bargraphes (2.16.1), historique et consultation des cartes
-(2.16.2, `qt/history.py`, logique `app/archive_access.py`). Pas encore portés (la version Tkinter reste
-complète) : réglages, table de propagation, fenêtre Bulletins & automatisme, éditeur de bulletin, outils d'image (pente,
-marge, zone, repérage), aide, fenêtre des sources officielles, lecture des GRIB Winlink. Leurs services
-ne font rien dans l'aperçu Qt (voir `qt/view.py`).
+Depuis 2.17.0, l'essai passe aussi chaque fonction des menus hors écran (`exercise_all`) : stations, qualité,
+diagnostics, réglages (4 onglets, plan de réception enregistré), export, recalage, copie corrigée, carte
+Internet, téléscripteur (bulletin archivé à son NNNN, lecture en français), Météo & bulletin (compilation,
+enregistrement, statistiques), rapport en un clic, sources officielles, Winlink (demande GRIB, installation,
+GRIB reçus, bandeau de session), aide. Le texte RTTY reçu passe par `arbiter.receive_rtty_text()` (archivage
+par bulletin), commun aux deux interfaces : avant la 2.17.0, la version Qt affichait le texte sans l'archiver.
+
+Restent propres à la version Tkinter : outils de pointage à la souris sur la carte (placer la marge, le repère
+06/83 et la zone d'analyse, repérage géographique), annotations de carte et analyse assistée du poste météo.
 
 ## 4. Règles de chaque étape
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Station WEFAX PRO 2.16.0 — Guide illustré / Illustrated guide</title>
+<title>Station WEFAX PRO 2.16.3 — Guide illustré / Illustrated guide</title>
 <style>
   :root { --ink:#16202c; --muted:#5b6878; --line:#d8dee6; --accent:#0e7490; --amber:#b45309; --bg:#f7f9fb; --warn:#fff7ed; --warnline:#fdba74; --ok:#ecfdf5; --okline:#6ee7b7; }
   * { box-sizing:border-box; }
@@ -54,7 +54,7 @@
 </head>
 <body class="fr">
 <header class="top">
-  <div class="brand">Station WEFAX PRO <small>2.16.0</small></div>
+  <div class="brand">Station WEFAX PRO <small>2.16.3</small></div>
   <div class="lang">
     <button type="button" data-set="fr" aria-pressed="true">Français</button>
     <button type="button" data-set="en" aria-pressed="false">English</button>
@@ -66,7 +66,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.16.0, novembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.16.3, novembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -109,8 +109,8 @@
 <h2 id="fr-installation">3. Installation et premier démarrage</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64 bits)</b> pour Windows, puis dans une invite de commandes :<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.16.0</code>.</li>
-  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.16.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
+  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.16.3</code>.</li>
+  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.16.3.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
   <li><b>Poste allumé et relié</b>, cliquez sur <b>Démarrer en auto</b> : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, secteur, profil ADRASEC éventuel.</li>
 </ol>
@@ -119,8 +119,8 @@
 <p>Depuis la 2.11.0, chaque jour compte cinq dossiers : <code>cartes</code> (la carte et sa fiche ; <code>partielles</code> et <code>details</code> pour les cartes incomplètes et les images techniques), <code>bulletins</code> (texte original et traduction côte à côte), <code>mes_bulletins</code>, <code>journaux</code>, <code>audio</code>. <code>outils/reorganiser_archives.py</code> range les jours plus anciens (simulation par défaut).</p>
 <p><b>Bouton « Stations »</b> (écran principal) : si le scan automatique se trompe, choisissez vous-même la station ; le choix est gardé jusqu'à la fin de la carte suivante (bouton orange), « Rendre la main à l'automatique » reprend le fonctionnement normal.</p></div>
 
-<div class="box"><h4>Interface Qt (aperçu, 2.16.0)</h4>
-<p>Une deuxième interface, en Qt, utilise <b>le même moteur</b>, les mêmes réglages et les mêmes archives. Elle propose le bandeau du poste (grande heure UTC, puces cliquables), la carte en cours, le journal, le téléscripteur, Connexion + scan, Réception, REC et la relecture d'un WAV. Installation une seule fois : <code>py -3.13 -m pip install PySide6</code>, puis lancement : <code>py -3.13 station_wefax_pro_qt.py</code>. Les autres fenêtres (réglages, historique, bulletins, archives, aide) restent dans la version habituelle. <b>Ne lancez pas les deux versions en même temps</b> : elles se disputeraient le poste et l'entrée audio.</p></div>
+<div class="box"><h4>Interface Qt (complète depuis la 2.17.0)</h4>
+<p>Une deuxième interface, en Qt, utilise <b>le même moteur</b>, les mêmes réglages et les mêmes archives. Depuis la 2.17.0 elle a les mêmes menus (Réception, Cartes, Bulletins, Winlink, Réglages, Aide) et les mêmes fenêtres : réglages, stations et choix de fréquence, historique, téléscripteur et bulletins reçus, Météo &amp; bulletin, rapport en un clic, sources officielles, assistant Winlink, aide, diagnostics. Seuls les outils de pointage à la souris sur la carte (marge, repère, zone d'analyse, repérage) restent dans la version habituelle. Installation une seule fois : <code>py -3.13 -m pip install PySide6</code>, puis lancement : <code>py -3.13 station_wefax_pro_qt.py</code>. <b>Ne lancez pas les deux versions en même temps</b> : elles se disputeraient le poste et l'entrée audio.</p></div>
 
 <h2 id="fr-icom">4. Raccorder un Icom (IC-705, IC-7300)</h2>
 <figure><svg viewBox="0 0 1000 250" xmlns="http://www.w3.org/2000/svg" role="img"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0e7490"/></marker></defs><rect x="30" y="60" width="230" height="120" rx="10" fill="#e0f2fe" stroke="#0e7490" stroke-width="2"/><text x="145.0" y="113.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">PC Windows</text><text x="145.0" y="132.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">Station WEFAX PRO</text><text x="145.0" y="147.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">COMx « IC-705 Serial Port A »</text><text x="145.0" y="162.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">« USB Audio CODEC »</text><rect x="560" y="60" width="230" height="120" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="675.0" y="113.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">IC-705 / IC-7300</text><text x="675.0" y="132.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">USB-D · FIL1 · AGC FAST</text><text x="675.0" y="147.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">CI-V A4 (IC-705) · 94 (IC-7300)</text><line x1="262" y1="100" x2="556" y2="100" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="90.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">CI-V : fréquence, mode, S-mètre</text><line x1="556" y1="140" x2="262" y2="140" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="160.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">audio de réception (AF ≈ 50 %)</text><text x="409" y="200" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="13" fill="#0b3b4a">un seul câble USB de données</text><rect x="840" y="75" width="130" height="90" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/><text x="905.0" y="113.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">Antenne</text><text x="905.0" y="132.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">HF / MF</text><line x1="836" y1="120" x2="794" y2="120" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="30" y="238" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#7c2d12">Winlink : le logiciel libère le port COM et la carte son pendant la session Winlink Express / VARA</text></svg><figcaption>Un seul câble USB transporte la commande CI-V et l'audio de réception.</figcaption></figure>
@@ -215,7 +215,7 @@
 <!-- ============================================================== ENGLISH -->
 <section data-lang="en">
 <h1>Illustrated guide</h1>
-<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.16.0, November 2026.</p>
+<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.16.3, November 2026.</p>
 
 <nav class="toc">
   <a href="#en-presentation">1. What the software does</a>
@@ -258,8 +258,8 @@
 <h2 id="en-installation">3. Installation and first start</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64-bit)</b> for Windows, then in a command prompt:<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.16.0</code>.</li>
-  <li><b>Start</b> with <code>lancer_station_wefax_2.16.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
+  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.16.3</code>.</li>
+  <li><b>Start</b> with <code>lancer_station_wefax_2.16.3.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
   <li>With the <b>radio on and connected</b>, click <b>Démarrer en auto</b> (auto start): CAT link, audio input, reception settings, best-frequency search.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, area, ADRASEC profile if relevant.</li>
 </ol>
@@ -268,8 +268,8 @@
 <p>Since 2.11.0 each day holds five folders: <code>cartes</code> (the chart and its record; <code>partielles</code> and <code>details</code> for incomplete charts and technical images), <code>bulletins</code> (original text and translation side by side), <code>mes_bulletins</code>, <code>journaux</code>, <code>audio</code>. <code>outils/reorganiser_archives.py</code> tidies older days (dry run by default).</p>
 <p><b>“Stations” button</b> (main screen): when the automatic scan gets it wrong, pick the station yourself; the choice holds until the end of the next chart (orange button), “Rendre la main à l'automatique” returns to automatic operation.</p></div>
 
-<div class="box"><h4>Qt interface (preview, 2.16.0)</h4>
-<p>A second interface, built with Qt, uses <b>the same engine</b>, the same settings and the same archives. It offers the radio banner (large UTC clock, clickable chips), the chart being received, the log, the teleprinter, Connect + scan, Reception, REC and WAV replay. Install once: <code>py -3.13 -m pip install PySide6</code>, then start: <code>py -3.13 station_wefax_pro_qt.py</code>. The other windows (settings, history, bulletins, archives, help) stay in the usual version. <b>Do not run both versions at the same time</b>: they would compete for the radio and the audio input.</p></div>
+<div class="box"><h4>Qt interface (complete since 2.17.0)</h4>
+<p>A second interface, built with Qt, uses <b>the same engine</b>, the same settings and the same archives. Since 2.17.0 it has the same menus (Reception, Charts, Bulletins, Winlink, Settings, Help) and the same windows: settings, stations and frequency choice, history, teleprinter and received bulletins, Weather &amp; bulletin, one-click report, official sources, Winlink assistant, help, diagnostics. Only the mouse tools on the chart (margin, marker, analysis zone, georeferencing) stay in the usual version. Install once: <code>py -3.13 -m pip install PySide6</code>, then start: <code>py -3.13 station_wefax_pro_qt.py</code>. <b>Do not run both versions at the same time</b>: they would compete for the radio and the audio input.</p></div>
 
 <h2 id="en-icom">4. Connecting an Icom (IC-705, IC-7300)</h2>
 <figure><svg viewBox="0 0 1000 250" xmlns="http://www.w3.org/2000/svg" role="img"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0e7490"/></marker></defs><rect x="30" y="60" width="230" height="120" rx="10" fill="#e0f2fe" stroke="#0e7490" stroke-width="2"/><text x="145.0" y="113.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">PC Windows</text><text x="145.0" y="132.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">Station WEFAX PRO</text><text x="145.0" y="147.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">COMx "IC-705 Serial Port A"</text><text x="145.0" y="162.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">"USB Audio CODEC"</text><rect x="560" y="60" width="230" height="120" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="675.0" y="113.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">IC-705 / IC-7300</text><text x="675.0" y="132.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">USB-D · FIL1 · AGC FAST</text><text x="675.0" y="147.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">CI-V A4 (IC-705) · 94 (IC-7300)</text><line x1="262" y1="100" x2="556" y2="100" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="90.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">CI-V: frequency, mode, S-meter</text><line x1="556" y1="140" x2="262" y2="140" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="160.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">receive audio (AF ≈ 50 %)</text><text x="409" y="200" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="13" fill="#0b3b4a">one USB data cable</text><rect x="840" y="75" width="130" height="90" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/><text x="905.0" y="113.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">Antenna</text><text x="905.0" y="132.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">HF / MF</text><line x1="836" y1="120" x2="794" y2="120" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="30" y="238" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#7c2d12">Winlink: the software releases the COM port and sound card during the Winlink Express / VARA session</text></svg><figcaption>A single USB cable carries CI-V control and receive audio.</figcaption></figure>
@@ -362,7 +362,7 @@
 </section>
 
 <footer>
-  Station WEFAX PRO 2.16.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.16.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.16.0; the illustrated bulletin uses demonstration data.
+  Station WEFAX PRO 2.16.3 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.16.3 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.16.3; the illustrated bulletin uses demonstration data.
 </footer>
 </main>
 <script>

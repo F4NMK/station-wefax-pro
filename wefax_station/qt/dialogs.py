@@ -1,0 +1,473 @@
+"""Fenêtres secondaires de la version Qt (2.17.0) : stations et choix de fréquence, texte (qualité par heure,
+diagnostics), géométrie de la carte, aide, à propos, sources officielles des programmes.
+
+Chaque fenêtre ne fait qu'afficher et transmettre les actions de l'opérateur à la logique commune
+(app/station_actions.py, hybrid/…) : aucune règle de réception n'est écrite ici.
+"""
+
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QButtonGroup,
+    QDialog,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QPlainTextEdit,
+    QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from wefax_station.version import SOFTWARE_BRAND, SOFTWARE_VERSION
+
+TAG_COLORS = {"good": "#86efac", "mid": "#fde68a", "bad": "#fca5a5", "none": "#94a3b8"}
+
+
+def note(text, color="#94a3b8"):
+    lbl = QLabel(text)
+    lbl.setWordWrap(True)
+    lbl.setStyleSheet(f"color:{color}; font-size:9pt;")
+    return lbl
+
+
+def button(text, fn, color=None):
+    b = QPushButton(text)
+    b.clicked.connect(lambda _=False: fn())
+    if color:
+        b.setStyleSheet(f"background:{color}; color:#fff; font-weight:bold;")
+    return b
+
+
+def array_pixmap(arr, max_w=None, max_h=None):
+    a = np.ascontiguousarray(np.asarray(arr, dtype=np.uint8))
+    h, w = a.shape[:2]
+    if a.ndim == 2:
+        img = QImage(a.data, w, h, w, QImage.Format_Grayscale8).copy()
+    else:
+        img = QImage(a.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+    pm = QPixmap.fromImage(img)
+    if max_w and max_h:
+        pm = pm.scaled(max_w, max_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    return pm
+
+
+# ------------------------------------------------------------------ texte
+class TextDialog(QDialog):
+    """Texte en lecture seule (police à chasse fixe), avec actualisation et boutons facultatifs."""
+
+    def __init__(self, title, text_fn, parent=None, buttons=(), size=(820, 600), refresh_ms=0):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(*size)
+        self.text_fn = text_fn
+        lay = QVBoxLayout(self)
+        self.txt = QPlainTextEdit()
+        self.txt.setReadOnly(True)
+        self.txt.setLineWrapMode(QPlainTextEdit.NoWrap)
+        lay.addWidget(self.txt, 1)
+        bar = QHBoxLayout()
+        bar.addWidget(button("⟳ Actualiser", self.refresh))
+        for label, fn in buttons:
+            bar.addWidget(button(label, fn))
+        bar.addStretch(1)
+        bar.addWidget(button("Fermer", self.close))
+        lay.addLayout(bar)
+        self.refresh()
+        if refresh_ms:
+            self._timer = QTimer(self)
+            self._timer.timeout.connect(self.refresh)
+            self._timer.start(refresh_ms)
+
+    def refresh(self):
+        try:
+            text = self.text_fn()
+        except Exception as exc:  # affichage seulement : l'erreur est montrée telle quelle
+            text = f"Indisponible : {exc!r}"
+        if text != self.txt.toPlainText():
+            pos = self.txt.verticalScrollBar().value()
+            self.txt.setPlainText(text)
+            self.txt.verticalScrollBar().setValue(pos)
+
+
+# ------------------------------------------------------------------ stations
+STATION_COLUMNS = (
+    ("mode", "Mode"), ("id", "Indicatif"), ("station", "Émetteur"), ("freq", "kHz"), ("prog", "Programme / période"),
+    ("qual", "Qualité"), ("state", "État"), ("age", "Mesure"), ("spec", "Vu sur le spectre"),
+)
+
+
+class StationTable(QTableWidget):
+    def __init__(self, station, parent=None):
+        super().__init__(0, len(STATION_COLUMNS), parent)
+        self.station = station
+        self.setHorizontalHeaderLabels([c[1] for c in STATION_COLUMNS])
+        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.verticalHeader().setVisible(False)
+        self.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
+        self.cellDoubleClicked.connect(lambda r, _c: self.station.tune_station(self.item(r, 1).text()))
+        self.fill()
+
+    def fill(self):
+        keep = set(self.selected_ids())
+        rows = self.station.station_table()
+        self.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            for c, (key, _t) in enumerate(STATION_COLUMNS):
+                it = QTableWidgetItem(str(row[key]))
+                it.setForeground(QColor(TAG_COLORS.get(row["tag"], "#e2e8f0")))
+                if row["current"]:
+                    it.setBackground(QColor("#155e75"))
+                self.setItem(r, c, it)
+            if row["id"] in keep:
+                self.selectRow(r)
+        self.resizeColumnsToContents()
+
+    def selected_ids(self):
+        return [self.item(i.row(), 1).text() for i in self.selectionModel().selectedRows()] if self.rowCount() else []
+
+
+def station_buttons(station, table, columns=5):
+    from PySide6.QtWidgets import QGridLayout
+
+    bar = QGridLayout()
+    items = []
+
+    def tune():
+        ids = table.selected_ids()
+        if not ids:
+            station.notify_info("Accorder", "Choisissez d'abord une station dans le tableau.")
+        elif station.tune_station(ids[0]):
+            table.fill()
+
+    items.append(button("📻 Accorder sur la sélection", tune, "#047857"))
+    items.append(button("🤖 Rendre la main à l'automatique", lambda: (station.release_manual_hold(), table.fill()), "#7c2d12"))
+    items.append(button("📏 Mesurer la sélection", lambda: station.measure_stations(table.selected_ids()), "#1d4ed8"))
+    items.append(button("🔍 Scan complet WEFAX", station._trigger_carrier_scan))
+    items.append(button("🔍 Scan RTTY", station.start_rtty_scan))
+    for i, b in enumerate(items):
+        bar.addWidget(b, i // columns, i % columns)
+    return bar
+
+
+class StationsDialog(QDialog):
+    """« Résultats du dernier scan — choix de la fréquence » : toutes les stations, dernière mesure."""
+
+    def __init__(self, station, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Résultats du dernier scan — choix de la fréquence")
+        self.resize(1330, 520)
+        lay = QVBoxLayout(self)
+        lay.addWidget(note(
+            "Dernière mesure de chaque fréquence (scan complet, veille automatique ou réception). Double-clic ou "
+            "« Accorder » : le poste passe sur la station choisie sans nouveau scan. « Mesurer » : mesure rapide des "
+            "seules lignes sélectionnées (Ctrl+clic). « Vu sur le spectre » : niveau lu sur l'écran de spectre du "
+            "poste (±250 kHz autour de la fréquence écoutée), sans interrompre la réception."
+        ))
+        self.table = StationTable(station)
+        lay.addWidget(self.table, 1)
+        lay.addLayout(station_buttons(station, self.table))
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.table.fill)
+        self._timer.start(5000)
+
+
+# ------------------------------------------------------------------ géométrie
+class GeometryDialog(QDialog):
+    """Marge / inclinaison / orientation : copie corrigée, la carte d'origine n'est jamais modifiée."""
+
+    def __init__(self, station, original, parent=None, initial_rotation=0):
+        super().__init__(parent)
+        self.station = station
+        self.original = original
+        self.setWindowTitle("Marge / inclinaison / orientation — copie non destructive")
+        self.resize(940, 680)
+        lay = QVBoxLayout(self)
+        w = original.shape[1]
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Marge horizontale (px)"))
+        self.margin = QSpinBox()
+        self.margin.setRange(-w, w)
+        row.addWidget(self.margin)
+        self.margin_slider = QSlider(Qt.Horizontal)
+        self.margin_slider.setRange(-w, w)
+        self.margin_slider.valueChanged.connect(self.margin.setValue)
+        self.margin.valueChanged.connect(self.margin_slider.setValue)
+        row.addWidget(self.margin_slider, 1)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Inclinaison (px / ligne)"))
+        self.slant = QDoubleSpinBox()
+        self.slant.setDecimals(4)
+        self.slant.setRange(-0.15, 0.15)
+        self.slant.setSingleStep(0.0005)
+        row.addWidget(self.slant)
+        row.addStretch(1)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        self.rot = QButtonGroup(self)
+        for label, val in (("0°", 0), ("90° droite", 1), ("180°", 2), ("90° gauche", 3)):
+            rb = QRadioButton(label)
+            self.rot.addButton(rb, val)
+            row.addWidget(rb)
+            rb.setChecked(val == initial_rotation % 4)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.preview = QLabel()
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setStyleSheet("background:#091322;")
+        lay.addWidget(self.preview, 1)
+        bar = QHBoxLayout()
+        bar.addWidget(button("Estimer marge / inclinaison", self.estimate))
+        bar.addWidget(button("Prévisualiser", self.show_preview))
+        bar.addWidget(button("Enregistrer une copie", self.save, "#047857"))
+        bar.addStretch(1)
+        bar.addWidget(button("Fermer", self.close))
+        lay.addLayout(bar)
+        self.margin.valueChanged.connect(lambda _v: self._later())
+        self.slant.valueChanged.connect(lambda _v: self._later())
+        self.rot.idClicked.connect(lambda _v: self.show_preview())
+        self._t = QTimer(self)
+        self._t.setSingleShot(True)
+        self._t.timeout.connect(self.show_preview)
+        self.saved_path = None
+        self.show_preview()
+
+    def _later(self):
+        self._t.start(250)
+
+    def corrected(self):
+        return self.station.corrected_geometry(self.original, self.margin.value(), self.slant.value(), self.rot.checkedId())
+
+    def show_preview(self):
+        self.preview.setPixmap(array_pixmap(self.corrected(), 880, 460))
+
+    def estimate(self):
+        est = self.station.estimate_geometry(self.original)
+        if est is None:
+            self.station.notify_info("Géométrie", "Estimation insuffisamment certaine : régler à la main.")
+            return
+        self.margin.setValue(est[0])
+        self.slant.setValue(est[1])
+        self.show_preview()
+
+    def save(self, path=None):
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Enregistrer la copie corrigée",
+                str(Path(self.station.archive_dir) / ("carte_corrigee_" + datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S") + ".png")),
+                "PNG (*.png)",
+            )
+        if path and self.station.save_corrected_copy(path, self.original, self.margin.value(), self.slant.value(), self.rot.checkedId()):
+            self.saved_path = path
+
+
+# ------------------------------------------------------------------ aide
+class HelpDialog(QDialog):
+    """Aide intégrée : rubriques, recherche, liens entre rubriques (mêmes textes que la version Tkinter)."""
+
+    def __init__(self, station, parent=None, topic="demarrage"):
+        super().__init__(parent)
+        from wefax_station.ui.help_content import HELP_TOPICS_25, help_plain25
+
+        self.topics, self.plain = HELP_TOPICS_25, help_plain25
+        self.station = station
+        self.setWindowTitle(f"Aide — {SOFTWARE_BRAND}")
+        self.resize(1000, 700)
+        lay = QVBoxLayout(self)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Rechercher :"))
+        self.search = QLineEdit()
+        self.search.textChanged.connect(self.filter)
+        row.addWidget(self.search, 1)
+        row.addWidget(button("Tout afficher", lambda: self.search.setText("")))
+        lay.addLayout(row)
+        split = QSplitter(Qt.Horizontal)
+        self.list = QListWidget()
+        self.list.currentRowChanged.connect(self._select)
+        self.body = QTextBrowser()
+        self.body.setOpenLinks(False)
+        self.body.anchorClicked.connect(lambda url: self.show_topic(url.toString().split(":", 1)[-1]))
+        split.addWidget(self.list)
+        split.addWidget(self.body)
+        split.setSizes([260, 740])
+        lay.addWidget(split, 1)
+        bar = QHBoxLayout()
+        bar.addWidget(button("Guide illustré", station.open_illustrated_guide))
+        bar.addWidget(button("Ouvrir le journal (CSV)", lambda: station.open_path(station.csv_path)))
+        bar.addWidget(button("Recharger les horaires", station._reload_schedules))
+        bar.addStretch(1)
+        bar.addWidget(button("Fermer", self.close))
+        lay.addLayout(bar)
+        self.keys = []
+        self.filter()
+        self.show_topic(topic)
+
+    def filter(self):
+        q = self.plain(self.search.text())
+        self.keys = [k for k, (t, b) in self.topics.items() if q in self.plain(t + " " + b)]
+        self.list.blockSignals(True)
+        self.list.clear()
+        self.list.addItems([self.topics[k][0] for k in self.keys])
+        self.list.blockSignals(False)
+        if not self.keys:
+            self.body.setPlainText("Aucune rubrique trouvée. Essayer un autre mot ou Tout afficher.")
+
+    def _select(self, row):
+        if 0 <= row < len(self.keys):
+            self.show_topic(self.keys[row])
+
+    def show_topic(self, key):
+        if key not in self.topics:
+            key = "demarrage"
+        title, body = self.topics[key]
+        esc = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        esc = re.sub(r"\[\[([^|]+)\|([^]]+)\]\]", r'<a href="help:\1" style="color:#60a5fa">\2</a>', esc)
+        self.body.setHtml(f"<h2 style='color:#ffffff'>{title}</h2><p>" + esc.replace("\n", "<br>") + "</p>")
+        self.current = key
+        if key in self.keys:
+            self.list.blockSignals(True)
+            self.list.setCurrentRow(self.keys.index(key))
+            self.list.blockSignals(False)
+
+
+class AboutDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("À propos")
+        lay = QVBoxLayout(self)
+        logo = Path(__file__).resolve().parent.parent / "assets" / "logo_f4nmk.png"
+        if logo.is_file():
+            pic = QLabel()
+            pic.setPixmap(QPixmap(str(logo)).scaledToWidth(220, Qt.SmoothTransformation))
+            pic.setAlignment(Qt.AlignCenter)
+            lay.addWidget(pic)
+        for text, style in (
+            (f"Station WEFAX PRO {SOFTWARE_VERSION}", "color:#f5c46b; font-size:15pt; font-weight:bold;"),
+            ("Cartes météo WEFAX · bulletins RTTY DWD · NAVTEX\npilotage de l'Icom IC-705 par CI-V", "color:#cbd5e1;"),
+            ("Conception et développement : Marc — F4NMK\nLe Cannet · Alpes-Maritimes · Provence-Alpes-Côte d'Azur", "color:#e2e8f0;"),
+            ("Logiciel portable : tout est enregistré dans le dossier de l'application.\nRepères météo indicatifs : ils "
+             "ne remplacent pas les bulletins officiels (Météo-France, CROSS).\nInterface Qt (PySide6, licence LGPL).", "color:#94a3b8; font-size:9pt;"),
+            ("73 !", "color:#f5c46b; font-family:Consolas; font-size:12pt; font-weight:bold;"),
+        ):
+            lbl = QLabel(text)
+            lbl.setAlignment(Qt.AlignCenter)
+            lbl.setStyleSheet(style)
+            lay.addWidget(lbl)
+        lay.addWidget(button("Fermer", self.close))
+
+
+# ------------------------------------------------------------------ sources officielles
+class SourcesDialog(QDialog):
+    """« Programmes : sources officielles » : état, différences, Accepter / Refuser / Ouvrir le document."""
+
+    def __init__(self, station, parent=None):
+        super().__init__(parent)
+        self.station = station
+        self.setWindowTitle("Programmes : sources officielles")
+        self.resize(760, 640)
+        lay = QVBoxLayout(self)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        lay.addWidget(self.scroll, 1)
+        bar = QHBoxLayout()
+        bar.addWidget(button("Télécharger maintenant", lambda: station.schedule_planner.trigger_web_schedule_sync(manual=True)))
+        bar.addStretch(1)
+        bar.addWidget(button("Fermer", self.close))
+        lay.addLayout(bar)
+        self.fill()
+
+    def fill(self):
+        from wefax_station.hybrid import official_sources as OS
+
+        app = self.station
+        planner = app.schedule_planner
+        root_dir = planner.workspace.root_dir
+        st = OS.load_state(root_dir)
+        accepted = OS.load_accepted(root_dir)
+        body = QWidget()
+        lay = QVBoxLayout(body)
+        head = (
+            "Les programmes intégrés au logiciel suffisent pour recevoir sans Internet. Les documents officiels sont "
+            "téléchargés en arrière-plan et comparés ; rien n'est modifié sans votre accord.\n"
+            f"Dernière tentative : {st.get('last_attempt_utc', 'jamais')[:16].replace('T', ' ')} UTC — "
+            + ("en ligne" if st.get("online") else "hors ligne")
+            + (f" — échecs : {' ; '.join(st.get('errors') or [])}" if st.get("errors") else "")
+            + ("\nProgrammes acceptés : " + ", ".join(
+                f"{f} ({v.get('source')}, {str(v.get('accepted_utc', ''))[:10]})" for f, v in accepted.items()
+            ) if accepted else "")
+        )
+        lay.addWidget(note(head, "#e2e8f0"))
+        recs = list((st.get("sources") or {}).values())
+        if not recs:
+            lay.addWidget(note("Aucun document téléchargé pour l'instant."))
+        for r in recs:
+            box = QGroupBox(r.get("label") or r["id"])
+            bl = QVBoxLayout(box)
+            bl.addWidget(note(
+                f"{r['url']}\nTéléchargé le {r['download_utc'][:16].replace('T', ' ')} UTC — "
+                f"{max(1, r['size_bytes'] // 1024)} Ko — SHA-256 {r['sha256'][:16]}…"
+            ))
+            for a in r.get("analyses") or []:
+                row = QHBoxLayout()
+                dec = OS.decision_for(root_dir, r["id"], r["sha256"], a["family"])
+                row.addWidget(note(OS.describe_analysis(a) + (f" — décision : {dec}" if dec else ""), "#e2e8f0"), 1)
+                if a.get("plausible") and not a.get("conforme") and not dec:
+                    row.addWidget(button(f"Accepter {a['family']}", lambda r=r, f=a["family"]: (planner.accept_source_family(r, f), self.fill())))
+                    row.addWidget(button("Refuser", lambda r=r, f=a["family"]: (planner.refuse_source_family(r, f), self.fill())))
+                bl.addLayout(row)
+            bl.addWidget(button("Ouvrir le document", lambda r=r: planner.open_source_document(r)), 0, Qt.AlignRight)
+            lay.addWidget(box)
+        obs = getattr(getattr(app, "hybrid_arbiter", None), "observed", None)
+        if obs is not None:
+            lines = []
+            for fam in ("DWD", "GYA"):
+                recu, muet = obs.summary(fam)
+                if recu or muet:
+                    lines.append(f"{fam} — reçus : {', '.join(recu) or 'aucun'}")
+                    if muet:
+                        lines.append(f"{fam} — muets à l'écoute (jamais reçus) : {', '.join(muet)}")
+            sus = obs.suspects()
+            if sus:
+                lines.append("À vérifier (muets au moins 3 jours, jamais reçus) : " + ", ".join(f"{f} {hm}" for f, hm, _d in sus)
+                             + ". Rien n'est retiré du programme sans vous.")
+            box = QGroupBox("Programme observé à votre station (START reçus / créneaux muets)")
+            QVBoxLayout(box).addWidget(note("\n".join(lines) or "Pas encore de relevé.", "#e2e8f0"))
+            lay.addWidget(box)
+        lay.addStretch(1)
+        self.scroll.setWidget(body)
+
+
+def hline():
+    f = QFrame()
+    f.setFrameShape(QFrame.HLine)
+    f.setStyleSheet("color:#334155;")
+    return f
+
+
+def open_url(path):
+    from PySide6.QtGui import QDesktopServices
+
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

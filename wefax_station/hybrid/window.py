@@ -8,7 +8,6 @@ import tkinter as tk
 from wefax_station.ui.placement import ensure_visible
 from tkinter import filedialog, messagebox, ttk
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS
-from wefax_station.rtty.segmenter import find_marker
 from wefax_station.hybrid.arbiter import HybridModeArbiter
 from wefax_station.ui.theme import UITheme
 from wefax_station.version import SOFTWARE_BRAND
@@ -731,46 +730,8 @@ class BulletinsAndHybridWindow:
     def append_live_rtty_text(self, new_chars: str):
         if not new_chars:
             return
-        self.arbiter.rtty_raw_buffer += new_chars
-        self.arbiter.rtty_segment += new_chars
-        if hasattr(self.app, "append_teleprinter"):
-            self.app.append_teleprinter(new_chars)
-        self.arbiter.on_rtty_text(new_chars)
+        saved = self.arbiter.receive_rtty_text(new_chars)  # 2.17.0 : logique dans l'arbitre (commune à Qt)
         cur_len = len(self.arbiter.rtty_raw_buffer)
-        if (cur_len - self.arbiter.rtty_last_logged_len) >= 40:
-            snippet = self.arbiter.rtty_raw_buffer[-40:].replace("\n", " ").replace("\r", "")
-            self.app.log_event(
-                f"📠 [RTTY RX {self.arbiter.active_rtty_station['id']}] {cur_len} caractères reçus : « {snippet} »"
-            )
-            self.arbiter.rtty_last_logged_len = cur_len
-        # 2.8.5 — un fichier par bulletin : le segment en cours est archivé à son NNNN puis vidé. Le texte de
-        # la session (rtty_raw_buffer) n'est plus effacé : il reste affiché et sert à la synthèse. Auparavant
-        # il était restauré depuis la zone de texte à chaque traduction, ce qui redéclenchait la sauvegarde.
-        saved = False
-        while True:
-            seg = self.arbiter.rtty_segment
-            # 2.8.6 — un nouveau « ZCZC » ferme aussi le bulletin précédent quand son NNNN a été perdu : le
-            # 17/11, la fin du bulletin mer du Nord et toute la prévision Méditerranée (39 min) étaient dans
-            # un seul fichier, intitulé « Flux RTTY en cours de réception ».
-            z = find_marker(seg[40:], "ZCZC")
-            n = find_marker(seg, "NNNN")
-            if z is not None and (n is None or n[0] > z[0] + 40) and z[1] + 40 < len(seg):
-                cut = z[0] + 40
-                if len(seg[:cut].strip()) >= 45:
-                    self.arbiter.save_current_rtty_bulletin(
-                        trigger_reason="Nouveau ZCZC (fin du bulletin précédent perdue)", text=seg[:cut]
-                    )
-                    self.arbiter.rtty_segment = seg[cut:]
-                    saved = True
-                    continue
-            mark = find_marker(seg, "NNNN")
-            if mark is None or not (seg[mark[0] : mark[1]].upper() == "NNNN" or mark[1] < len(seg)):
-                break  # pas de fin de bulletin, ou mot « à un caractère près » encore en cours de réception
-            self.arbiter.save_current_rtty_bulletin(
-                trigger_reason="Séquence NNNN détectée", text=seg[: mark[1]]
-            )
-            self.arbiter.rtty_segment = seg[mark[1] :].lstrip("\r\n ")
-            saved = True
         if self.window is not None and self.window.winfo_exists():
             if getattr(self, "viewing", None) is None:  # pendant la lecture d'une archive, le direct continue en fond
                 at_end = self.txt_orig.yview()[1] > 0.98

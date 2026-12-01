@@ -10,6 +10,7 @@ from wefax_station.app.archives import ArchivesMixin
 from wefax_station.app.audio_recording import AudioRecordingMixin
 from wefax_station.app.chart_stamp import ChartStampMixin
 from wefax_station.app.georef_tool import GeorefToolMixin
+from wefax_station.app.bulletin_compose import BulletinComposeMixin
 from wefax_station.app.bulletin_desk import BulletinDeskMixin
 from wefax_station.app.canvas_view import CanvasViewMixin
 from wefax_station.app.help_system import HelpMixin
@@ -19,6 +20,7 @@ from wefax_station.app.lifecycle import LifecycleMixin
 from wefax_station.app.menus import MenusMixin
 from wefax_station.app.teleprinter_panel import TeleprinterPanelMixin
 from wefax_station.app.winlink_desk import WinlinkDeskMixin
+from wefax_station.app.winlink_link import WinlinkLinkMixin
 from wefax_station.app.spectral_watch import SpectralWatchMixin
 from wefax_station.app.operator_profile import OperatorProfileMixin
 from wefax_station.app.recording import RecordingMixin
@@ -27,6 +29,7 @@ from wefax_station.app.radio_link import RadioLinkMixin
 from wefax_station.app.reception import ReceptionMixin
 from wefax_station.app.reception_plan import ReceptionPlanMixin
 from wefax_station.app.scanner import ScannerMixin
+from wefax_station.app.station_actions import StationActionsMixin
 from wefax_station.app.station_core import StationCoreMixin
 from wefax_station.app.station_view import StationViewMixin, ask_portable_root
 from wefax_station.app.settings_tabs import SettingsTabsMixin
@@ -49,6 +52,9 @@ class StationWefaxApp(
     ChartStampMixin,
     ArchiveAccessMixin,
     AudioRecordingMixin,
+    StationActionsMixin,
+    BulletinComposeMixin,
+    WinlinkLinkMixin,
     LifecycleMixin,
     MenusMixin,
     TeleprinterPanelMixin,
