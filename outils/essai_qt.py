@@ -66,6 +66,8 @@ def main():
     st.refresh_image_view()
     img = win.chart._img
     res["chart_shown"] = img is not None and (img.width(), img.height()) == (1809, st.processed_wefax_img.shape[0])
+    st.refresh_signal_views()
+    res["telemetry"] = len(win.bargraphs.rows) == 5 and win.spectrum.state is not None and bool(win.spectrum.state.get("markers"))
     res["clock"] = win.vfo.lbl_clock.text()
     res["frequency"] = win.vfo.lbl_freq.text()
     res["journal_lines"] = win.txt_log.blockCount()

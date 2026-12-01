@@ -159,64 +159,7 @@ class TelemetryMixin:
         if not hasattr(self, "bargraph_canvas"):
             return
         c = self.bargraph_canvas
-        cb = getattr(self, "last_audio_callback", 0)
-        fresh = bool(self.audio_live_connected and cb and 0 <= time.monotonic() - cb < 1)
-        now = time.monotonic()
-        if fresh and now - getattr(self, "_candidate_dashboard_ts", 0) > 0.7:
-            self._candidate_dashboard_info = assess_scan_audio(self.audio_ring.copy(), self.audio_fs)
-            self._candidate_dashboard_ts = now
-        info = getattr(self, "_candidate_dashboard_info", {}) if fresh else {}
-        rf = bool(self.radio.port_open and self.radio.handshake_ok and self.radio.s_meter_valid)
-        band = info.get("proxy_db")
-        peak = info.get("peak_contrast_db")
-        hz = info.get("peak_hz")
-        try:
-            rel_wf = WeatherReliabilityEstimator.compute_wefax_reliability(self)
-            arb = getattr(self, "hybrid_arbiter", None)
-            rel_rt = (
-                WeatherReliabilityEstimator.compute_rtty_reliability(self.rtty_decoder, arb.rtty_raw_buffer)
-                if (hasattr(self, "rtty_decoder") and arb is not None)
-                else WeatherReliabilityEstimator._format_grade(10, "Attente")
-            )
-        except Exception:
-            rel_wf = rel_rt = None
-        rows = [
-            (
-                "RF brut",
-                min(1, max(0, self.radio.s_meter_raw / 200)) if rf else 0,
-                self.radio.s_meter_label if rf else "n/d",
-                "#22c55e",
-                UITheme.TEXT_MUTED,
-            ),
-            (
-                "Bande / réf.",
-                min(1, max(0, (band + 5) / 25)) if band is not None else 0,
-                f"{band:+.1f} dB" if band is not None else "n/d",
-                "#38bdf8",
-                UITheme.TEXT_MUTED,
-            ),
-            (
-                "Pic / réf.",
-                min(1, max(0, peak / 40)) if peak is not None else 0,
-                f"{peak:+.1f} dB · {hz:.0f} Hz" if peak is not None else "n/d",
-                "#f59e0b",
-                UITheme.TEXT_MUTED,
-            ),
-        ]
-        for title, rel in (("Qualité WEFAX", rel_wf), ("Qualité RTTY", rel_rt)):
-            if rel is not None:
-                pct = max(0, min(100, int(rel["score_pct"])))
-                rows.append(
-                    (
-                        title,
-                        pct / 100.0,
-                        f"{pct} % [{rel.get('grade', '')}]",
-                        rel.get("bar_color", "#a3e635"),
-                        "#fde68a",
-                    )
-                )
-            else:
-                rows.append((title, 0, "n/d", "#a3e635", "#fde68a"))
+        rows = self.quality_rows()  # 2.16.0 — valeurs calculées par app/station_core.py (communes à Qt)
         width = max(200, c.winfo_width())
         height = max(60, c.winfo_height())
         # 2.10.0 — rien à redessiner si rien n'a changé (appelé ≈ 4 fois par seconde) ; polices de mesure

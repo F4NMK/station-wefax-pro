@@ -32,7 +32,7 @@ HYB_LOGIC = [
 ]
 PKGS = ["core", "dsp", "radio", "rtty", "weather", "storage", "winlink", "sim"]
 # modules d'interface sans Tkinter (dessin PIL) partagés par toutes les interfaces
-SHARED_MODULES = {"wefax_station.ui.logo"}
+SHARED_MODULES = {"wefax_station.ui.logo", "wefax_station.ui.theme"}
 
 
 def _rel_mod(module):

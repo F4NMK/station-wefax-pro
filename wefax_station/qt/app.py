@@ -32,7 +32,7 @@ from wefax_station.app.scanner import ScannerMixin
 from wefax_station.app.spectral_watch import SpectralWatchMixin
 from wefax_station.app.station_core import StationCoreMixin
 from wefax_station.qt.view import QtViewMixin
-from wefax_station.qt.widgets import STYLE, ChartView, VfoHeader
+from wefax_station.qt.widgets import STYLE, BargraphWidget, ChartView, SpectrumWidget, VfoHeader
 from wefax_station.version import SOFTWARE_BRAND, SOFTWARE_VERSION
 
 
@@ -80,7 +80,26 @@ class StationWindow(QMainWindow):
         lay.addWidget(self.lbl_programme)
 
         self.chart = ChartView()
-        lay.addWidget(self.chart, 1)
+        middle = QHBoxLayout()
+        middle.addWidget(self.chart, 1)
+        side = QVBoxLayout()
+        side.setSpacing(4)
+        self.lbl_spectrum = QLabel("SPECTRE BF")
+        self.lbl_spectrum.setStyleSheet("color:#93c5fd; font-weight:bold; font-size:8pt;")
+        side.addWidget(self.lbl_spectrum)
+        self.spectrum = SpectrumWidget()
+        side.addWidget(self.spectrum, 3)
+        tl = QLabel("TÉLÉMÉTRIE")
+        tl.setStyleSheet("color:#93c5fd; font-weight:bold; font-size:8pt;")
+        side.addWidget(tl)
+        self.bargraphs = BargraphWidget()
+        side.addWidget(self.bargraphs, 3)
+        side.addStretch(1)
+        side_box = QWidget()
+        side_box.setLayout(side)
+        side_box.setFixedWidth(380)
+        middle.addWidget(side_box, 0)
+        lay.addLayout(middle, 1)
 
         st = QHBoxLayout()
         self.lbl_busy = QLabel("🟢 ARMÉ 120 RPM")

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 from PySide6.QtCore import QRect, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 STYLE = """
@@ -172,4 +172,108 @@ class ChartView(QWidget):
             x, y = (self.width() - w) // 2, (self.height() - h) // 2
             p.setRenderHint(QPainter.SmoothPixmapTransform, True)
             p.drawImage(QRect(x, y, w, h), self._img)
+        p.end()
+
+
+class SpectrumWidget(QWidget):
+    """Spectre BF 0-3 000 Hz avec les repères du mode (WEFAX : 1500 / 1900 / blanc ; RTTY : S / M)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.state = None
+        self.setMinimumHeight(110)
+
+    def set_state(self, state):
+        self.state = state
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        w, h = self.width(), self.height()
+        p.fillRect(self.rect(), QColor("#020617"))
+        p.setPen(QColor("#18222f"))
+        for frac in (0.25, 0.5, 0.75):
+            p.drawLine(0, int(h * frac), w, int(h * frac))
+        st = self.state or {}
+        freqs, psd = st.get("freqs"), st.get("psd_db")
+        if freqs is not None and psd is not None and len(freqs) > 8:
+            psd = np.asarray(psd, dtype=float)
+            p_min = float(np.percentile(psd, 10))
+            p_max = max(p_min + 20.0, float(np.max(psd)))
+            xs = np.arange(0, w, 2)
+            vals = np.interp(xs / float(w) * 3000.0, freqs, psd)
+            ys = np.clip(h - (vals - p_min) / (p_max - p_min) * (h - 18), 14, h - 3)
+            pen = QPen(QColor("#38bdf8"))
+            pen.setWidthF(1.5)
+            p.setPen(pen)
+            for i in range(1, len(xs)):
+                p.drawLine(int(xs[i - 1]), int(ys[i - 1]), int(xs[i]), int(ys[i]))
+        else:
+            p.setPen(QColor("#64748b"))
+            p.drawText(self.rect(), Qt.AlignCenter, "pas d'audio du poste")
+        small = QFont("Consolas", 7)
+        p.setFont(small)
+        for hz, label, color in st.get("markers", ()):
+            x = int(w * hz / 3000.0)
+            pen = QPen(QColor(color))
+            pen.setStyle(Qt.DashLine)
+            p.setPen(pen)
+            p.drawLine(x, 12, x, h)
+            if label:
+                p.setPen(QColor(color))
+                p.drawText(x + 3, 10, label)
+        badge = st.get("badge")
+        if badge:
+            p.fillRect(4, 2, 86, 14, QColor("#b45309" if st.get("rtty") else "#92400e"))
+            p.setPen(QColor("#ffffff"))
+            p.setFont(QFont("Segoe UI", 7, QFont.Bold))
+            p.drawText(QRect(4, 2, 86, 14), Qt.AlignCenter, badge)
+        p.end()
+
+
+class BargraphWidget(QWidget):
+    """Barres de télémétrie : RF brut, bande / réf., pic / réf., qualité WEFAX, qualité RTTY."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.rows = []
+        self.setMinimumHeight(120)
+
+    def set_rows(self, rows):
+        rows = list(rows or [])
+        if rows != self.rows:
+            self.rows = rows
+            self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        w, h = self.width(), self.height()
+        p.fillRect(self.rect(), QColor("#020617"))
+        if not self.rows:
+            p.end()
+            return
+        row_h = h / len(self.rows)
+        fsize = int(max(7, min(11, row_h * 0.5)))
+        f_lab = QFont("Segoe UI", fsize)
+        f_val = QFont("Consolas", fsize)
+        fm_lab, fm_val = QFontMetrics(f_lab), QFontMetrics(f_val)
+        label_w = max(fm_lab.horizontalAdvance(r[0]) for r in self.rows) + 8
+        value_w = max(fm_val.horizontalAdvance(r[2]) for r in self.rows) + 10
+        bar_x0 = label_w + 4
+        bar_w = max(30, w - bar_x0 - value_w - 6)
+        bar_h = max(6, min(14, int(row_h * 0.45)))
+        for i, (title, ratio, value, color, title_color) in enumerate(self.rows):
+            yc = int(row_h * (i + 0.5))
+            p.setFont(f_lab)
+            p.setPen(QColor(title_color))
+            p.drawText(QRect(2, int(yc - row_h / 2), label_w, int(row_h)), Qt.AlignVCenter | Qt.AlignLeft, title)
+            p.fillRect(bar_x0, yc - bar_h // 2, bar_w, bar_h, QColor("#232f3e"))
+            p.setPen(QColor("#2e3d4f"))
+            p.drawRect(bar_x0, yc - bar_h // 2, bar_w, bar_h)
+            if ratio:
+                p.fillRect(bar_x0, yc - bar_h // 2, int(bar_w * max(0.0, min(1.0, ratio))), bar_h, QColor(color))
+            p.setFont(f_val)
+            p.setPen(QColor("#e6edf3"))
+            p.drawText(QRect(bar_x0 + bar_w + 5, int(yc - row_h / 2), value_w, int(row_h)), Qt.AlignVCenter | Qt.AlignLeft, value)
         p.end()

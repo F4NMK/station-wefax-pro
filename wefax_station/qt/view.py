@@ -245,10 +245,22 @@ class QtViewMixin:
             return
         img = self.raw_wefax_img if getattr(self, "display_mode", "PROCESSED") == "RAW" else self.processed_wefax_img
         w.chart.set_array(img)
+        if self.rx_current_line == 0 and not getattr(self, "is_busy", False):
+            w.lbl_busy.setText("🟢 ARMÉ 120 RPM")  # feuille neuve : plus de numéro de ligne de la carte précédente
+            w.lbl_busy.setStyleSheet("background:#064e3b; color:#6ee7b7; padding:2px 8px; font-weight:bold;")
 
     def refresh_signal_views(self):
+        """Bargraphes de télémétrie, spectre BF et SNR (appelé par la boucle de réception)."""
+        w = self.window
         snr = float(getattr(self, "current_snr_db", 0.0) or 0.0)
-        self.window.lbl_snr.setText(f"SNR {snr:+.1f} dB")
+        w.lbl_snr.setText(f"SNR {snr:+.1f} dB")
+        try:
+            w.bargraphs.set_rows(self.quality_rows())
+            st = self.spectrum_state()
+            w.spectrum.set_state(st)
+            w.lbl_spectrum.setText(st["header"])
+        except Exception as exc:
+            self._report_loop_error("télémétrie", exc)
 
     def hide_roi_overlays(self):
         pass

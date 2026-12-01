@@ -25,9 +25,11 @@ from wefax_station.core.options import LOGIC_OPTIONS, Option
 from wefax_station.core.schedules import BROADCAST_SCHEDULES_UTC, SCHEDULE_REV, merge_saved_schedules
 from wefax_station.core.stations import WEFAX_STATIONS
 from wefax_station.dsp.engine import WefaxSignalAndImageEngine
+from wefax_station.dsp.scan_diagnostics import assess_scan_audio
 from wefax_station.radio.controller import UnifiedRadioController
 from wefax_station.storage import portable as portable_storage
 from wefax_station.storage.atomic import atomic_json, atomic_png
+from wefax_station.weather.reliability import WeatherReliabilityEstimator
 from wefax_station.weather.synoptic import SynopticWeatherAnalysisEngine
 
 
@@ -673,6 +675,98 @@ class StationCoreMixin:
             quality=quality,
             cat=connected,
         )
+
+    # ------------------------------------------------------------------ télémétrie (bargraphes, spectre BF)
+    def quality_rows(self):
+        """Barres de télémétrie : [(titre, proportion 0-1, valeur affichée, couleur, couleur du titre)] pour RF
+        brut, bande / réf., pic / réf., qualité WEFAX et qualité RTTY (mesure toutes les 0,7 s au plus)."""
+        TEXT_MUTED = "#9fb0c2"
+        cb = getattr(self, "last_audio_callback", 0)
+        fresh = bool(self.audio_live_connected and cb and 0 <= time.monotonic() - cb < 1)
+        now = time.monotonic()
+        if fresh and now - getattr(self, "_candidate_dashboard_ts", 0) > 0.7:
+            self._candidate_dashboard_info = assess_scan_audio(self.audio_ring.copy(), self.audio_fs)
+            self._candidate_dashboard_ts = now
+        info = getattr(self, "_candidate_dashboard_info", {}) if fresh else {}
+        rf = bool(self.radio.port_open and self.radio.handshake_ok and self.radio.s_meter_valid)
+        band = info.get("proxy_db")
+        peak = info.get("peak_contrast_db")
+        hz = info.get("peak_hz")
+        try:
+            rel_wf = WeatherReliabilityEstimator.compute_wefax_reliability(self)
+            arb = getattr(self, "hybrid_arbiter", None)
+            rel_rt = (
+                WeatherReliabilityEstimator.compute_rtty_reliability(self.rtty_decoder, arb.rtty_raw_buffer)
+                if (hasattr(self, "rtty_decoder") and arb is not None)
+                else WeatherReliabilityEstimator._format_grade(10, "Attente")
+            )
+        except Exception:
+            rel_wf = rel_rt = None
+        rows = [
+            (
+                "RF brut",
+                min(1, max(0, self.radio.s_meter_raw / 200)) if rf else 0,
+                self.radio.s_meter_label if rf else "n/d",
+                "#22c55e",
+                TEXT_MUTED,
+            ),
+            (
+                "Bande / réf.",
+                min(1, max(0, (band + 5) / 25)) if band is not None else 0,
+                f"{band:+.1f} dB" if band is not None else "n/d",
+                "#38bdf8",
+                TEXT_MUTED,
+            ),
+            (
+                "Pic / réf.",
+                min(1, max(0, peak / 40)) if peak is not None else 0,
+                f"{peak:+.1f} dB · {hz:.0f} Hz" if peak is not None else "n/d",
+                "#f59e0b",
+                TEXT_MUTED,
+            ),
+        ]
+        for title, rel in (("Qualité WEFAX", rel_wf), ("Qualité RTTY", rel_rt)):
+            if rel is not None:
+                pct = max(0, min(100, int(rel["score_pct"])))
+                rows.append(
+                    (
+                        title,
+                        pct / 100.0,
+                        f"{pct} % [{rel.get('grade', '')}]",
+                        rel.get("bar_color", "#a3e635"),
+                        "#fde68a",
+                    )
+                )
+            else:
+                rows.append((title, 0, "n/d", "#a3e635", "#fde68a"))
+        return rows
+
+    def spectrum_state(self):
+        """Spectre BF affiché : mode, fréquences et niveaux (dB), repères [(Hz, libellé, couleur)], titre."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        is_rtty = bool(arb is not None and arb.active_pipeline == "RTTY")
+        info = getattr(self, "last_spectrum_info", {}) or {}
+        src = self.audio_device_selection()[:16] if self.audio_live_connected else "SIMU"
+        if is_rtty and hasattr(self, "rtty_decoder"):
+            d = self.rtty_decoder
+            f_c, f_s = float(d.center_hz), float(d.shift_hz)
+            f_space, f_mark = f_c - 0.5 * f_s, f_c + 0.5 * f_s
+            markers = [(f_space, f"{f_space:.0f} S", "#22c55e"), (f_c, "", "#64748b"), (f_mark, f"{f_mark:.0f} M", "#f59e0b")]
+            badge = f"RTTY {d.baud:.0f} Bd"
+            header = f"SPECTRE BF [RTTY {d.baud:.0f}Bd · {f_space:.0f}S/{f_mark:.0f}M] ({src})"
+        else:
+            white = float(self.dsp.afc_white_freq_hz)
+            markers = [(1500.0, "1500", "#64748b"), (1900.0, "1900", "#64748b"), (white, f"{white:.0f} B", "#f59e0b")]
+            badge = "WEFAX 120"
+            header = f"SPECTRE BF [WEFAX 120 RPM · 1500N / 2300B] ({src})"
+        return {
+            "rtty": is_rtty,
+            "freqs": info.get("freqs"),
+            "psd_db": info.get("psd_db"),
+            "markers": markers,
+            "badge": badge,
+            "header": header,
+        }
 
     # ------------------------------------------------------------------ puces du bandeau (2.15.12)
     SHARPNESS_CYCLE = ("AUTO", "DETAIL", "ROBUSTE")

@@ -4315,9 +4315,9 @@ def test_2165(app, root):
           str(res["missing_services"]))
     check("Interface Qt : puces du bandeau cliquables (AUTO P.AMP/ATT bascule, NETTETÉ change), carte affichée, "
           "heure UTC et fréquence affichées, fermeture propre (préférences enregistrées)",
-          res["chip_toggles"] and res["sharpness_cycles"] and res["chart_shown"] and res["closed"]
+          res["chip_toggles"] and res["sharpness_cycles"] and res["chart_shown"] and res["closed"] and res.get("telemetry")
           and len(res["clock"]) == 8 and res["frequency"].replace(" ", "").startswith(("7880", "3855", "13882")),
-          str({k: res[k] for k in ("chip_toggles", "sharpness_cycles", "chart_shown", "closed", "clock", "frequency")}))
+          str({k: res.get(k) for k in ("chip_toggles", "sharpness_cycles", "chart_shown", "telemetry", "closed", "clock", "frequency")}))
     rp = res.get("replay", {})
     check("Interface Qt : relecture d'une \u00e9mission WEFAX (canal HF simul\u00e9, poste absent) : START, phasage, STOP, "
           "carte de 240 lignes enregistr\u00e9e, fid\u00e8le \u00e0 l'originale (corr\u00e9lation \u2265 0,85), sans erreur",

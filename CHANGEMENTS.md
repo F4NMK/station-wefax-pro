@@ -1,3 +1,16 @@
+# Version 2.16.1 (01/12/2026) — interface Qt : bargraphes de télémétrie et spectre BF
+
+* **Bargraphes** (demande de F4NMK, « il manque mes bargraphes ») : colonne de droite de la fenêtre Qt avec
+  le spectre BF (repères 1500 / 1900 / blanc en WEFAX, S / M en RTTY) et les 5 barres de télémétrie (RF brut,
+  bande / réf., pic / réf., qualité WEFAX, qualité RTTY), rafraîchies par la boucle de réception. Les valeurs
+  sont calculées par le socle commun (`quality_rows()`, `spectrum_state()`), identiques à la version Tkinter.
+* Pastille d'état : « RX LIGNE n » de la carte précédente remplacée par « ARMÉ 120 RPM » sur la feuille neuve.
+
+Contrôle de la version Qt chez F4NMK (2.16.0, lancée à 16:45 UTC, journaux lus sans rien modifier) : CAT
+COM14 vérifié, entrée audio USB Audio CODEC, scan complet bande par bande, DDK3 retenu (structure WEFAX),
+carte prise en cours de route rangée dans `partielles` (132 lignes, STOP confirmé), P.AMP automatique
+(essai P.AMP 0 sur signal fort), aucun blocage de l'interface, aucune erreur.
+
 # Version 2.16.0 (01/12/2026) — première interface Qt (PySide6), sur le même moteur
 
 Demande de F4NMK : passer à Qt, en gardant une application universelle (PySide6, licence LGPL : diffusion
