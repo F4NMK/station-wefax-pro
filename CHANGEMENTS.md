@@ -1,3 +1,17 @@
+# Version 2.17.2 (01/12/2026) — relève par une fréquence sœur en cours de carte (DWD)
+
+Accord de F4NMK (« je te laisse la main ») après l'audit du 01/12 : à 18:00, DDK3 (+22 dB à 17:45) s'est
+effondré au crépuscule (SNR à 0 dB pendant 5 min, carte perdue) alors que DDH3 recevait la même carte à +21 dB.
+
+* Pendant une carte DWD, si la réception reste mauvaise 60 s (SNR médian < 3 dB), le poste essaie une
+  fréquence sœur (DDH3 la nuit, DDK6 le jour, ou la mieux mesurée depuis moins d'une heure) **sans couper la
+  carte** : l'audio continue d'arriver, la cadence des lignes est conservée (même émetteur, même instant).
+  Après 8 s de mesure, il reste sur la sœur si elle est meilleure d'au moins 6 dB et au-dessus de 8 dB, sinon
+  il revient. Deux essais au plus par carte, 4 min entre deux essais. Rien n'est tenté contre un choix de
+  l'opérateur, en mode manuel, pendant un scan, une relecture ou une session Winlink.
+* Seulement pour le DWD (diffusion simultanée vérifiée dans les journaux). Essai sur simulateur et dans
+  l'autotest : le comportement sur un vrai effondrement reste à observer chez F4NMK.
+
 # Version 2.17.1 (01/12/2026) — audit de la version Qt en service chez F4NMK
 
 Audit demandé par F4NMK (« fais un audit sur l'application qui tourne sur mon PC, teste tous les menus et

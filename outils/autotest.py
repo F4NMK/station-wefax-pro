@@ -4462,6 +4462,95 @@ def test_2171(app, root):
           f"{cur_gya} | {cur_dwd}")
 
 
+def test_2172(app, root):
+    """2.17.2 — relève par une fréquence sœur en cours de carte (DDK3 effondré à 18:00 le 01/12, DDH3 à +21 dB)."""
+    print("2.17.2 — relève par une fréquence sœur en cours de carte (DWD)")
+    from datetime import datetime as _dt, timezone as _tz
+
+    from wefax_station.core.stations import WEFAX_STATIONS
+
+    arb = app.hybrid_arbiter
+    r = app.radio
+    st = {s["id"]: s for s in WEFAX_STATIONS}
+    saved = dict(
+        port=r.port_open, hs=r.handshake_ok, freq=r.actual_freq_khz, pipe=arb.active_pipeline, mode=arb.requested_mode,
+        choice=getattr(arb, "operator_choice", None), hold=arb.manual_hold, dec=app.rx_decoding_active,
+        line=app.rx_current_line, wait=getattr(app, "waiting_after_stop", False), snr=app.current_snr_db,
+        busy=(app.carrier_scan_active, app.connection_busy), ret=(arb.wefax_return_freq_khz, arb.wefax_return_station),
+    )
+    qsy = []
+
+    def fake_qsy(f, off=True):
+        qsy.append(float(f))
+        r.actual_freq_khz = float(f)
+        return True
+
+    try:
+        arb.prop.get = lambda sid: None  # ordre jour / nuit seul
+        night = [s["id"] for s in app._relief_candidates(st["DDK3"], _dt(2026, 12, 1, 18, 0, tzinfo=_tz.utc))]
+        day = [s["id"] for s in app._relief_candidates(st["DDK3"], _dt(2026, 12, 1, 12, 0, tzinfo=_tz.utc))]
+        check("Sœur essayée d'abord : DDH3 (3855 kHz) la nuit, DDK6 (13882,5 kHz) le jour",
+              night[0] == "DDH3" and day[0] == "DDK6", f"nuit {night} · jour {day}")
+        r.set_wefax_frequency = fake_qsy
+        r.port_open = r.handshake_ok = True
+        arb.active_pipeline, arb.requested_mode, arb.operator_choice, arb.manual_hold = "WEFAX", "HYBRIDE", None, False
+        app.rx_decoding_active, app.rx_current_line, app.waiting_after_stop = True, 300, False
+        app.carrier_scan_active = app.connection_busy = False
+
+        def run(sister_snr):
+            qsy.clear()
+            LOG.clear()
+            app._relief_probe, app._relief_last, app._relief_gen = None, -1e9, None
+            r.actual_freq_khz = 7880.0
+            t = 1000.0
+            app.current_snr_db = 0.4
+            started = None
+            for _ in range(40):  # 80 s de signal effondré
+                started = app._sister_relief_tick(t) or started
+                t += 2.0
+                if started:
+                    break
+            pump(root, 0.6)  # QSY sur le fil de travail, puis retour sur le fil de l'interface
+            probe = app._relief_probe
+            if probe is not None:
+                probe["t0"] = t
+            app.current_snr_db = sister_snr
+            for _ in range(8):
+                t += 2.0
+                app._sister_relief_tick(t)
+            pump(root, 0.6)
+            return started, list(qsy), " | ".join(x for x in LOG if "Relève" in x)
+
+        good = run(21.0)
+        bad = run(2.0)
+        app._relief_gen = None
+        app.current_snr_db = 0.4
+        app.rx_current_line = 10  # pas de carte en cours : rien n'est tenté
+        quiet = [app._sister_relief_tick(2000.0 + 2 * i) for i in range(40)]
+        app.rx_current_line = 300
+        arb.operator_choice = {"station": "DDK3"}  # choix de l'opérateur : respecté
+        app._relief_gen = None
+        held = [app._sister_relief_tick(3000.0 + 2 * i) for i in range(40)]
+    finally:
+        arb.prop.__dict__.pop("get", None)
+        r.__dict__.pop("set_wefax_frequency", None)
+        r.port_open, r.handshake_ok, r.actual_freq_khz = saved["port"], saved["hs"], saved["freq"]
+        arb.active_pipeline, arb.requested_mode, arb.operator_choice, arb.manual_hold = (
+            saved["pipe"], saved["mode"], saved["choice"], saved["hold"])
+        app.rx_decoding_active, app.rx_current_line, app.waiting_after_stop = saved["dec"], saved["line"], saved["wait"]
+        app.current_snr_db = saved["snr"]
+        app.carrier_scan_active, app.connection_busy = saved["busy"]
+        arb.wefax_return_freq_khz, arb.wefax_return_station = saved["ret"]
+        app._relief_probe = None
+    check("Carte en cours, DDK3 effondré 60 s : essai d'une sœur sans couper le tracé ; sœur à +21 dB gardée",
+          good[0] is not None and good[1][:1] and good[1][0] != 7880.0 and len(good[1]) == 1 and "réussie" in good[2],
+          str(good))
+    check("Sœur pas meilleure (+2 dB) : retour sur DDK3", bad[0] is not None and len(bad[1]) == 2 and bad[1][-1] == 7880.0
+          and "sans gain" in bad[2], str(bad))
+    check("Rien n'est tenté sans carte en cours, ni contre un choix de l'opérateur",
+          not any(quiet) and not any(held), f"{any(quiet)} {any(held)}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4565,6 +4654,7 @@ def main():
             test_2165,
             test_2166,
             test_2171,
+            test_2172,
             test_scan,
             test_ui,
         )

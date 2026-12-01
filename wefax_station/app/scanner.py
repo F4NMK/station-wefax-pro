@@ -25,6 +25,23 @@ SIMULCAST_FAMILIES = ("DWD",)
 SISTER_MARGIN_DB = 8.0  # écart de niveau (proxy, dB) qui justifie de préférer la sœur la plus forte
 CARRIER_MIN_CONTRAST_DB = 30.0  # porteuse blanche de la station : raie nette au-dessus du bruit
 CARRIER_TOL_HZ = 40.0
+
+
+# 2.17.2 — relève par une fréquence sœur EN COURS DE CARTE (DWD : même carte, même instant sur DDH3 / DDK3 / DDK6).
+# Le 01/12 à 18:00, DDK3 (+22 dB à 17:45) s'est effondré au crépuscule : SNR à 0 dB pendant 5 min, carte perdue,
+# alors que DDH3 recevait la même carte à +21 dB. La carte n'est pas coupée : le poste essaie la sœur quelques
+# secondes, le tracé continue (même émetteur, même cadence de lignes), puis il reste sur la sœur si elle est
+# nettement meilleure, sinon il revient. Seulement si la réception est durablement mauvaise (fiabilité faible).
+RELIEF_TICK_MS = 2000
+RELIEF_WINDOW_S = 60.0  # durée de l'effondrement avant d'essayer une sœur
+RELIEF_BAD_MEDIAN_DB = 3.0
+RELIEF_BAD_P80_DB = 6.0
+RELIEF_SETTLE_S = 2.0  # après le QSY : CAT, AGC et filtres établis
+RELIEF_PROBE_S = 8.0  # mesure sur la sœur
+RELIEF_GAIN_DB = 6.0  # la sœur doit être meilleure d'au moins 6 dB…
+RELIEF_MIN_DB = 8.0  # … et dépasser 8 dB
+RELIEF_COOLDOWN_S = 240.0
+RELIEF_MAX_PER_CHART = 2
 from wefax_station.dsp.wefax_signature import wefax_signature
 
 
@@ -347,6 +364,150 @@ class ScannerMixin:
             return None
         top = max(sisters, key=lambda r: levels[r[1]["id"]])
         return top if levels[top[1]["id"]] >= ref + SISTER_MARGIN_DB else None
+
+    # ------------------------------------------------- 2.17.2 : relève par une sœur en cours de carte
+    def _relief_conditions(self):
+        """Carte WEFAX en cours de tracé sur une famille à diffusion simultanée, automatisme aux commandes."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        st = next((s for s in WEFAX_STATIONS if abs(s["freq"] - float(self.radio.actual_freq_khz)) < 0.8), None)
+        return bool(
+            arb is not None
+            and st is not None
+            and st.get("family") in SIMULCAST_FAMILIES
+            and arb.active_pipeline == "WEFAX"
+            and arb.requested_mode not in ("MANUEL", "RELECTURE")
+            and getattr(arb, "operator_choice", None) is None
+            and not getattr(arb, "manual_hold", False)
+            and self.rx_decoding_active
+            and int(self.rx_current_line) >= 40
+            and not getattr(self, "waiting_after_stop", False)
+            and not self.carrier_scan_active
+            and not self.connection_busy
+            and not getattr(self, "replay_active", False)
+            and not getattr(self, "winlink_session_active", False)
+            and self.radio.port_open
+            and self.radio.handshake_ok
+        ), st
+
+    def _relief_candidates(self, st, now_utc=None):
+        """Sœurs de la station, la plus prometteuse d'abord : mesure récente, historique des cartes, puis jour / nuit
+        (DDH3 3855 kHz la nuit, DDK6 13882,5 kHz le jour)."""
+        fam = st.get("family")
+        sisters = [s for s in WEFAX_STATIONS if s.get("family") == fam and s["id"] != st["id"]]
+        arb = getattr(self, "hybrid_arbiter", None)
+        hour = (now_utc or datetime.now(timezone.utc)).hour
+        night = hour >= 17 or hour < 7
+
+        def key(s):
+            e = arb.prop.get(s["id"]) if arb is not None else None
+            recent = e.quality if (e is not None and e.age_s() < 3600 and e.active) else -1
+            band_pref = -s["freq"] if night else s["freq"]
+            return (recent, band_pref)
+
+        return sorted(sisters, key=key, reverse=True)
+
+    def _sister_relief_loop(self):
+        try:
+            if not getattr(self, "closing", False):
+                self._sister_relief_tick()
+        except Exception as exc:
+            self.report_loop_error("relève par une fréquence sœur", exc)
+        if not getattr(self, "closing", False):
+            self.call_later(RELIEF_TICK_MS, self._sister_relief_loop)
+
+    def _sister_relief_tick(self, now=None):
+        now = time.monotonic() if now is None else float(now)
+        probe = getattr(self, "_relief_probe", None)
+        gen = getattr(self, "generation", None)
+        if getattr(self, "_relief_gen", None) != gen:  # nouvelle carte : compteurs remis à zéro
+            self._relief_gen, self._relief_count, self._relief_snr = gen, 0, []
+        snr = float(getattr(self, "current_snr_db", 0.0) or 0.0)
+        if probe is not None:
+            if probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S:
+                probe["samples"].append(snr)
+            if probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S + RELIEF_PROBE_S:
+                self._relief_decide(probe)
+            elif now - probe["t0"] > 30.0:  # QSY sans réponse : abandon, retour à l'origine
+                self._relief_probe = None
+                self._relief_qsy(probe["origin"], None)
+            return None
+        ok, st = self._relief_conditions()
+        hist = self.__dict__.setdefault("_relief_snr", [])
+        if not ok:
+            hist.clear()
+            return None
+        hist.append((now, snr))
+        while hist and now - hist[0][0] > RELIEF_WINDOW_S:
+            hist.pop(0)
+        if len(hist) < RELIEF_WINDOW_S / (RELIEF_TICK_MS / 1000.0) * 0.8 or now - hist[0][0] < RELIEF_WINDOW_S - 3:
+            return None
+        vals = np.array([v for _t, v in hist])
+        if not (np.median(vals) < RELIEF_BAD_MEDIAN_DB and np.percentile(vals, 80) < RELIEF_BAD_P80_DB):
+            return None
+        if getattr(self, "_relief_count", 0) >= RELIEF_MAX_PER_CHART:
+            return None
+        if now - getattr(self, "_relief_last", -1e9) < RELIEF_COOLDOWN_S:
+            return None
+        cands = self._relief_candidates(st)
+        if not cands:
+            return None
+        sister = cands[0]
+        self._relief_last = now
+        self._relief_count = getattr(self, "_relief_count", 0) + 1
+        baseline = float(np.median(vals))
+        self._relief_probe = {"t0": now, "origin": st, "sister": sister, "baseline": baseline, "samples": [],
+                              "qsy_done": False}
+        self.log_event(
+            f"🛟 Relève en cours de carte (L.{int(self.rx_current_line)}) : {st['id']} effondré depuis "
+            f"{int(RELIEF_WINDOW_S)} s (SNR médian {baseline:+.1f} dB) → essai de {sister['id']} "
+            f"({sister['freq']:.1f} kHz), même carte au même instant ; le tracé continue."
+        )
+        self._relief_qsy(sister, self._relief_probe)
+        hist.clear()
+        return sister["id"]
+
+    def _relief_qsy(self, station, probe):
+        """QSY sans couper la réception (pas de « connexion occupée » : l'audio continue d'arriver, la cadence des
+        lignes est conservée), sur un fil de travail ; le poste est relu par le chien de garde habituel."""
+        offset = bool(self.apply_usb_offset.get())  # lu sur le fil de l'interface (variable Tk dans cette version)
+
+        def worker():
+            ok = False
+            try:
+                ok = bool(self.radio.set_wefax_frequency(station["freq"], offset))
+            except Exception as exc:
+                self.run_on_ui_thread(lambda e=exc: self.log_event(f"⚠️ Relève : QSY {station['id']} impossible : {e!r}"))
+
+            def done():
+                if probe is not None and getattr(self, "_relief_probe", None) is probe:
+                    probe["qsy_done"] = ok
+                    probe["t0"] = time.monotonic()
+                self.sync_radio_view()
+
+            self.run_on_ui_thread(done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _relief_decide(self, probe):
+        self._relief_probe = None
+        vals = probe["samples"] or [0.0]
+        got = float(np.median(vals))
+        sister, origin = probe["sister"], probe["origin"]
+        if got >= RELIEF_MIN_DB and got >= probe["baseline"] + RELIEF_GAIN_DB:
+            arb = getattr(self, "hybrid_arbiter", None)
+            if arb is not None:
+                arb.wefax_return_freq_khz, arb.wefax_return_station = float(sister["freq"]), sister["id"]
+            self.log_event(
+                f"🛟 Relève réussie : {sister['id']} {got:+.1f} dB contre {probe['baseline']:+.1f} dB sur {origin['id']} "
+                f"— la carte continue sur {sister['id']} ({sister['freq']:.1f} kHz)."
+            )
+            return True
+        self.log_event(
+            f"🛟 Relève sans gain : {sister['id']} {got:+.1f} dB (il faut {max(RELIEF_MIN_DB, probe['baseline'] + RELIEF_GAIN_DB):+.1f} dB) "
+            f"— retour sur {origin['id']} ({origin['freq']:.1f} kHz)."
+        )
+        self._relief_qsy(origin, None)
+        return False
 
     def _scan_wefax_signature(self):
         ring = getattr(self, "audio_long_ring", None)

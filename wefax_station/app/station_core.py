@@ -271,6 +271,7 @@ class StationCoreMixin:
         (5000, "_periodic_watchdog_tick"),
         (9000, "_radio_hotplug_watch"),
         (20000, "_wl_poll_loop"),
+        (4000, "_sister_relief_loop"),  # 2.17.2 — relève par une fréquence sœur en cours de carte
     )
 
     def start_station_loops(self):
