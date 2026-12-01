@@ -4166,6 +4166,66 @@ def test_2162(app, root):
         app.raw_wefax_img, app.processed_wefax_img, app.rx_current_line, app.live_restore_sync = saved
 
 
+def test_2163(app, root):
+    """2.15.13 — carte faible en fading : plus prise pour du bruit (nuit du 30/11, DDH3 18:53, DDK3 21:38)."""
+    print("2.15.13 — carte faible en fading, feuille de bruit")
+    from wefax_station.core.wefax_receiver import NoiseSheetDetector
+    from wefax_station.dsp.wefax_signature import line_structure
+
+    def run(rows):
+        det = NoiseSheetDetector()
+        meds = []
+        for i in range(8, len(rows)):
+            c, sd = line_structure(rows[i - 8 : i], np.ones((8, 1809)))
+            det.update(i, c, sd)
+            if det.median is not None:
+                meds.append(det.median)
+            if det.end_event(i, False):
+                return i, meds
+        return None, meds
+
+    rng = np.random.default_rng(7)
+    chart = np.asarray(app.reference_sim_chart, dtype=np.float64)
+    base = np.vstack([chart] * 8)[:1200]
+    t = np.arange(len(base))
+    gain = np.clip(0.5 + 0.5 * np.sin(2 * np.pi * t / 90), 0.05, 1.0)[:, None]  # fading de 45 s
+    weak = np.clip(215 + (base - 215) * gain + rng.normal(0, 50, base.shape), 0, 255)
+    end_w, meds = run(weak)
+    saved_min = NoiseSheetDetector.EVIDENCE_MIN
+    NoiseSheetDetector.EVIDENCE_MIN = 10**9  # règle de 2.15.11 (médiane seule)
+    try:
+        end_old, _ = run(weak)
+    finally:
+        NoiseSheetDetector.EVIDENCE_MIN = saved_min
+    x = np.arange(1809)
+    hum = 30 * np.sin(2 * np.pi * 150 * x / 1809) + 15 * np.sin(2 * np.pi * 50 * x / 1809)
+    noise = np.clip(215 + rng.normal(0, 40, (900, 1809)) * np.exp(rng.normal(0, 0.5, (900, 1))) + hum, 0, 255)
+    end_n, _ = run(noise)
+    med = float(np.median(meds)) if meds else 0.0
+    check("Carte faible en fading (médiane de corrélation %.2f, passages lisibles) jamais close comme du bruit ; "
+          "bruit + ronflement toujours clos en 2 min" % med,
+          end_w is None and end_n is not None and end_n <= 420, f"carte : {end_w} ; bruit : L.{end_n}")
+    check("Banc fidèle à la nuit du 30/11 : avec la règle de 2.15.11 (médiane seule), cette carte était close comme du bruit",
+          end_old is not None and med < 0.30, f"close à L.{end_old}, médiane {med:.2f}")
+
+    import time as _t
+    arb = app.hybrid_arbiter
+    saved = (getattr(app, "spectral_seen", None), app.current_snr_db, dict(arb.__dict__.get("_family_scan_tier", {})))
+    try:
+        app.current_snr_db = 0.0
+        app.spectral_seen = {"GYA2": {"ts": _t.time(), "contrast": 20}}
+        arb.note_family_scan("GYA", 0)
+        after_empty_scan = arb._family_signal_ok("GYA")
+        arb.note_family_scan("GYA", 2)
+        after_good_scan = arb._family_signal_ok("GYA")
+    finally:
+        app.spectral_seen, app.current_snr_db = saved[0], saved[1]
+        arb._family_scan_tier = saved[2]
+    check("Programme observé : un pic sur le spectre ne fait plus « bon signal » juste après un contrôle de la famille "
+          "sans aucune modulation WEFAX (créneaux GYA notés muets à tort la nuit du 30/11)",
+          after_empty_scan is False and after_good_scan is True, str((after_empty_scan, after_good_scan)))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4264,6 +4324,7 @@ def main():
             test_2160,
             test_2161,
             test_2162,
+            test_2163,
             test_scan,
             test_ui,
         )

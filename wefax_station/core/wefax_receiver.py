@@ -271,7 +271,13 @@ class NoiseSheetDetector:
     (dsp/wefax_signature.line_structure), écart-type ≥ 12 (les zones blanches de la carte sont neutres) :
     vraie carte DDH3 du 30/11 05:25, médiane par bloc de 120 lignes 0,48 à 0,78 ; bruit DDK6 0,17 à 0,25.
     Fin quand la médiane sur 2 min de lignes mesurables reste sous NOISE_MEDIAN pendant QUIET lignes
-    (4 min pour une carte commencée par un START, comme la règle de perte de signal)."""
+    (4 min pour une carte commencée par un START, comme la règle de perte de signal).
+
+    2.15.13 — nuit du 30/11 : trois vraies cartes faibles en fading (DDH3 18:53, DDK3 21:34 et 21:38, médiane
+    0,25 à 0,27) closes comme du bruit, puis rouvertes 10 s plus tard par la détection de structure : 270 à
+    670 lignes de carte perdues. Une carte faible a des passages lisibles (fenêtres de 8 lignes à corrélation
+    ≥ 0,5, le critère qui ouvre une feuille) ; un bruit stationnaire n'en a pas. Tant qu'il y a au moins
+    EVIDENCE_MIN passages lisibles dans la fenêtre de 2 min, la feuille n'est pas du bruit."""
 
     NOISE_MEDIAN = 0.30
     STRUCT_MEDIAN = 0.45
@@ -280,24 +286,30 @@ class NoiseSheetDetector:
     QUIET = 240
     QUIET_WITH_START = 480
     MIN_STD = 12.0
+    EVIDENCE_CORR = 0.5  # = dsp/wefax_signature.IMAGE_MIN_CORR : 8 lignes lisibles comme une carte
+    EVIDENCE_MIN = 6  # passages lisibles dans la fenêtre : 2,5 % (bruit stationnaire : 0)
 
     def __init__(self):
         from collections import deque
 
         self.samples = deque(maxlen=self.WINDOW)
+        self.evidence = deque(maxlen=self.WINDOW)
         self.noise_run = 0
         self.last_structured = 0
         self.median = None
+        self.bursts = 0
 
     def update(self, line_index, corr, std):
         if std is None or std < self.MIN_STD:
             return  # ligne blanche (fond de carte) ou presque : ni preuve de carte, ni preuve de bruit
         self.samples.append(float(corr))
+        self.evidence.append(float(corr) >= self.EVIDENCE_CORR)
         if len(self.samples) < self.MIN_SAMPLES:
             return
         s = sorted(self.samples)
         self.median = s[len(s) // 2]
-        if self.median >= self.STRUCT_MEDIAN:
+        self.bursts = sum(self.evidence)
+        if self.median >= self.STRUCT_MEDIAN or self.bursts >= self.EVIDENCE_MIN:
             self.last_structured = int(line_index)
             self.noise_run = 0
         elif self.median < self.NOISE_MEDIAN:

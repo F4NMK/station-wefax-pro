@@ -1,3 +1,29 @@
+# Version 2.15.13 (01/12/2026) — cartes faibles prises pour du bruit (audit de la nuit du 30/11)
+
+Audit de la nuit du 30/11 au 01/12 (2.15.12 depuis 18:50 UTC, journaux de F4NMK lus sans rien modifier) :
+aucune erreur, aucun blocage de l'interface (signe de vie toutes les 10 min jusqu'à 06:43). Contrôles
+espacés à 32 min après 1 h sans carte, comme prévu ; ordre de scan par bande appliqué (SCAN_ORDER).
+
+* **Correctif — cartes faibles closes comme du bruit** : trois fois dans la soirée (DDH3 18:53, DDK3 21:34
+  et 21:38), une vraie carte en fading (corrélation entre lignes 0,25 à 0,27) a été close par la règle
+  « feuille de bruit » de 2.15.11, puis rouverte 10 s plus tard par la détection de structure. La carte
+  WWXX48 de 21:36 a ainsi perdu son haut (≈ 270 lignes), celle de 18:47 ≈ 670 lignes. Une carte faible a
+  des passages lisibles (8 lignes de suite à corrélation ≥ 0,5, le critère qui ouvre une feuille) ; un
+  bruit stationnaire n'en a pas. La feuille n'est plus close tant qu'il y a au moins 6 passages lisibles
+  dans les 2 dernières minutes. Banc : carte de référence en fading (médiane 0,25) jamais close (l'ancienne
+  règle la fermait à L.576) ; bruit + ronflement toujours clos en 2 min.
+* **Programme observé** : la nuit, GYA était noté « muet avec un bon signal » sur un simple pic du spectre,
+  alors que le contrôle de la famille, quelques minutes plus tôt, ne trouvait aucune modulation WEFAX sur
+  ses quatre fréquences. Pendant 40 min après un tel contrôle, le spectre seul ne compte plus comme bon
+  signal : pas de créneau noté « muet » (puis « à vérifier ») à tort.
+
+Constats sans défaut logiciel : pas d'émission DWD de 22:12 à 04:30 (programme), Northwood sans aucune
+modulation WEFAX toute la nuit sur 2618,5 / 4610 / 8040 / 11086,5 kHz ; reprise DWD à 04:28 (DDH3), carte
+de 05:25 reçue complète (START et STOP confirmés, 2 281 lignes comme la veille : produit en plusieurs
+  panneaux), malgré un fading marqué (P.AMP auto : essais vérifiés, retour au cran de base). Bulletins RTTY de nuit faibles (DDH7 22:14
+à 31 % [D], 22:29 à 67 % [B]), NAVTEX 490 / 518 kHz sans FSK reconnue. Puces du bandeau essayées à 18:50
+(NETTETÉ) : fonctionnement normal.
+
 # Version 2.15.12 (30/11/2026) — puces du bandeau cliquables, aperçu calculé en arrière-plan
 
 * **Puces cliquables** (demande de F4NMK) : sous la fréquence, AUTO P.AMP/ATT, AUTO GAIN RF et ANTI-QRM se

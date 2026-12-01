@@ -594,10 +594,19 @@ class HybridModeArbiter:
 
     OBSERVED_FAMILIES = ("DWD", "GYA")
 
+    FAMILY_SCAN_TRUST_S = 2400.0
+
     def _family_signal_ok(self, fam):
-        """Signal correct sur la famille écoutée : indicateur spectral ≥ 10 dB ou station vue nette/forte."""
+        """Signal correct sur la famille écoutée : indicateur spectral ≥ 10 dB ou station vue nette/forte.
+
+        2.15.13 — nuit du 30/11 : GYA « vu net » sur le spectre (pic de bruit de 2 min), alors que le contrôle de
+        la famille, quelques minutes plus tôt, ne trouvait aucune modulation WEFAX sur ses quatre fréquences :
+        créneaux notés « muets » à tort. Après un tel contrôle (moins de 40 min), le spectre seul ne suffit plus."""
         if float(getattr(self.app, "current_snr_db", 0.0) or 0.0) >= 10.0:
             return True
+        last = (getattr(self, "_family_scan_tier", None) or {}).get(fam)
+        if last is not None and last[0] < 2 and time.monotonic() - last[1] <= self.FAMILY_SCAN_TRUST_S:
+            return False
         seen = getattr(self.app, "spectral_seen", None) or {}
         now_ts = time.time()
         for s in WEFAX_STATIONS:
@@ -639,6 +648,8 @@ class HybridModeArbiter:
     def note_family_scan(self, family, tier):
         """2.9.3 — résultat d'un contrôle limité à une famille. Athènes sans structure WEFAX (rang < 2) : on la
         laisse 30 min, puis nouvel essai si le créneau dure encore."""
+        tiers = self.__dict__.setdefault("_family_scan_tier", {})
+        tiers[family] = (int(tier), time.monotonic())
         if family != "ATH":
             return
         self._ath_check_pending = False
