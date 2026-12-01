@@ -94,6 +94,9 @@ def tone_curve(f, paper=205.0, ink=150.0):
 CLEAN_STRONG = 140
 CLEAN_WEAK = 235
 CLEAN_MIN_SEED = 3
+LINE_GREY = 205  # 2.18.0 — traits faibles (gris) gardés s'ils sont longs et fins
+LINE_MIN_LEN = 30
+LINE_MAX_FILL = 0.22
 
 
 def photographic_share(u8):
@@ -121,7 +124,16 @@ def clean_background(u8, strong=CLEAN_STRONG, weak=CLEAN_WEAK, min_seed=CLEAN_MI
     keep[np.unique(lab2[seed])] = True
     keep[0] = False
     near = cv2.dilate(s, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0
-    return np.where(keep[lab2] & near, a, 255).astype(np.uint8)
+    kept = keep[lab2] & near
+    # 2.18.0 — traits faibles gardés : une isobare reçue avec du bruit sort en GRIS (160-200), sans cœur noir, et
+    # disparaissait (carte DDH3 du 01/12 à 19:04, isobares 1015-1020 effacées). Un trait est long et fin ; le grain
+    # du bruit forme des taches courtes ou des plaques pleines.
+    g = (a < LINE_GREY).astype(np.uint8)
+    n3, lab3, st3, _ = cv2.connectedComponentsWithStats(g, connectivity=8)
+    w3, h3, ar3 = st3[:, cv2.CC_STAT_WIDTH], st3[:, cv2.CC_STAT_HEIGHT], st3[:, cv2.CC_STAT_AREA]
+    line = (np.maximum(w3, h3) >= LINE_MIN_LEN) & (ar3 <= LINE_MAX_FILL * w3 * h3)
+    line[0] = False
+    return np.where(kept | line[lab3], a, 255).astype(np.uint8)
 
 
 def despeckle_unreliable(f, conf, threshold=0.3):

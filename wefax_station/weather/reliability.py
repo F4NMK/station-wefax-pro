@@ -110,6 +110,32 @@ class WeatherReliabilityEstimator:
         }
 
     @staticmethod
+    def image_quality(app, last_lines=240):
+        """2.18.0 — netteté de la carte en cours (0-100) d'après le bruit de l'image décodée (écart au médian 3×3,
+        robuste aux traits) sur ses dernières lignes : ≈ 96 % pour une carte propre (σ ≈ 3), ≈ 70 % à σ ≈ 7,
+        ≈ 33 % à σ ≈ 12 (carte bruitée mais lisible), 0 au-delà de σ ≈ 16. None si moins de 40 lignes."""
+        import cv2
+        import numpy as np
+
+        n = int(getattr(app, "rx_current_line", 0) or 0)
+        raw = getattr(app, "raw_wefax_img", None)
+        if raw is None or n < 40:
+            return None
+        key = (id(raw), n // 20)
+        cache = getattr(app, "_image_quality_cache", None)
+        if cache and cache[0] == key:
+            return cache[1]
+        seg = np.ascontiguousarray(np.asarray(raw[max(0, n - last_lines) : n], dtype=np.uint8))
+        med = cv2.medianBlur(seg, 3).astype(np.float32)
+        sigma = 1.4826 * float(np.median(np.abs(seg.astype(np.float32) - med)))
+        pct = float(max(0.0, min(100.0, 100.0 * (1.0 - (sigma - 2.5) / 14.0))))
+        try:
+            app._image_quality_cache = (key, pct)
+        except Exception:
+            pass
+        return pct
+
+    @staticmethod
     def compute_wefax_reliability(app) -> dict:
         snr_db = float(getattr(app, "current_snr_db", 0.0))
         lines = int(getattr(app, "rx_current_line", 0))
@@ -132,6 +158,14 @@ class WeatherReliabilityEstimator:
                 sync_score = 12.0 if getattr(app, "phase_locked_from_header", False) else 5.0
                 start_score = 8.0 if getattr(app, "rx_sheet_had_start", False) else 0.0
                 total = int(round(max(5.0, min(100.0, snr_score + lines_score + sync_score + start_score))))
+                # 2.18.0 — l'image elle-même compte (60 %) : le 01/12 à 19:06, « 81 % [A] » sur DDH3 (S9+22 dB) pour
+                # une carte mitraillée de bruit. Le SNR de bande mesure la porteuse, pas la netteté des lignes.
+                img = WeatherReliabilityEstimator.image_quality(app)
+                if img is not None:
+                    total = int(round(max(5.0, min(100.0, 0.4 * total + 0.6 * img))))
+                    return WeatherReliabilityEstimator._format_grade(
+                        total, f"image {img:.0f} % · SNR moyen {snr_avg:+.1f}dB · lignes exploitables {valid_frac * 100:.0f}%"
+                    )
                 return WeatherReliabilityEstimator._format_grade(
                     total, f"SNR moyen {snr_avg:+.1f}dB · lignes exploitables {valid_frac * 100:.0f}%"
                 )

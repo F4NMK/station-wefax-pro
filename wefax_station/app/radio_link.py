@@ -668,6 +668,24 @@ class RadioLinkMixin:
             and not getattr(self, "waiting_after_stop", False)
         )
 
+    PREAMP_LOW_BAND_KHZ = 10000.0
+    PREAMP_STRONG_RAW = 160  # S9+20 dB sur l'échelle CI-V 0-241 de l'IC-705
+
+    def _preamp_ceiling(self):
+        """Cran de préampli maximal : 2 au-dessus de 10 MHz ; 1 en dessous ; 0 en dessous si le signal dépasse S9+20."""
+        if float(self.radio.actual_freq_khz) >= self.PREAMP_LOW_BAND_KHZ:
+            return 2
+        return 0 if int(self.radio.s_meter_raw) >= self.PREAMP_STRONG_RAW else 1
+
+    def _log_preamp_cap(self, cap):
+        key = (round(float(self.radio.actual_freq_khz)), cap)
+        if getattr(self, "_preamp_cap_logged", None) != key:
+            self._preamp_cap_logged = key
+            self.log_event(
+                f"📶 [P.AMP auto] Plafond P.AMP {cap} sur {self.radio.actual_freq_khz:.1f} kHz ({self.radio.s_meter_label}) : "
+                "sous 10 MHz le bruit de bande dépasse celui du récepteur, un préampli n'ajouterait que de l'intermodulation."
+            )
+
     def _auto_preamp_tick(self, mode):
         ap = getattr(self, "auto_preamp", None)
         if ap is None:
@@ -707,6 +725,18 @@ class RadioLinkMixin:
         n_new = min(len(ap.events), max(0, getattr(ap, "events_total", 0) - n_tot))
         for _, txt in (ap.events[-n_new:] if n_new else []):
             self.log_event(f"📶 [P.AMP auto {mode}] {txt}")
+        # 2.18.0 — plafond par bande : sous 10 MHz le bruit de bande (atmosphérique, industriel) dépasse de loin le
+        # bruit propre du récepteur ; le préampli n'y ajoute que de l'intermodulation (bande de radiodiffusion 75 m
+        # voisine de DDH3 la nuit). Le 01/12 à 19:00, P.AMP 2 sur DDH3 à S9+22 dB : carte mitraillée de taches.
+        cap = self._preamp_ceiling()
+        if target is not None and target > cap:
+            target = cap if cap != self.radio.actual_preamp else None
+            ap.phase, ap.expected_level, ap.no_up_until = "IDLE", cap, now + 600.0
+            self._log_preamp_cap(cap)
+        elif target is None and int(self.radio.actual_preamp) > cap and ap.phase == "IDLE":
+            target = cap
+            ap.expected_level, ap.no_up_until = cap, now + 600.0
+            self._log_preamp_cap(cap)
         rf_target = None
         preamp_applied = target is not None and target != self.radio.actual_preamp
         if preamp_applied:

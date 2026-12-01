@@ -331,14 +331,7 @@ class SettingsDialog(QDialog):
         return page
 
     def _restoration(self, var):
-        s = self.station
-        opt = getattr(s, var)
-        opt.set(not opt.get())
-        if var == "adapt_bin_var" and opt.get() and float(getattr(s, "current_snr_db", 99.0)) < 10.0:
-            s.warn_operator("Binarisation forte activée sur un signal bruité (< 10 dB) : risque de grain noir.")
-        if not s.pin_completed:
-            s.reprocess_chart()
-        self._save()
+        self.station.toggle_restoration(var)  # 2.17.2 : logique commune (app/station_actions.py)
 
     def _blank_sheet(self):
         s = self.station

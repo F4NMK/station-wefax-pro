@@ -4551,6 +4551,52 @@ def test_2172(app, root):
           not any(quiet) and not any(held), f"{any(quiet)} {any(held)}")
 
 
+def test_2180(app, root):
+    """2.18.0 — qualité affichée tirée de l'image, plafond du préampli sous 10 MHz, traits gris gardés."""
+    print("2.18.0 — qualité de l'image, préampli sur les bandes basses, traits faibles")
+    import numpy as np
+
+    from wefax_station.dsp import chart_restore as cr
+    from wefax_station.weather.reliability import WeatherReliabilityEstimator as W
+
+    rng = np.random.default_rng(3)
+    saved = (app.raw_wefax_img, app.rx_current_line)
+    try:
+        clean = np.full((300, 1809), 240, np.uint8)
+        clean[::25, :] = 30
+        app.raw_wefax_img, app.rx_current_line = clean.copy(), 300
+        q_clean = W.image_quality(app)
+        app.raw_wefax_img = np.clip(clean + rng.normal(0, 16, clean.shape), 0, 255).astype(np.uint8)
+        q_noisy = W.image_quality(app)
+    finally:
+        app.raw_wefax_img, app.rx_current_line = saved
+        app._image_quality_cache = None
+    check("Qualité de l'image : carte propre ≥ 85 %, carte bruitée (σ ≈ 12 comme DDH3 le 01/12 à 19:04) ≤ 45 %",
+          q_clean >= 85 and q_noisy <= 45, f"propre {q_clean:.0f} % · bruitée {q_noisy:.0f} %")
+    r = app.radio
+    saved = (r.actual_freq_khz, r.s_meter_raw)
+    try:
+        caps = []
+        for f, s_raw in ((3855.0, 120), (3855.0, 165), (7880.0, 100), (13882.5, 100)):
+            r.actual_freq_khz, r.s_meter_raw = f, s_raw
+            caps.append(app._preamp_ceiling())
+    finally:
+        r.actual_freq_khz, r.s_meter_raw = saved
+    check("Préampli plafonné sous 10 MHz : P.AMP 1 (S9), P.AMP 0 au-dessus de S9+20 ; P.AMP 2 permis sur 13,9 MHz",
+          caps == [1, 0, 1, 2], str(caps))
+    img = np.full((200, 600), 245, np.uint8)
+    yy, xx = np.mgrid[0:200, 0:600]
+    img[np.abs(np.hypot(xx - 300, (yy - 100) * 2) - 150) < 1.2] = 185  # isobare grise, sans cœur noir
+    img[50:58, 100:108] = 20  # symbole noir
+    noise = rng.random(img.shape) < 0.01
+    img[noise] = 170  # grain isolé
+    out = cr.clean_background(img)
+    ring = np.abs(np.hypot(xx - 300, (yy - 100) * 2) - 150) < 1.2
+    check("Nettoyage du fond : isobare grise gardée, grain isolé effacé, symbole noir gardé",
+          (out[ring] < 250).mean() > 0.9 and (out[noise & ~ring] == 255).mean() > 0.9 and out[54, 104] < 60,
+          f"isobare {(out[ring] < 250).mean():.2f} · grain effacé {(out[noise & ~ring] == 255).mean():.2f}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4655,6 +4701,7 @@ def main():
             test_2166,
             test_2171,
             test_2172,
+            test_2180,
             test_scan,
             test_ui,
         )

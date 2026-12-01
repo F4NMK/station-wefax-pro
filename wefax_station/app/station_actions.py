@@ -456,6 +456,18 @@ class StationActionsMixin:
             self.notify_error("Correction", str(exc))
             return False
 
+    def toggle_restoration(self, name):
+        """Lissage (fft_notch_var), traits fins (tensor_var) ou binarisation (adapt_bin_var) : bascule, avertit si le
+        réglage est risqué, retraite la feuille en cours et enregistre les préférences."""
+        opt = getattr(self, name)
+        opt.set(not opt.get())
+        if name == "adapt_bin_var" and opt.get() and float(getattr(self, "current_snr_db", 99.0)) < 10.0:
+            self.warn_operator("Binarisation forte activée sur un signal bruité (< 10 dB) : risque de grain noir.")
+        if not self.pin_completed:
+            self.reprocess_chart()
+        self.save_preferences()
+        return bool(opt.get())
+
     def rotate_view(self, steps):
         self.rotation_quarters = (self.rotation_quarters + int(steps)) % 4
         self.refresh_image_view()

@@ -196,7 +196,11 @@ class QtViewMixin:
         w = getattr(self, "window", None)
         if w is not None:
             try:
-                w.vfo.update_state(self.vfo_state())
+                st = self.vfo_state()
+                w.vfo.update_state(st)
+                w.chips.update_state(st)  # 2.18.0 — puces sous les bargraphes
+                if hasattr(w, "quick"):
+                    w.quick.sync()
             except Exception as exc:
                 self._report_loop_error("bandeau du poste", exc)
 
@@ -204,10 +208,13 @@ class QtViewMixin:
         self._refresh_vfo_now()
 
     def show_decoding_state(self):
+        from wefax_station.qt.widgets import PRESENTATIONS
+
         on = bool(getattr(self, "rx_decoding_active", True))
         b = self.window.btn_rx
         b.setChecked(on)
-        b.setText("[ON] 🟢 Réception WEFAX" if on else "[OFF] ⚪ Réception WEFAX")
+        p = PRESENTATIONS.get(getattr(self.window, "presentation", "standard"), PRESENTATIONS["standard"])
+        b.setText(p["rx_on"] if on else p["rx_off"])
 
     def show_display_mode(self, mode):
         self.display_mode = mode
@@ -396,7 +403,7 @@ class QtViewMixin:
             cur, later = arb.plan_summary()
             entries = arb.upcoming_entries(n=4)
             nxt = " · ".join(str(e) for e in entries)
-            w.lbl_programme.setText("▶ " + cur + "\nEnsuite : " + (nxt or later))
+            w.vfo.set_programme(cur, nxt or later)  # 2.18.0 — dans le bandeau du poste
         except Exception as exc:
             self._report_loop_error("programme", exc)
 

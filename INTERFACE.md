@@ -149,7 +149,9 @@ l'opérateur (`_toggle_auto_rf_loop`, `_toggle_auto_rf_gain`, `_toggle_rx_decodi
 `view.py` (services de la section 2 en Qt), `widgets.py` (bandeau du poste, image de la carte, thème),
 `dialogs.py` (stations, texte, géométrie, aide, à propos, sources officielles), `settings.py` (Réglages en 4
 onglets), `bulletins.py` (téléscripteur et bulletins reçus, Météo & bulletin), `winlink.py` (assistant),
-`history.py` (historique). Menus dans `StationWindow.build_menus()`, une seule fenêtre de chaque sorte.
+`history.py` (historique), `quick_panel.py` (commandes rapides de l'écran principal, 2.18.0). Menus dans
+`StationWindow.build_menus()` (dont Affichage : panneaux, zoom, présentation « standard » ou « radioamateur »),
+une seule fenêtre de chaque sorte ; disposition gardée dans `configuration/interface_qt.json`.
 Lancement : `python station_wefax_pro_qt.py` ou `python -m wefax_station.qt`. Ordre de démarrage :
 état (`_init_state_*`, `_init_options`, `_init_engine_state`), journal et feuille, programmes et
 préférences, espace de l'opérateur, services (`_init_station_services`), puis `start_station_loops()`

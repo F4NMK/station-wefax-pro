@@ -1,3 +1,35 @@
+# Version 2.18.0 (01/12/2026) — interface Qt repensée ; qualité de l'image et préampli sur les bandes basses
+
+Demandes de F4NMK (01/12 au soir).
+
+**Interface Qt**
+* Menu **Affichage** : Journal et Téléscripteur se remettent d'un clic après fermeture ; panneau de droite (F8) ;
+  zoom sur la carte (Ctrl + / Ctrl − / Ctrl 0) ; tableau de bord replié (F9) ; plein écran (F11) ; disposition
+  par défaut.
+* **Zoom et déplacement sur la carte** : molette (zoom autour du pointeur), glisser pour se déplacer,
+  double-clic pour revoir la carte entière ; boutons 🔍− 🔍+ ⤢ au-dessus de la carte.
+* **Puces AUTO P.AMP/ATT, AUTO GAIN RF, ANTI-QRM, NETTETÉ** sous les bargraphes.
+* **Programme dans le bandeau du poste** : ce qui est en cours et ce qui vient (cartes et bulletins) ; la place
+  gagnée va à la carte.
+* **Panneau de commandes rapides** sous les puces : poste (P.AMP 0/1/2, ATT, filtre FI, stations), image
+  (restaurée / brute, lissage, traits fins, rotation, recalage, correction), station (mode de réception,
+  Internet, enregistrement automatique, mise en veille, réglages). L'état affiché suit les automatismes.
+* **Présentation « radioamateur »** (Affichage › Présentation) : QRG, bande (80 m, 40 m…), QTH en locator
+  Maidenhead, S-mètre, copie WEFAX / RTTY, TRX / SHACK. La présentation standard reste celle par défaut.
+* Disposition, panneaux et présentation retrouvés au démarrage (`configuration/interface_qt.json`, dans le
+  dossier portable).
+
+**Qualité de l'image**
+* **Qualité WEFAX affichée** : la netteté de l'image compte maintenant pour 60 % (bruit mesuré sur les
+  dernières lignes décodées). Le 01/12 à 19:06, « 81 % [A] » était affiché sur DDH3 (S9+22 dB) pour une carte
+  mitraillée de bruit : le SNR de bande mesure la porteuse, pas la netteté des traits.
+* **Préampli plafonné sous 10 MHz** : P.AMP 1 au plus, P.AMP 0 au-dessus de S9+20. Sur 80 et 40 m le bruit de
+  bande dépasse de loin celui du récepteur : le préampli n'ajoute que de l'intermodulation (radiodiffusion 75 m
+  voisine de DDH3 la nuit). À 19:00, le P.AMP automatique était passé en P.AMP 2 sur DDH3 à S9+22 dB.
+* **Traits faibles gardés** : une isobare reçue avec du bruit sort en gris, sans cœur noir, et le nettoyage du
+  fond l'effaçait (carte DDH3 de 19:04, isobares 1015-1020). Un trait long et fin est maintenant gardé ; le grain
+  isolé reste effacé. Banc HF inchangé ou meilleur (0 dB : 0,836 → 0,840).
+
 # Version 2.17.2 (01/12/2026) — relève par une fréquence sœur en cours de carte (DWD)
 
 Accord de F4NMK (« je te laisse la main ») après l'audit du 01/12 : à 18:00, DDK3 (+22 dB à 17:45) s'est

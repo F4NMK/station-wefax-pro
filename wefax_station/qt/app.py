@@ -15,6 +15,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
+    QScrollArea,
     QDockWidget,
     QHBoxLayout,
     QLabel,
@@ -38,7 +39,15 @@ from wefax_station.app.station_actions import RECEPTION_MODES, QSY_POLICIES, Sta
 from wefax_station.app.station_core import StationCoreMixin
 from wefax_station.app.winlink_link import WinlinkLinkMixin
 from wefax_station.qt.view import QtViewMixin
-from wefax_station.qt.widgets import STYLE, BargraphWidget, ChartView, SpectrumWidget, VfoHeader
+from wefax_station.qt.widgets import (
+    PRESENTATIONS,
+    STYLE,
+    BargraphWidget,
+    ChartView,
+    OptionChips,
+    SpectrumWidget,
+    VfoHeader,
+)
 from wefax_station.version import SOFTWARE_BRAND
 
 
@@ -85,11 +94,6 @@ class StationWindow(QMainWindow):
             bar.addWidget(w)
         lay.addLayout(bar)
 
-        self.lbl_programme = QLabel("")
-        self.lbl_programme.setStyleSheet("color:#a7f3d0; font-size:9pt;")
-        self.lbl_programme.setWordWrap(True)
-        lay.addWidget(self.lbl_programme)
-
         consult = QHBoxLayout()
         self.lbl_consult = QLabel("")
         self.lbl_consult.setStyleSheet("background:#7c2d12; color:#fed7aa; padding:3px 8px; font-weight:bold;")
@@ -97,6 +101,16 @@ class StationWindow(QMainWindow):
         self.btn_live.setStyleSheet("background:#0e7490; color:#fff; font-weight:bold;")
         consult.addWidget(self.lbl_consult, 1)
         consult.addWidget(self.btn_live)
+        consult.addStretch(0)
+        # 2.18.0 — zoom de la carte (aussi : molette, glisser, double-clic)
+        self.btn_zoom_out = QPushButton("🔍−")
+        self.btn_zoom_in = QPushButton("🔍+")
+        self.btn_zoom_fit = QPushButton("⤢ Carte entière")
+        for b, tip in ((self.btn_zoom_out, "Zoom arrière (Ctrl+−)"), (self.btn_zoom_in, "Zoom avant (Ctrl++, ou molette)"),
+                       (self.btn_zoom_fit, "Carte entière dans la fenêtre (Ctrl+0, ou double-clic sur la carte)")):
+            b.setObjectName("chip")
+            b.setToolTip(tip)
+            consult.addWidget(b)
         self.lbl_consult.hide()
         self.btn_live.hide()
         lay.addLayout(consult)
@@ -112,24 +126,37 @@ class StationWindow(QMainWindow):
         self.btn_winlink_end.hide()
         lay.addLayout(wl)
         self.chart = ChartView()
+        self.btn_zoom_out.clicked.connect(self.chart.zoom_out)
+        self.btn_zoom_in.clicked.connect(self.chart.zoom_in)
+        self.btn_zoom_fit.clicked.connect(self.chart.reset_view)
         middle = QHBoxLayout()
         middle.addWidget(self.chart, 1)
         side = QVBoxLayout()
+        side.setContentsMargins(0, 0, 4, 0)
         side.setSpacing(4)
         self.lbl_spectrum = QLabel("SPECTRE BF")
         self.lbl_spectrum.setStyleSheet("color:#93c5fd; font-weight:bold; font-size:8pt;")
         side.addWidget(self.lbl_spectrum)
         self.spectrum = SpectrumWidget()
-        side.addWidget(self.spectrum, 3)
+        side.addWidget(self.spectrum, 2)
         tl = QLabel("TÉLÉMÉTRIE")
         tl.setStyleSheet("color:#93c5fd; font-weight:bold; font-size:8pt;")
         side.addWidget(tl)
         self.bargraphs = BargraphWidget()
         side.addWidget(self.bargraphs, 3)
+        self.chips = OptionChips()  # 2.18.0 — automatismes sous les bargraphes (avant : dans le bandeau)
+        side.addWidget(self.chips)
+        self.quick_slot = QVBoxLayout()  # panneau de commandes rapides, construit avec la station (attach)
+        side.addLayout(self.quick_slot)
         side.addStretch(1)
-        side_box = QWidget()
-        side_box.setLayout(side)
-        side_box.setFixedWidth(380)
+        side_inner = QWidget()
+        side_inner.setLayout(side)
+        side_box = QScrollArea()
+        side_box.setWidget(side_inner)
+        side_box.setWidgetResizable(True)
+        side_box.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        side_box.setFrameShape(QScrollArea.NoFrame)
+        side_box.setFixedWidth(392)
         self.side_box = side_box
         middle.addWidget(side_box, 0)
         lay.addLayout(middle, 1)
@@ -157,6 +184,7 @@ class StationWindow(QMainWindow):
         dock.setObjectName("journal")
         dock.setWidget(self.txt_log)
         self.addDockWidget(Qt.BottomDockWidgetArea, dock)
+        self.dock_journal = dock
 
         self.txt_teleprinter = QPlainTextEdit()
         self.txt_teleprinter.setReadOnly(True)
@@ -174,8 +202,12 @@ class StationWindow(QMainWindow):
         self.vfo.tick_clock()
 
     def attach(self, station):
+        from wefax_station.qt.quick_panel import QuickPanel
+
         self.station = station
-        self.vfo.option_clicked.connect(station._on_vfo_option)
+        self.chips.option_clicked.connect(station._on_vfo_option)
+        self.quick = QuickPanel(station, self)
+        self.quick_slot.addWidget(self.quick)
         self.btn_connect.clicked.connect(lambda: station._one_click())
         self.btn_rx.clicked.connect(lambda: station._toggle_rx_decoding())
         self.btn_auto.clicked.connect(lambda: station._give_back_to_auto())
@@ -187,6 +219,75 @@ class StationWindow(QMainWindow):
         self.btn_live.clicked.connect(lambda: station.show_live_view())
         self.btn_winlink_end.clicked.connect(self._winlink_end_from_banner)
         self.build_menus()
+
+    # ------------------------------------------------------------------ préférences d'affichage (2.18.0)
+    def ui_prefs_path(self):
+        from pathlib import Path
+
+        return Path(self.station.portable_ws.root_dir) / "configuration" / "interface_qt.json"
+
+    def load_ui_prefs(self):
+        """Présentation, panneaux visibles, taille et disposition des fenêtres (dossier portable de l'application)."""
+        import base64
+        import json
+
+        try:
+            prefs = json.loads(self.ui_prefs_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError, AttributeError):
+            prefs = {}
+        try:
+            if prefs.get("geometry"):
+                self.restoreGeometry(base64.b64decode(prefs["geometry"]))
+            if prefs.get("state"):
+                self.restoreState(base64.b64decode(prefs["state"]))
+        except Exception:
+            pass
+        if not prefs.get("state"):  # 1re fois : journal bas et compact, la carte garde la place
+            self.resizeDocks([self.dock_journal], [140], Qt.Vertical)
+        self.side_box.setVisible(bool(prefs.get("panel", True)))
+        self.set_presentation(prefs.get("presentation", "standard"), save=False)
+        return prefs
+
+    def save_ui_prefs(self):
+        import base64
+        import json
+
+        try:
+            p = self.ui_prefs_path()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps({
+                "presentation": self.presentation,
+                "panel": self.side_box.isVisible(),
+                "geometry": base64.b64encode(bytes(self.saveGeometry())).decode(),
+                "state": base64.b64encode(bytes(self.saveState())).decode(),
+            }, indent=1), encoding="utf-8")
+        except Exception as exc:
+            self.station.log_event(f"Disposition de l'écran non enregistrée : {exc!r}")
+
+    presentation = "standard"
+
+    def set_presentation(self, mode, save=True):
+        """« standard » (par défaut) ou « radioamateur » : vocabulaire du trafic (QRG, bande, QTH, S-mètre, copie)."""
+        mode = mode if mode in PRESENTATIONS else "standard"
+        self.presentation = mode
+        p = PRESENTATIONS[mode]
+        arb = getattr(self.station, "hybrid_arbiter", None) if self.station else None
+        self.vfo.qth = tuple(arb.plan.get("qth", (43.58, 7.02))) if arb is not None else None
+        self.vfo.set_presentation(mode)
+        self.bargraphs.rename = p["bargraphs"]
+        self.dock_journal.setWindowTitle(p["journal"])
+        self.btn_connect.setText(p["connect"])
+        self.btn_last.setText(p["last"])
+        if hasattr(self, "quick"):
+            self.quick.set_presentation(mode)
+        for key, a in getattr(self, "presentation_actions", {}).items():
+            a.setChecked(key == mode)
+        if self.station is not None:
+            self.station.show_decoding_state()
+            self.station.refresh_programme_view()
+            self.station._refresh_vfo_now()
+            if save:
+                self.save_ui_prefs()
 
     def _history_dialog(self):
         from wefax_station.qt.history import HistoryDialog
@@ -282,9 +383,37 @@ class StationWindow(QMainWindow):
         m.addSeparator()
         act(m, "raw", "Afficher l'image brute (décodée, sans restauration)",
             lambda on: st.show_display_mode("RAW" if on else "PROCESSED"), checkable=True, checked=getattr(st, "display_mode", "") == "RAW")
+        act(m, "archives", "Dossier des cartes", self._open_archives)
+
+        # ---- Affichage (2.18.0) : panneaux à remettre, zoom, présentation
+        m = bar.addMenu("Affichage")
+        for key, dock, text in (("view_journal", self.dock_journal, "Journal CAT / audio / scan"),
+                                ("view_teleprinter", self.dock_teleprinter, "Téléscripteur RTTY / NAVTEX")):
+            a = dock.toggleViewAction()
+            a.setText(text)
+            m.addAction(a)
+            self.actions[key] = a
+        act(m, "view_panel", "Panneau de droite (spectre, télémétrie, commandes)", self._toggle_panel, "F8",
+            checkable=True, checked=True)
+        m.addSeparator()
+        act(m, "zoom_in", "Zoom avant sur la carte", self.chart.zoom_in, "Ctrl++")
+        act(m, "zoom_out", "Zoom arrière", self.chart.zoom_out, "Ctrl+-")
+        act(m, "zoom_fit", "Carte entière dans la fenêtre", self.chart.reset_view, "Ctrl+0")
+        m.addSeparator()
         act(m, "dashboard", "Replier le tableau de bord (carte agrandie)", self.toggle_dashboard, "F9", checkable=True)
         act(m, "fullscreen", "Plein écran", self.toggle_fullscreen, "F11")
-        act(m, "archives", "Dossier des cartes", self._open_archives)
+        m.addSeparator()
+        pres = m.addMenu("Présentation")
+        group = QActionGroup(self)
+        self.presentation_actions = {}
+        for key, label in (("standard", "Standard (par défaut)"), ("radioamateur", "Radioamateur (QRG, bande, QTH, S-mètre, copie)")):
+            a = QAction(label, self, checkable=True)
+            a.setChecked(key == self.presentation)
+            a.triggered.connect(lambda _=False, k=key: self.set_presentation(k))
+            group.addAction(a)
+            pres.addAction(a)
+            self.presentation_actions[key] = a
+        act(m, "layout_reset", "Rétablir la disposition par défaut", self.reset_layout)
 
         m = bar.addMenu("Bulletins")
         act(m, "teleprinter", "Téléscripteur RTTY / NAVTEX (direct et bulletins reçus)", self.open_teleprinter)
@@ -479,6 +608,22 @@ class StationWindow(QMainWindow):
     def toggle_dashboard(self, folded):
         self.side_box.setVisible(not folded)
         self.vfo.setVisible(not folded)
+        self.actions["view_panel"].setChecked(not folded)
+
+    def _toggle_panel(self, on):
+        self.side_box.setVisible(bool(on))
+        self.save_ui_prefs()
+
+    def reset_layout(self):
+        self.dock_journal.show()
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_journal)
+        self.dock_journal.setFloating(False)
+        self.side_box.show()
+        self.vfo.show()
+        self.actions["view_panel"].setChecked(True)
+        self.actions["dashboard"].setChecked(False)
+        self.chart.reset_view()
+        self.save_ui_prefs()
 
     def toggle_fullscreen(self):
         self.showNormal() if self.isFullScreen() else self.showFullScreen()
@@ -518,6 +663,7 @@ class StationWindow(QMainWindow):
                 return
             if s.rx_current_line > 25 and s.saved_generation != s.generation:
                 s.finish_current_chart("Fermeture ; fragment")
+            self.save_ui_prefs()
             for d in list(self.dialogs.values()):
                 try:
                     d.close()
@@ -572,6 +718,7 @@ class QtStationApp(
         self.show_day_night()  # appelle aussi _sync_ui_from_hardware
         self.refresh_programme_view()
         self.refresh_image_view()
+        window.load_ui_prefs()
         self.log_event(
             f"🚀 {SOFTWARE_BRAND} — interface Qt prête : même moteur que la version Tkinter ; "
             f"archives {self.portable_ws.root_dir}"

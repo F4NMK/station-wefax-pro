@@ -49,16 +49,16 @@ def main():
     res["missing_services"] = [s for s in services if not callable(getattr(st, s, None))]
     res["services"] = len(services)
     before = bool(st.auto_rf_loop_active)
-    win.vfo.option_buttons["auto_rf"].click()
+    win.chips.option_buttons["auto_rf"].click()
     res["chip_toggles"] = (bool(st.auto_rf_loop_active) != before) and (
-        win.vfo.option_buttons["auto_rf"].isChecked() == bool(st.auto_rf_loop_active)
+        win.chips.option_buttons["auto_rf"].isChecked() == bool(st.auto_rf_loop_active)
     )
-    win.vfo.option_buttons["auto_rf"].click()
+    win.chips.option_buttons["auto_rf"].click()
     sharp0 = st._sharpness_mode()
-    win.vfo.option_buttons["sharpness"].click()
-    res["sharpness_cycles"] = st._sharpness_mode() != sharp0 and win.vfo.option_buttons["sharpness"].text().startswith("NETTETÉ")
-    win.vfo.option_buttons["sharpness"].click()
-    win.vfo.option_buttons["sharpness"].click()
+    win.chips.option_buttons["sharpness"].click()
+    res["sharpness_cycles"] = st._sharpness_mode() != sharp0 and win.chips.option_buttons["sharpness"].text().startswith("NETTETÉ")
+    win.chips.option_buttons["sharpness"].click()
+    win.chips.option_buttons["sharpness"].click()
     n = 600
     st.raw_wefax_img[:n] = st.reference_sim_chart[:n]
     st.processed_wefax_img[:n] = st.reference_sim_chart[:n]
@@ -208,7 +208,7 @@ def exercise_all(st, win, app):
         return True
 
     menus = [a.text() for a in win.menuBar().actions()]
-    run("menus", lambda: expect(menus == ["Réception", "Cartes", "Bulletins", "Winlink", "Réglages", "Aide"]
+    run("menus", lambda: expect(menus == ["Réception", "Cartes", "Affichage", "Bulletins", "Winlink", "Réglages", "Aide"]
                                 and len(win.actions) >= 40, f"{menus} {len(win.actions)}"))
     run("mode de réception", lambda: (st.set_reception_mode("WEFAX"), expect(st.reception_mode() == "WEFAX", "WEFAX"),
                                       st.set_reception_mode("HYBRIDE"), expect(st.reception_mode() == "HYBRIDE", "HYBRIDE")))
@@ -366,6 +366,44 @@ def exercise_all(st, win, app):
 
     run("aide et à propos", help_)
     run("relecture : arrêt sans relecture en cours", lambda: st._stop_replay("essai"))
+
+    def display():  # 2.18.0
+        win.dock_journal.close()  # croix du panneau, comme F4NMK
+        app.processEvents()
+        expect(not win.dock_journal.isVisibleTo(win), "journal fermé")
+        win.actions["view_journal"].trigger()
+        app.processEvents()
+        expect(win.dock_journal.isVisibleTo(win), "journal remis par le menu Affichage")
+        n = 300
+        st.processed_wefax_img[:n] = st.reference_sim_chart[:n]
+        st.rx_current_line = n
+        st.refresh_image_view()
+        from PySide6.QtCore import QPointF
+
+        win.chart.set_zoom(3.0, QPointF(100, 100))
+        expect(abs(win.chart.zoom - 3.0) < 1e-6, "zoom")
+        win.chart.reset_view()
+        expect(win.chart.zoom == 1.0, "carte entière")
+        win.set_presentation("radioamateur", save=False)
+        app.processEvents()
+        st._refresh_vfo_now()
+        expect("QTH " in win.vfo.radio_chips.text() and win.vfo.lbl_khz.text() == "kHz QRG"
+               and win.quick.g_radio.title().startswith("TRX"), "présentation radioamateur")
+        win.set_presentation("standard", save=False)
+        expect(win.vfo.lbl_khz.text() == "kHz" and win.quick.g_radio.title() == "POSTE", "présentation standard")
+        v0 = st.fft_notch_var.get()
+        win.quick.b_smooth.click()
+        win.quick.b_smooth.click()
+        expect(st.fft_notch_var.get() == v0 and win.quick.b_smooth.isChecked() == v0, "lissage depuis le panneau")
+        win.quick.display.button(1).click()
+        expect(st.display_mode == "RAW", "image brute")
+        win.quick.display.button(0).click()
+        expect(st.display_mode == "PROCESSED", "image restaurée")
+        expect(win.vfo.lbl_now.text() != "", "programme dans le bandeau")
+        st.rx_current_line = 0
+        st.saved_generation = st.generation
+
+    run("affichage (journal remis, zoom, présentations, panneau de commandes, programme dans le bandeau)", display)
     return out
 
 

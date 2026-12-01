@@ -3,9 +3,9 @@
 from datetime import datetime, timezone
 
 import numpy as np
-from PySide6.QtCore import QRect, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 STYLE = """
 QWidget { background: #0b1120; color: #e2e8f0; font-family: 'Segoe UI', 'Noto Sans', sans-serif; font-size: 10pt; }
@@ -21,7 +21,50 @@ QLabel#badge { background: #1e293b; border-radius: 3px; padding: 2px 6px; font-s
 QDockWidget { color: #93c5fd; font-weight: bold; }
 QDockWidget::title { background: #111827; padding: 4px; }
 QStatusBar { background: #020617; color: #cbd5e1; }
+QGroupBox#panel { border: 1px solid #1e293b; border-radius: 4px; margin-top: 14px; padding: 6px 4px 4px 4px;
+                  font-size: 8pt; font-weight: bold; color: #93c5fd; }
+QGroupBox#panel::title { subcontrol-origin: margin; left: 6px; padding: 0 3px; }
+QPushButton#quick { font-size: 8pt; padding: 3px 4px; }
+QPushButton#quick:checked { background: #064e3b; border-color: #22d3ee; color: #a5f3fc; }
+QComboBox#quick { font-size: 8pt; }
 """
+
+# 2.18.0 — deux présentations : « standard » (par défaut) et « radioamateur » (vocabulaire du trafic : QRG,
+# bande, QTH / locator, S-mètre, copie). Seuls les libellés changent ; le fonctionnement est le même.
+PRESENTATIONS = {
+    "standard": {
+        "freq_unit": "kHz", "utc": "UTC", "bargraphs": {}, "journal": "Journal CAT / audio / scan",
+        "connect": "🔌 Connexion + scan", "rx_on": "[ON] 🟢 Réception WEFAX", "rx_off": "[OFF] ⚪ Réception WEFAX",
+        "last": "🗺 Dernière carte", "programme": "▶", "next": "Ensuite :",
+    },
+    "radioamateur": {
+        "freq_unit": "kHz QRG", "utc": "UTC (Z)",
+        "bargraphs": {"RF brut": "S-mètre", "Bande / réf.": "S/N bande", "Pic / réf.": "Porteuse",
+                      "Qualité WEFAX": "Copie WEFAX", "Qualité RTTY": "Copie RTTY"},
+        "journal": "Journal CAT / CI-V", "connect": "🔌 CAT + QSY auto", "rx_on": "[ON] 🟢 RX WEFAX",
+        "rx_off": "[OFF] ⚪ RX WEFAX", "last": "🗺 Dernier fax", "programme": "QRV ▶", "next": "Puis :",
+    },
+}
+
+
+def band_name(khz):
+    """Bande radioamateur ou de radiodiffusion la plus proche, pour la présentation « radioamateur »."""
+    for lo, hi, name in ((100, 200, "LF"), (400, 600, "MF 600 m"), (1800, 2000, "160 m"), (2000, 3200, "120/90 m"),
+                         (3200, 4000, "80 m"), (4000, 5000, "75/60 m"), (6900, 7300, "40 m"), (7300, 8800, "41/37 m"),
+                         (9900, 10200, "30 m"), (10200, 11300, "27/26 m"), (13500, 14500, "20 m"), (15000, 18200, "17 m")):
+        if lo <= khz < hi:
+            return name
+    return f"{khz / 1000:.1f} MHz"
+
+
+def maidenhead(lat, lon):
+    """Locator Maidenhead (6 caractères) d'une position."""
+    lon += 180.0
+    lat += 90.0
+    a = chr(ord("A") + int(lon // 20)) + chr(ord("A") + int(lat // 10))
+    b = str(int((lon % 20) // 2)) + str(int(lat % 10))
+    c = chr(ord("a") + int((lon % 2) * 12)) + chr(ord("a") + int((lat % 1) * 24))
+    return a + b + c
 
 LCD = "#ffb000"
 # chiffres de la fréquence et de l'heure UTC : grands et lisibles (F4NMK, 30/11)
@@ -57,9 +100,9 @@ class VfoHeader(QFrame):
         self.lbl_freq.setStyleSheet(f"color:{LCD}; {BIG_DIGITS}")
         f_row = QHBoxLayout()
         f_row.addWidget(self.lbl_freq)
-        khz = QLabel("kHz")
-        khz.setStyleSheet("color:#c9a66b; font-weight:bold; font-size:11pt;")
-        f_row.addWidget(khz, 0, Qt.AlignBottom)
+        self.lbl_khz = QLabel("kHz")
+        self.lbl_khz.setStyleSheet("color:#c9a66b; font-weight:bold; font-size:11pt;")
+        f_row.addWidget(self.lbl_khz, 0, Qt.AlignBottom)
         f_row.addStretch(1)
         left.addLayout(f_row)
         lay.addLayout(left, 0)
@@ -79,24 +122,23 @@ class VfoHeader(QFrame):
         self.radio_chips = QLabel("")
         self.radio_chips.setObjectName("badge")
         chips.addWidget(self.radio_chips)
-        self.option_buttons = {}
-        for key in ("auto_rf", "auto_gain", "anti_qrm", "sharpness"):
-            b = QPushButton(key)
-            b.setObjectName("chip")
-            b.setCheckable(True)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, k=key: self.option_clicked.emit(k))
-            chips.addWidget(b)
-            self.option_buttons[key] = b
         chips.addStretch(1)
         mid.addLayout(chips)
+        # 2.18.0 — programme dans le bandeau : ce qui est en cours et ce qui vient (cartes et bulletins)
+        self.lbl_now = QLabel("")
+        self.lbl_now.setStyleSheet("color:#a7f3d0; font-size:9pt; font-weight:bold;")
+        self.lbl_next = QLabel("")
+        self.lbl_next.setStyleSheet("color:#94a3b8; font-size:8pt;")
+        for w in (self.lbl_now, self.lbl_next):
+            w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            mid.addWidget(w)
         lay.addLayout(mid, 1)
 
         right = QHBoxLayout()
         clock_box = QVBoxLayout()
-        utc = QLabel("UTC")
-        utc.setStyleSheet("color:#7dd3fc; font-size:9pt; font-weight:bold;")
-        clock_box.addWidget(utc)
+        self.lbl_utc = QLabel("UTC")
+        self.lbl_utc.setStyleSheet("color:#7dd3fc; font-size:9pt; font-weight:bold;")
+        clock_box.addWidget(self.lbl_utc)
         self.lbl_clock = QLabel("--:--:--")
         self.lbl_clock.setStyleSheet(f"color:#7dd3fc; {BIG_DIGITS}")
         clock_box.addWidget(self.lbl_clock)
@@ -110,6 +152,22 @@ class VfoHeader(QFrame):
         meter.addWidget(self.lbl_quality, 0, Qt.AlignRight)
         right.addLayout(meter)
         lay.addLayout(right, 0)
+
+    presentation = "standard"
+    qth = None  # (lat, lon) pour le locator de la présentation « radioamateur »
+
+    def set_presentation(self, mode):
+        self.presentation = mode if mode in PRESENTATIONS else "standard"
+        p = PRESENTATIONS[self.presentation]
+        self.lbl_khz.setText(p["freq_unit"])
+        self.lbl_utc.setText(p["utc"])
+
+    def set_programme(self, now_text, next_text):
+        p = PRESENTATIONS[self.presentation]
+        self.lbl_now.setText(f"{p['programme']} {now_text}")
+        self.lbl_next.setText(f"{p['next']} {next_text}")
+        self.lbl_now.setToolTip(now_text)
+        self.lbl_next.setToolTip(next_text)
 
     def tick_clock(self, now=None):
         now = now or datetime.now(timezone.utc)
@@ -133,25 +191,144 @@ class VfoHeader(QFrame):
             parts.append("ATT")
         if st.get("rf_gain") is not None:
             parts.append(f"RF {round(int(st['rf_gain']) * 100 / 255)} %")
+        if self.presentation == "radioamateur":
+            parts.insert(0, band_name(st["freq_khz"]))
+            if self.qth:
+                parts.append("QTH " + maidenhead(*self.qth))
         self.radio_chips.setText("   ".join(p for p in parts if p))
+        self.lbl_smeter.setText((st.get("s_label") or "S —") if st.get("s_raw") is not None else "S n/d")
+        self.lbl_quality.setText(st.get("quality", ""))
+
+
+class OptionChips(QWidget):
+    """2.18.0 — puces des automatismes d'usage courant (sous les bargraphes) : un clic les bascule."""
+
+    option_clicked = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(4)
+        self.option_buttons = {}
+        tips = {
+            "auto_rf": "Préampli et atténuateur réglés tout seuls (essais mesurés, surcharge)",
+            "auto_gain": "Gain RF réglé tout seul, jamais au-dessus de votre réglage",
+            "anti_qrm": "Filtre 1250–2550 Hz contre une station voisine et les parasites d'appareils",
+            "sharpness": "Netteté de la réception : AUTO → DÉTAIL → ROBUSTE",
+        }
+        for i, key in enumerate(("auto_rf", "auto_gain", "anti_qrm", "sharpness")):
+            b = QPushButton(key)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tips[key])
+            b.clicked.connect(lambda _=False, k=key: self.option_clicked.emit(k))
+            grid.addWidget(b, i // 2, i % 2)
+            self.option_buttons[key] = b
+
+    def update_state(self, st):
         for label, on, key in [o for o in st.get("options", ()) if len(o) > 2]:
             b = self.option_buttons.get(key)
             if b is not None:
                 b.setText(label)
                 b.setChecked(bool(on))
-        self.lbl_smeter.setText((st.get("s_label") or "S —") if st.get("s_raw") is not None else "S n/d")
-        self.lbl_quality.setText(st.get("quality", ""))
 
 
 class ChartView(QWidget):
-    """Image de la carte (niveaux de gris), mise à l'échelle dans la place disponible, sans déformation."""
+    """Image de la carte (niveaux de gris ou couleurs), sans déformation. 2.18.0 : molette = zoom autour du
+    pointeur, glisser = déplacer, double-clic = carte entière dans la fenêtre."""
+
+    ZOOM_MIN, ZOOM_MAX = 1.0, 12.0
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._img = None
         self._data = None
+        self.zoom = 1.0  # 1 = carte entière dans la fenêtre
+        self.center = QPointF(0.5, 0.5)  # point de la carte au centre de la vue (0-1)
+        self._drag = None
         self.setMinimumSize(320, 200)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setCursor(Qt.OpenHandCursor)
+        self.setToolTip("Molette : zoom · glisser : déplacer · double-clic : carte entière")
+
+    # ---------------------------------------------------------------- géométrie de la vue
+    def _geometry(self):
+        """(échelle, x0, y0) : position de l'image dans le widget."""
+        iw, ih = self._img.width(), self._img.height()
+        fit = min(self.width() / iw, self.height() / ih)
+        scale = fit * self.zoom
+        w, h = iw * scale, ih * scale
+        if self.zoom <= 1.0:
+            return scale, (self.width() - w) / 2, (self.height() - h) / 2
+        x0 = self.width() / 2 - self.center.x() * w
+        y0 = self.height() / 2 - self.center.y() * h
+        # pas de vide inutile : la carte reste collée aux bords quand elle déborde
+        x0 = (self.width() - w) / 2 if w <= self.width() else min(0.0, max(self.width() - w, x0))
+        y0 = (self.height() - h) / 2 if h <= self.height() else min(0.0, max(self.height() - h, y0))
+        return scale, x0, y0
+
+    def _clamp_center(self):
+        self.center = QPointF(min(1.0, max(0.0, self.center.x())), min(1.0, max(0.0, self.center.y())))
+
+    def set_zoom(self, zoom, anchor=None):
+        """Zoom (1 = carte entière) ; anchor : point du widget qui reste sous le pointeur."""
+        if self._img is None:
+            self.zoom = 1.0
+            return
+        zoom = min(self.ZOOM_MAX, max(self.ZOOM_MIN, float(zoom)))
+        if anchor is not None:
+            scale, x0, y0 = self._geometry()
+            px = (anchor.x() - x0) / (self._img.width() * scale)
+            py = (anchor.y() - y0) / (self._img.height() * scale)
+            self.zoom = zoom
+            scale2 = min(self.width() / self._img.width(), self.height() / self._img.height()) * zoom
+            w2, h2 = self._img.width() * scale2, self._img.height() * scale2
+            self.center = QPointF(px + (self.width() / 2 - anchor.x()) / w2, py + (self.height() / 2 - anchor.y()) / h2)
+        else:
+            self.zoom = zoom
+        self._clamp_center()
+        self.update()
+
+    def zoom_in(self):
+        self.set_zoom(self.zoom * 1.4)
+
+    def zoom_out(self):
+        self.set_zoom(self.zoom / 1.4)
+
+    def reset_view(self):
+        self.zoom = 1.0
+        self.center = QPointF(0.5, 0.5)
+        self.update()
+
+    def wheelEvent(self, event):
+        steps = event.angleDelta().y() / 120.0
+        if steps:
+            self.set_zoom(self.zoom * (1.25 ** steps), event.position())
+        event.accept()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._img is not None:
+            self._drag = (event.position(), QPointF(self.center))
+            self.setCursor(Qt.ClosedHandCursor)
+
+    def mouseMoveEvent(self, event):
+        if self._drag is None or self._img is None or self.zoom <= 1.0:
+            return
+        start, c0 = self._drag
+        scale, _x0, _y0 = self._geometry()
+        d = event.position() - start
+        self.center = QPointF(c0.x() - d.x() / (self._img.width() * scale), c0.y() - d.y() / (self._img.height() * scale))
+        self._clamp_center()
+        self.update()
+
+    def mouseReleaseEvent(self, _event):
+        self._drag = None
+        self.setCursor(Qt.OpenHandCursor)
+
+    def mouseDoubleClickEvent(self, _event):
+        self.reset_view()
 
     def set_array(self, arr):
         """Image en niveaux de gris (H×L) ou en couleurs (H×L×3, carte archivée avec son cartouche)."""
@@ -170,12 +347,13 @@ class ChartView(QWidget):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor("#020617"))
         if self._img is not None:
-            iw, ih = self._img.width(), self._img.height()
-            scale = min(self.width() / iw, self.height() / ih)
-            w, h = int(iw * scale), int(ih * scale)
-            x, y = (self.width() - w) // 2, (self.height() - h) // 2
-            p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-            p.drawImage(QRect(x, y, w, h), self._img)
+            scale, x0, y0 = self._geometry()
+            p.setRenderHint(QPainter.SmoothPixmapTransform, self.zoom < 3.0)
+            p.drawImage(QRectF(x0, y0, self._img.width() * scale, self._img.height() * scale), self._img)
+            if self.zoom > 1.0:
+                p.setPen(QColor("#93c5fd"))
+                p.setFont(QFont("Segoe UI", 8))
+                p.drawText(QRect(6, 4, 220, 16), Qt.AlignLeft, f"Zoom ×{self.zoom:.1f} · double-clic : carte entière")
         p.end()
 
 
@@ -185,7 +363,7 @@ class SpectrumWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.state = None
-        self.setMinimumHeight(110)
+        self.setMinimumHeight(96)
 
     def set_state(self, state):
         self.state = state
@@ -242,10 +420,12 @@ class BargraphWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.rows = []
-        self.setMinimumHeight(120)
+        self.setMinimumHeight(104)
+
+    rename = {}  # 2.18.0 — libellés de la présentation « radioamateur »
 
     def set_rows(self, rows):
-        rows = list(rows or [])
+        rows = [(self.rename.get(r[0], r[0]),) + tuple(r[1:]) for r in (rows or [])]
         if rows != self.rows:
             self.rows = rows
             self.update()
