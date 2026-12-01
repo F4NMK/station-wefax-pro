@@ -195,6 +195,9 @@ class RFVerified705:
         att = self.ensure("ATT", [0x11], att)
         self.r.actual_preamp = pre[0]
         self.r.actual_att = att[0] != 0
+        # 2.19.0 — réglage posé par l'application (profil de scan) : le P.AMP automatique ne le prend plus pour un
+        # choix de l'opérateur (le 01/12, pause de 15 min après chaque contrôle des fréquences)
+        self.r.app_profile_epoch = getattr(self.r, "app_profile_epoch", 0) + 1
         self.r.actual_mode_str = "USB-D"
         self.r.actual_filter_str = f"FIL{fil}"
         self.r.actual_agc_str = "FAST"

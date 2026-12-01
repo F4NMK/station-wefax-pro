@@ -1,0 +1,464 @@
+"""Présentation « radioamateur » (2.19.0) : façade de transceiver.
+
+Afficheur LCD ambré à segments (QRG en MHz façon poste HF : 3.855.00), annonciateurs du poste (mode, filtre, AGC,
+P.AMP, ATT, CAT, RX / TX), S-mètre à barreaux gradué S1…S9 +20 +40 +60, horloge en heure Z, indicatif et
+locator. Tout est dessiné au QPainter et suit la taille du bandeau : aucune police à segments à installer, rien ne
+déborde sur un petit écran. Le thème « châssis » (STYLE_HAM) habille toute la fenêtre : touches caoutchouc,
+voyant vert quand une touche est enclenchée, sérigraphie gris clair.
+
+Le voyant TX reste toujours éteint : l'application ne fait que recevoir (garde-fou CI-V 1C / 17).
+"""
+
+from datetime import datetime, timezone
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+
+# ------------------------------------------------------------------ palette de la façade
+AMBER = QColor("#ffb238")  # segments allumés
+AMBER_DIM = QColor("#b9852f")  # QRG sans liaison CAT (valeur mémorisée, pas lue sur le poste)
+AMBER_TEXT = QColor("#e9c27e")  # petits textes de l'afficheur
+GHOST = QColor(255, 178, 56, 30)  # segments éteints visibles à travers la vitre
+GLASS_TOP, GLASS_BOT = QColor("#2b1f0c"), QColor("#140e06")
+BEZEL = QColor("#0b0c0e")
+CHASSIS_TOP, CHASSIS_BOT = QColor("#30353a"), QColor("#1b1e21")
+SILK, SILK_DIM = QColor("#c3cacf"), QColor("#7f888f")
+LED_GREEN, LED_RED_OFF = QColor("#3ddc5a"), QColor("#4a1a16")
+METER_HOT = QColor("#ff7a3d")  # barreaux au-dessus de S9
+
+STYLE_HAM = """
+QWidget { background: #1d2124; color: #e1e5e8; font-family: 'Segoe UI', 'Noto Sans', sans-serif; font-size: 10pt; }
+QMainWindow::separator { background: #2c3136; width: 4px; height: 4px; }
+QMenuBar { background: #15181a; color: #c8cfd4; border-bottom: 1px solid #2c3136; }
+QMenuBar::item:selected { background: #34302a; color: #ffd28a; }
+QMenu { background: #22272a; border: 1px solid #3a4146; }
+QMenu::item:selected { background: #3d3322; color: #ffd28a; }
+QPlainTextEdit, QTextEdit, QTextBrowser { background: #0f1112; color: #e6c48a; border: 1px solid #33393e;
+    font-family: 'Consolas', 'DejaVu Sans Mono', monospace; font-size: 9pt; }
+QTextBrowser { font-family: 'Segoe UI', 'Noto Sans', sans-serif; font-size: 10pt; color: #dfe4e8; }
+QPushButton { color: #e3e7ea; border: 1px solid #0f1113; border-top: 2px solid #565d63; border-bottom: 2px solid #0a0b0c;
+    border-radius: 6px; padding: 4px 11px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #42484e, stop:1 #2a2e32); }
+QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #4c535a, stop:1 #32373c); }
+QPushButton:pressed { background: #25292c; border-top-color: #1a1c1e; }
+QPushButton:checked { color: #9af2ad; border-top: 2px solid #3ddc5a;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #34443a, stop:1 #222c25); }
+QPushButton:disabled { color: #6b7379; }
+QPushButton#chip { font-size: 8pt; font-weight: bold; padding: 3px 8px; border-radius: 5px; color: #9aa3aa; }
+QPushButton#chip:checked { color: #ffd28a; border-top: 2px solid #ffb238;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #4a3f2a, stop:1 #2d271b); }
+QLabel#badge { background: #121416; border: 1px solid #3a4146; border-radius: 3px; padding: 2px 6px; font-size: 8pt;
+    color: #e6c48a; }
+QLabel#sidetitle { color: #ffb238; font-weight: bold; font-size: 8pt; }
+QDockWidget { color: #c3cacf; font-weight: bold; }
+QDockWidget::title { background: #15181a; padding: 4px; border-bottom: 1px solid #3a4146; }
+QStatusBar { background: #121416; color: #c3cacf; }
+QGroupBox#panel { border: 1px solid #3a4146; border-radius: 6px; margin-top: 14px; padding: 6px 4px 4px 4px;
+    font-size: 8pt; font-weight: bold; color: #c3cacf; background: #22272a; }
+QGroupBox#panel::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #ffb238; }
+QPushButton#quick { font-size: 8pt; padding: 3px 4px; }
+QComboBox#quick { font-size: 8pt; }
+QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox { background: #111315; border: 1px solid #3a4146; border-radius: 4px;
+    padding: 2px 6px; color: #f0d29a; }
+QTabBar::tab { background: #2a2f33; padding: 5px 12px; border: 1px solid #3a4146; border-bottom: none;
+    border-top-left-radius: 5px; border-top-right-radius: 5px; color: #b9c1c7; }
+QTabBar::tab:selected { background: #1d2124; color: #ffd28a; border-top: 2px solid #ffb238; }
+QHeaderView::section { background: #2a2f33; color: #c3cacf; border: 0; border-right: 1px solid #3a4146; padding: 3px 6px; }
+QTableWidget, QTableView, QListWidget, QTreeWidget { background: #141719; alternate-background-color: #1a1e21;
+    gridline-color: #2c3136; selection-background-color: #4a3c1e; selection-color: #ffe2a8; }
+QToolTip { background: #121416; color: #ffd28a; border: 1px solid #b9852f; padding: 4px; }
+"""
+
+# ------------------------------------------------------------------ afficheur à 7 segments (dessiné)
+SEGMENTS = {
+    "0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg", "5": "acdfg", "6": "acdefg", "7": "abc",
+    "8": "abcdefg", "9": "abcdfg", "-": "g", " ": "",
+}
+
+
+def qrg_text(khz):
+    """Fréquence en MHz façon afficheur de poste : 3 855,00 kHz → « 3.855.00 » ; 147,3 kHz → « 0.147.30 »."""
+    tens = int(round(float(khz) * 100))  # pas de 10 Hz
+    mhz, rest = divmod(tens, 100000)
+    return f"{mhz:>2d}.{rest // 100:03d}.{rest % 100:02d}"
+
+
+def _cells(text):
+    """Découpe « 22:47:50 » ou « 3.855.00 » en cases : [(chiffre, point_décimal)] et « : » (case étroite)."""
+    cells = []
+    for ch in text:
+        if ch == "." and cells and cells[-1][0] != ":":
+            cells[-1] = (cells[-1][0], True)
+        else:
+            cells.append((ch, False))
+    return cells
+
+
+def seven_width(text, h):
+    """Largeur dessinée d'un texte à segments de hauteur h (pour caler la taille sur la place disponible)."""
+    w = 0.0
+    for ch, _dp in _cells(text):
+        w += h * (0.26 if ch == ":" else 0.54) + h * (0.12 if ch == ":" else 0.25)
+    return w + h * 0.12  # inclinaison
+
+
+def draw_seven(p, text, x, y, h, on, ghost, slant=0.1):
+    """Dessine text (chiffres, « . », « : », espace) à segments, coin haut-gauche (x, y), hauteur h. Les segments
+    éteints sont dessinés en « fantôme » comme sur un vrai afficheur. Renvoie la largeur occupée."""
+    t = h * 0.115
+    g = t * 0.22
+    w = h * 0.54
+    gap = h * 0.25
+    ybot = y + h
+    x0 = x
+    p.setPen(Qt.NoPen)
+
+    def sk(px, py):  # chiffres penchés vers la droite, comme les afficheurs des postes
+        return QPointF(px + slant * (ybot - py), py)
+
+    def hseg(cx, cy, length):
+        a = length / 2
+        return QPolygonF([sk(cx - a, cy), sk(cx - a + t / 2, cy - t / 2), sk(cx + a - t / 2, cy - t / 2),
+                          sk(cx + a, cy), sk(cx + a - t / 2, cy + t / 2), sk(cx - a + t / 2, cy + t / 2)])
+
+    def vseg(cx, cy, length):
+        a = length / 2
+        return QPolygonF([sk(cx, cy - a), sk(cx + t / 2, cy - a + t / 2), sk(cx + t / 2, cy + a - t / 2),
+                          sk(cx, cy + a), sk(cx - t / 2, cy + a - t / 2), sk(cx - t / 2, cy - a + t / 2)])
+
+    for ch, dp in _cells(text):
+        if ch == ":":
+            cw = h * 0.26
+            for fy in (0.32, 0.72):
+                for color in (ghost, on):
+                    p.setBrush(color)
+                    p.drawPolygon(QPolygonF([sk(x + cw / 2 - t / 2, y + h * fy - t / 2), sk(x + cw / 2 + t / 2, y + h * fy - t / 2),
+                                             sk(x + cw / 2 + t / 2, y + h * fy + t / 2), sk(x + cw / 2 - t / 2, y + h * fy + t / 2)]))
+            x += cw + h * 0.12
+            continue
+        lh, lv = w - t - 2 * g, h / 2 - t / 2 - 2 * g
+        polys = {
+            "a": hseg(x + w / 2, y + t / 2, lh), "g": hseg(x + w / 2, y + h / 2, lh), "d": hseg(x + w / 2, y + h - t / 2, lh),
+            "f": vseg(x + t / 2, y + (h + t) / 4, lv), "b": vseg(x + w - t / 2, y + (h + t) / 4, lv),
+            "e": vseg(x + t / 2, y + (3 * h - t) / 4, lv), "c": vseg(x + w - t / 2, y + (3 * h - t) / 4, lv),
+        }
+        lit = SEGMENTS.get(ch, "")
+        for name, poly in polys.items():
+            p.setBrush(on if name in lit else ghost)
+            p.drawPolygon(poly)
+        dx = x + w + gap * 0.42
+        p.setBrush(on if dp else ghost)
+        p.drawPolygon(QPolygonF([sk(dx - t / 2, ybot - t), sk(dx + t / 2, ybot - t), sk(dx + t / 2, ybot), sk(dx - t / 2, ybot)]))
+        x += w + gap
+    return x - x0
+
+
+def _glass(p, rect, radius=7):
+    """Lunette noire et vitre de l'afficheur ; renvoie le rectangle utile (vitre)."""
+    p.setPen(Qt.NoPen)
+    p.setBrush(BEZEL)
+    p.drawRoundedRect(rect, radius, radius)
+    inner = rect.adjusted(4, 4, -4, -4)
+    grad = QLinearGradient(inner.topLeft(), inner.bottomLeft())
+    grad.setColorAt(0.0, GLASS_TOP)
+    grad.setColorAt(1.0, GLASS_BOT)
+    p.setBrush(grad)
+    p.drawRoundedRect(inner, radius - 3, radius - 3)
+    p.setPen(QPen(QColor(255, 220, 160, 18), 1))  # reflet discret en haut de la vitre
+    p.drawLine(QPointF(inner.left() + 6, inner.top() + 1.5), QPointF(inner.right() - 6, inner.top() + 1.5))
+    return inner
+
+
+def _font(px, bold=False, family="Segoe UI"):
+    f = QFont(family)
+    f.setPixelSize(max(7, int(px)))
+    f.setBold(bold)
+    return f
+
+
+def _elide(p, text, width):
+    return QFontMetricsF(p.font()).elidedText(text, Qt.ElideRight, max(0.0, width))
+
+
+class LcdPanel(QWidget):
+    """Afficheur principal : annonciateurs, QRG à segments, S-mètre à barreaux, station, ligne d'état."""
+
+    METER_SEGMENTS = 30
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.state = {}
+        self.locator = ""
+        self.setMinimumSize(430, 104)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setToolTip("Afficheur du poste : QRG lue en CI-V (ambre pâle = liaison CAT coupée), S-mètre, "
+                        "annonciateurs. Le voyant TX reste éteint : l'application ne fait que recevoir.")
+
+    def sizeHint(self):
+        from PySide6.QtCore import QSize
+
+        return QSize(760, 134)
+
+    def set_state(self, st, locator=""):
+        self.state = dict(st or {})
+        self.locator = locator or ""
+        self.update()
+
+    def meter_ratio(self):
+        raw = self.state.get("s_raw")
+        return None if raw is None else max(0.0, min(1.0, float(raw) / 241.0))
+
+    def annunciators(self):
+        """[(texte, allumé)] de la rangée du haut, dans l'ordre du poste."""
+        st = self.state
+        agc = str(st.get("agc", "") or "").upper()
+        pre = int(st.get("preamp") or 0)
+        items = [
+            (str(st.get("mode", "") or "USB"), True),
+            (str(st.get("filter", "") or "FIL"), bool(st.get("filter"))),
+            ("AGC-" + (agc[:1] if agc else "-"), bool(agc)),
+            (f"P.AMP{pre}" if pre else "P.AMP", bool(pre)),
+            ("ATT", bool(st.get("att"))),
+            ("CAT", bool(st.get("cat"))),
+        ]
+        if st.get("rf_gain") is not None:
+            items.append((f"RF{round(int(st['rf_gain']) * 100 / 255)}%", True))
+        return items
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        st = self.state
+        g = _glass(p, QRectF(self.rect()).adjusted(1, 1, -1, -1))
+        pad = max(6.0, g.height() * 0.07)
+        x0, y0, w, h = g.left() + pad, g.top() + pad * 0.7, g.width() - 2 * pad, g.height() - 1.4 * pad
+
+        # rangée du haut : service (inversé), annonciateurs, RX / TX
+        top_h = h * 0.19
+        p.setFont(_font(top_h * 0.78, True))
+        fm = QFontMetricsF(p.font())
+        service = str(st.get("service", "WEFAX"))
+        sw = fm.horizontalAdvance(service) + top_h * 0.8
+        p.setPen(Qt.NoPen)
+        p.setBrush(AMBER)
+        p.drawRoundedRect(QRectF(x0, y0, sw, top_h), 2, 2)
+        p.setPen(GLASS_BOT)
+        p.drawText(QRectF(x0, y0, sw, top_h), Qt.AlignCenter, service)
+        rx_w = fm.horizontalAdvance("RX  TX") + top_h * 2.4
+        x = x0 + sw + top_h * 0.6
+        for text, lit in self.annunciators():
+            tw = fm.horizontalAdvance(text)
+            if x + tw > x0 + w - rx_w:
+                break
+            p.setPen(AMBER if lit else GHOST)
+            p.drawText(QRectF(x, y0, tw + 2, top_h), Qt.AlignVCenter | Qt.AlignLeft, text)
+            x += tw + top_h * 0.7
+        # voyants RX (vert, allumé quand le décodage écoute) et TX (toujours éteint)
+        led = top_h * 0.42
+        xr = x0 + w - rx_w + top_h * 0.2
+        for label, color in (("RX", LED_GREEN if st.get("rx_on", True) else LED_RED_OFF), ("TX", LED_RED_OFF)):
+            p.setPen(Qt.NoPen)
+            p.setBrush(color)
+            p.drawEllipse(QPointF(xr + led / 2, y0 + top_h / 2), led / 2, led / 2)
+            p.setPen(AMBER_TEXT if label == "RX" else GHOST)
+            p.drawText(QRectF(xr + led + 3, y0, fm.horizontalAdvance(label) + 4, top_h), Qt.AlignVCenter | Qt.AlignLeft, label)
+            xr += led + fm.horizontalAdvance(label) + top_h * 0.9
+
+        # zone centrale : QRG à gauche ; S-mètre à droite ; station au milieu (écran large) ou sous le S-mètre
+        mid_y = y0 + top_h + h * 0.07
+        mid_h = h * 0.55
+        wide = w >= 860
+        meter_w = min(480.0, max(160.0, w * 0.33)) if wide else max(150.0, w * 0.40)
+        freq_max = w * 0.40 if wide else w - meter_w - pad * 1.5
+        p.setFont(_font(mid_h * 0.2, True))
+        unit_w = QFontMetricsF(p.font()).horizontalAdvance("MHz") + 6
+        text = qrg_text(st.get("freq_khz", 0.0) or 0.0)
+        dh = min(mid_h, (freq_max - unit_w) / seven_width(text, 1.0))
+        on = AMBER if st.get("cat") else AMBER_DIM
+        used = draw_seven(p, text, x0, mid_y + (mid_h - dh) / 2, dh, on, GHOST)
+        p.setPen(AMBER_TEXT)
+        p.drawText(QRectF(x0 + used + 2, mid_y + (mid_h - dh) / 2, unit_w, dh), Qt.AlignBottom | Qt.AlignLeft, "MHz")
+
+        mx = x0 + w - meter_w
+        sid = str(st.get("station", "") or "—")
+        name = str(st.get("name", "") or "")
+        if wide:
+            self._paint_meter(p, QRectF(mx, mid_y + mid_h * 0.14, meter_w, mid_h * 0.72))
+            sx = x0 + used + unit_w + pad * 2
+            sw = mx - sx - pad * 2
+            p.setFont(_font(mid_h * 0.44, True))
+            p.setPen(AMBER)
+            p.drawText(QRectF(sx, mid_y, sw, mid_h * 0.6), Qt.AlignBottom | Qt.AlignLeft, _elide(p, sid, sw))
+            p.setFont(_font(mid_h * 0.21))
+            p.setPen(AMBER_TEXT)
+            p.drawText(QRectF(sx, mid_y + mid_h * 0.62, sw, mid_h * 0.38), Qt.AlignTop | Qt.AlignLeft, _elide(p, name, sw))
+        else:
+            self._paint_meter(p, QRectF(mx, mid_y, meter_w, mid_h * 0.62))
+            p.setFont(_font(mid_h * 0.27, True))
+            sid_w = min(meter_w * 0.45, QFontMetricsF(p.font()).horizontalAdvance(sid) + 8)
+            p.setPen(AMBER)
+            y_st = mid_y + mid_h * 0.64
+            p.drawText(QRectF(mx, y_st, sid_w, mid_h * 0.36), Qt.AlignVCenter | Qt.AlignLeft, _elide(p, sid, sid_w))
+            p.setFont(_font(mid_h * 0.19))
+            p.setPen(AMBER_TEXT)
+            p.drawText(QRectF(mx + sid_w, y_st, meter_w - sid_w, mid_h * 0.36), Qt.AlignVCenter | Qt.AlignLeft,
+                       _elide(p, name, meter_w - sid_w))
+
+        # ligne du bas : bande, VFO, mode du service, QTH ; qualité de copie à droite
+        bot_y = mid_y + mid_h + h * 0.05
+        bot_h = y0 + h - bot_y
+        p.setFont(_font(bot_h * 0.72))
+        dial = st.get("dial_khz")
+        parts = [st.get("band", ""), (f"VFO {qrg_text(dial).strip()}" if dial else ""), st.get("service_detail", "")]
+        if self.locator:
+            parts.append(f"QTH {self.locator}")
+        quality = str(st.get("quality", "") or "").replace("Fiabilité", "Copie")
+        qw = QFontMetricsF(p.font()).horizontalAdvance(quality) + 6
+        p.setPen(AMBER_TEXT)
+        p.drawText(QRectF(x0, bot_y, w - qw - 8, bot_h), Qt.AlignVCenter | Qt.AlignLeft,
+                   _elide(p, "   ".join(s for s in parts if s), w - qw - 8))
+        p.setPen(AMBER)
+        p.drawText(QRectF(x0 + w - qw, bot_y, qw, bot_h), Qt.AlignVCenter | Qt.AlignRight, quality)
+        p.end()
+
+    def _paint_meter(self, p, r):
+        """S-mètre à barreaux : S1…S9 sur la première moitié (raw 0-120 de l'IC-705), +20…+60 dB au-delà."""
+        n = self.METER_SEGMENTS
+        scale_h = r.height() * 0.36
+        p.setFont(_font(scale_h * 0.85, True))
+        fm = QFontMetricsF(p.font())
+        label = str(self.state.get("s_label", "") or "") if self.state.get("s_raw") is not None else "S --"
+        label = label.replace("dB", "")
+        lab_w = fm.horizontalAdvance("S9+60") + 6
+        bw = r.width() - lab_w
+        p.setPen(AMBER_TEXT)
+        p.drawText(QRectF(r.left(), r.top(), fm.horizontalAdvance("S") + 4, scale_h), Qt.AlignVCenter | Qt.AlignLeft, "S")
+        for frac, txt in ((1 / 9, "1"), (3 / 9, "3"), (5 / 9, "5"), (7 / 9, "7"), (1.0, "9")):
+            cx = r.left() + bw * 0.5 * frac
+            p.setPen(AMBER_TEXT)
+            p.drawText(QRectF(cx - 12, r.top(), 24, scale_h), Qt.AlignCenter, txt)
+        for frac, txt in ((1 / 3, "+20"), (2 / 3, "+40"), (1.0, "+60")):
+            cx = r.left() + bw * (0.5 + 0.5 * frac)
+            p.setPen(METER_HOT)
+            p.drawText(QRectF(cx - 18, r.top(), 34, scale_h), Qt.AlignCenter, txt)
+        ratio = self.meter_ratio()
+        lit = 0 if ratio is None else int(round(ratio * n))
+        seg_y, seg_h = r.top() + scale_h + 2, r.height() - scale_h - 2
+        step = bw / n
+        p.setPen(Qt.NoPen)
+        for i in range(n):
+            hot = i >= n // 2
+            color = (METER_HOT if hot else AMBER) if i < lit else GHOST
+            p.setBrush(color)
+            p.drawRect(QRectF(r.left() + i * step + 0.5, seg_y + (0 if hot else seg_h * 0.18), step * 0.62,
+                              seg_h * (1.0 if hot else 0.82)))
+        p.setPen(AMBER if ratio is not None else GHOST)
+        p.drawText(QRectF(r.left() + bw + 4, seg_y - 2, lab_w, seg_h + 4), Qt.AlignVCenter | Qt.AlignRight, label)
+
+
+class ClockPanel(QWidget):
+    """Horloge en heure Z (afficheur à segments) et plaque de l'opérateur : indicatif, locator, « RX ONLY »."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.now = None
+        self.callsign = ""
+        self.locator = ""
+        self.setMinimumSize(170, 104)
+        self.setMaximumWidth(260)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.setToolTip("Heure UTC (Z), indicatif de l'opérateur et locator Maidenhead de la station")
+
+    def sizeHint(self):
+        from PySide6.QtCore import QSize
+
+        return QSize(210, 134)
+
+    def set_time(self, now):
+        self.now = now
+        self.update()
+
+    def set_operator(self, callsign, locator):
+        if (callsign, locator) != (self.callsign, self.locator):
+            self.callsign, self.locator = callsign or "", locator or ""
+            self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        lcd = QRectF(r.left(), r.top(), r.width(), r.height() * 0.58)
+        g = _glass(p, lcd, 6)
+        text = (self.now or datetime.now(timezone.utc)).strftime("%H:%M:%S")
+        pad = g.height() * 0.16
+        zw = g.height() * 0.32
+        dh = min(g.height() - 2 * pad, (g.width() - 2 * pad - zw) / seven_width(text, 1.0))
+        used = draw_seven(p, text, g.left() + pad, g.top() + (g.height() - dh) / 2, dh, AMBER, GHOST)
+        p.setFont(_font(dh * 0.42, True))
+        p.setPen(AMBER_TEXT)
+        p.drawText(QRectF(g.left() + pad + used, g.top() + (g.height() - dh) / 2, zw + 4, dh), Qt.AlignBottom | Qt.AlignLeft, "Z")
+        # plaque de l'opérateur, sérigraphiée sur le châssis
+        plate = QRectF(r.left(), lcd.bottom() + 4, r.width(), r.bottom() - lcd.bottom() - 4)
+        call = self.callsign or "SWL"  # sans indicatif : écouteur (short-wave listener)
+        p.setFont(_font(plate.height() * 0.5, True))
+        p.setPen(SILK)
+        cw = QFontMetricsF(p.font()).horizontalAdvance(call) + 8
+        p.drawText(QRectF(plate.left() + 2, plate.top(), cw, plate.height() * 0.62), Qt.AlignVCenter | Qt.AlignLeft, call)
+        p.setFont(_font(plate.height() * 0.3, True))
+        p.setPen(AMBER_TEXT)
+        p.drawText(QRectF(plate.left() + cw, plate.top(), plate.width() - cw, plate.height() * 0.62),
+                   Qt.AlignVCenter | Qt.AlignRight, self.locator)
+        p.setFont(_font(plate.height() * 0.24, True))
+        p.setPen(SILK_DIM)
+        p.drawText(QRectF(plate.left() + 2, plate.top() + plate.height() * 0.6, plate.width(), plate.height() * 0.4),
+                   Qt.AlignVCenter | Qt.AlignLeft, "RX ONLY · CI-V")
+        p.end()
+
+
+class HamFacePanel(QWidget):
+    """Bandeau complet de la présentation « radioamateur » : châssis, afficheur, horloge, programme en cours."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 8, 10, 6)
+        lay.setSpacing(12)
+        left = QVBoxLayout()
+        left.setSpacing(3)
+        self.lcd = LcdPanel()
+        left.addWidget(self.lcd, 1)
+        self.lbl_now = QLabel("")
+        self.lbl_now.setStyleSheet("color:#ffd28a; font-size:9pt; font-weight:bold; background:transparent;")
+        self.lbl_next = QLabel("")
+        self.lbl_next.setStyleSheet("color:#aab3ba; font-size:8pt; background:transparent;")
+        for w in (self.lbl_now, self.lbl_next):
+            w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            left.addWidget(w)
+        lay.addLayout(left, 1)
+        self.clock = ClockPanel()
+        lay.addWidget(self.clock, 0)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        r = QRectF(self.rect())
+        grad = QLinearGradient(r.topLeft(), r.bottomLeft())
+        grad.setColorAt(0.0, CHASSIS_TOP)
+        grad.setColorAt(1.0, CHASSIS_BOT)
+        p.fillRect(r, grad)
+        p.setPen(QPen(QColor(255, 255, 255, 22), 1))  # arête éclairée du panneau avant
+        p.drawLine(QPointF(0, 0.5), QPointF(r.width(), 0.5))
+        p.setPen(QPen(QColor(0, 0, 0, 140), 1))
+        p.drawLine(QPointF(0, r.height() - 0.5), QPointF(r.width(), r.height() - 0.5))
+        p.end()
+
+    def set_programme(self, now_text, next_text):
+        self.lbl_now.setText(now_text)
+        self.lbl_next.setText(next_text)
+
+    def update_state(self, st, locator="", callsign=""):
+        self.lcd.set_state(st, locator)
+        self.clock.set_operator(callsign, locator)
+
+    def tick(self, now):
+        self.clock.set_time(now)

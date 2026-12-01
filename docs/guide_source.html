@@ -24,6 +24,7 @@
   figure { margin:18px 0 22px; }
   figure img, figure svg { display:block; max-width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:#0b1424; }
   figure svg { background:#fff; }
+  td, th, code, li, p { overflow-wrap:anywhere; }  /* 2.19.0 — rien ne déborde sur un petit écran */
   figcaption { color:var(--muted); font-size:14px; margin-top:6px; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
   @media (max-width:820px) { .grid2 { grid-template-columns:1fr; } }
@@ -66,7 +67,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version {{version}}, novembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version {{version}}, décembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -121,6 +122,17 @@
 
 <div class="box"><h4>Interface Qt (complète depuis la 2.17.0)</h4>
 <p>Une deuxième interface, en Qt, utilise <b>le même moteur</b>, les mêmes réglages et les mêmes archives. Depuis la 2.17.0 elle a les mêmes menus (Réception, Cartes, Bulletins, Winlink, Réglages, Aide) et les mêmes fenêtres : réglages, stations et choix de fréquence, historique, téléscripteur et bulletins reçus, Météo &amp; bulletin, rapport en un clic, sources officielles, assistant Winlink, aide, diagnostics. Seuls les outils de pointage à la souris sur la carte (marge, repère, zone d'analyse, repérage) restent dans la version habituelle. Installation une seule fois : <code>py -3.13 -m pip install PySide6</code>, puis lancement : <code>py -3.13 station_wefax_pro_qt.py</code>. <b>Ne lancez pas les deux versions en même temps</b> : elles se disputeraient le poste et l'entrée audio.</p></div>
+<div class="box"><h4>Écran Qt : panneaux, zoom, commandes rapides (2.18 – 2.19)</h4>
+<ul>
+<li><b>Bandeau du poste</b> : fréquence, station, réglages lus sur le poste, programme en cours (▶) et à venir, heure UTC, S-mètre, fiabilité.</li>
+<li><b>Carte</b> : molette = zoom autour du pointeur, glisser = déplacer, double-clic = carte entière (aussi Ctrl + / Ctrl − / Ctrl 0).</li>
+<li><b>Panneau de droite</b> (F8) : spectre, télémétrie, quatre puces d'automatismes (AUTO P.AMP/ATT, AUTO GAIN RF, ANTI-QRM, NETTETÉ) et commandes rapides POSTE / IMAGE / STATION. La copie du mode inactif est grisée.</li>
+<li><b>Journal et téléscripteur</b> : panneaux qui se ferment par leur croix et se rouvrent par le menu <i>Affichage</i>. Le téléscripteur s'ouvre tout seul au début d'un bulletin.</li>
+<li><b>Petits écrans</b> : aucune fenêtre ne dépasse l'écran, la barre de boutons s'abrège (bulle = libellé complet), les boutons des fenêtres passent à la ligne, les longs messages défilent.</li>
+</ul></div>
+<div class="box"><h4>Présentation « Radioamateur » (Affichage › Présentation)</h4>
+<p>La fenêtre prend l'aspect de la façade d'un transceiver : afficheur ambré à segments avec la QRG en MHz (<code>3.855.00</code>), annonciateurs du poste (mode, filtre, AGC, P.AMP, ATT, CAT), voyants RX / TX — <b>TX reste toujours éteint</b>, le logiciel n'émet jamais —, S-mètre à barreaux S1…S9 +20 +40 +60, bande, QTH (locator), heure en Z, indicatif (« SWL » s'il n'est pas renseigné). Le vocabulaire suit le trafic : QRG, QRV, copie, TRX, SHACK. La présentation Standard reste celle par défaut ; le fonctionnement est identique.</p></div>
+<figure><img src="{{img:qt_radioamateur}}" alt="Présentation radioamateur"><figcaption>Version Qt, présentation « Radioamateur » : façade de transceiver, carte DWD reçue, panneau de droite (données de démonstration, sans poste branché).</figcaption></figure>
 
 <h2 id="fr-icom">4. Raccorder un Icom (IC-705, IC-7300)</h2>
 <figure>{{svg:icom_fr}}<figcaption>Un seul câble USB transporte la commande CI-V et l'audio de réception.</figcaption></figure>
@@ -215,7 +227,7 @@
 <!-- ============================================================== ENGLISH -->
 <section data-lang="en">
 <h1>Illustrated guide</h1>
-<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version {{version}}, November 2026.</p>
+<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version {{version}}, December 2026.</p>
 
 <nav class="toc">
   <a href="#en-presentation">1. What the software does</a>
@@ -270,6 +282,17 @@
 
 <div class="box"><h4>Qt interface (complete since 2.17.0)</h4>
 <p>A second interface, built with Qt, uses <b>the same engine</b>, the same settings and the same archives. Since 2.17.0 it has the same menus (Reception, Charts, Bulletins, Winlink, Settings, Help) and the same windows: settings, stations and frequency choice, history, teleprinter and received bulletins, Weather &amp; bulletin, one-click report, official sources, Winlink assistant, help, diagnostics. Only the mouse tools on the chart (margin, marker, analysis zone, georeferencing) stay in the usual version. Install once: <code>py -3.13 -m pip install PySide6</code>, then start: <code>py -3.13 station_wefax_pro_qt.py</code>. <b>Do not run both versions at the same time</b>: they would compete for the radio and the audio input.</p></div>
+<div class="box"><h4>Qt screen: panels, zoom, quick controls (2.18 – 2.19)</h4>
+<ul>
+<li><b>Radio header</b>: frequency, station, settings read from the radio, current (▶) and next programme, UTC clock, S-meter, reliability.</li>
+<li><b>Chart</b>: mouse wheel = zoom around the pointer, drag = pan, double-click = whole chart (also Ctrl + / Ctrl − / Ctrl 0).</li>
+<li><b>Right panel</b> (F8): spectrum, telemetry, four automation chips (AUTO P.AMP/ATT, AUTO RF GAIN, ANTI-QRM, SHARPNESS) and RADIO / IMAGE / STATION quick controls. The copy bar of the inactive mode is dimmed.</li>
+<li><b>Log and teleprinter</b>: panels closed with their cross and reopened from the <i>Affichage</i> (View) menu. The teleprinter opens by itself when a bulletin starts.</li>
+<li><b>Small screens</b>: no window is larger than the screen, the button bar shortens its labels (tooltip = full label), dialog buttons wrap, long messages scroll.</li>
+</ul></div>
+<div class="box"><h4>“Radio amateur” presentation (Affichage › Présentation)</h4>
+<p>The window looks like a transceiver front panel: amber segment display with the QRG in MHz (<code>3.855.00</code>), radio annunciators (mode, filter, AGC, P.AMP, ATT, CAT), RX / TX LEDs — <b>TX always stays dark</b>, the software never transmits —, bar S-meter S1…S9 +20 +40 +60, band, QTH (locator), time in Z, callsign (“SWL” when none is set). Wording follows on-air practice: QRG, QRV, copy, TRX, SHACK. The Standard presentation stays the default; behaviour is identical.</p></div>
+<figure><img src="{{img:qt_radioamateur}}" alt="Radio amateur presentation"><figcaption>Qt version, “Radio amateur” presentation: transceiver front panel, received DWD chart, right panel (demonstration data, no radio connected).</figcaption></figure>
 
 <h2 id="en-icom">4. Connecting an Icom (IC-705, IC-7300)</h2>
 <figure>{{svg:icom_en}}<figcaption>A single USB cable carries CI-V control and receive audio.</figcaption></figure>

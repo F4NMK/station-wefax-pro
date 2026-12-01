@@ -404,6 +404,53 @@ def exercise_all(st, win, app):
         st.saved_generation = st.generation
 
     run("affichage (journal remis, zoom, présentations, panneau de commandes, programme dans le bandeau)", display)
+
+    def ham_and_screens():  # 2.19.0
+        from PySide6.QtWidgets import QApplication, QDialog, QPushButton, QWidget
+
+        from wefax_station.qt.app import fit_to_screen
+        from wefax_station.qt.dialogs import MessageDialog, help_html
+        from wefax_station.qt.widgets import STYLE, STYLE_HAM, FlowLayout
+
+        win.set_presentation("radioamateur", save=False)
+        app.processEvents()
+        st._refresh_vfo_now()
+        lcd = win.vfo.ham.lcd
+        expect(win.vfo.ham.isVisibleTo(win) and not win.vfo.std.isVisibleTo(win), "façade de transceiver affichée")
+        expect(QApplication.instance().styleSheet() == STYLE_HAM and win.spectrum.theme["segmented"], "thème châssis")
+        expect(abs(float(lcd.state.get("freq_khz", 0)) - float(st.radio.actual_freq_khz)) < 0.01
+               and lcd.state.get("band"), "QRG et bande sur l'afficheur")
+        names = [t for t, _on in lcd.annunciators()]
+        expect("CAT" in names and any(n.startswith("AGC") for n in names), "annonciateurs")
+        win.vfo.tick_clock()
+        expect(win.vfo.ham.clock.now is not None, "horloge Z")
+        expect(win.vfo.ham.grab().width() > 0, "dessin de la façade")
+        win.set_presentation("standard", save=False)
+        expect(QApplication.instance().styleSheet() == STYLE and win.vfo.std.isVisibleTo(win), "retour au standard")
+        # barre de boutons : abrégée sur fenêtre étroite, complète sinon
+        win.resize(1000, 700)
+        app.processEvents()
+        compact = win.bar_compact and win.btn_history.text() == "🗂" and "Historique" in win.btn_history.toolTip()
+        win.resize(1700, 950)
+        app.processEvents()
+        expect(compact and not win.bar_compact and win.btn_history.text() == "🗂 Historique", "barre abrégée / complète")
+        # fenêtre trop grande ramenée à l'écran ; boutons qui passent à la ligne
+        d = QDialog(win)
+        d.resize(5000, 4000)
+        fit_to_screen(d)
+        avail = (d.screen() or QApplication.primaryScreen()).availableGeometry()
+        expect(d.width() <= avail.width() and d.height() <= avail.height(), "fenêtre ramenée à l'écran")
+        holder = QWidget()
+        flow = FlowLayout(holder)
+        for i in range(8):
+            flow.addWidget(QPushButton(f"Bouton {i}"))
+        expect(flow.heightForWidth(200) > flow.heightForWidth(2000), "boutons à la ligne")
+        m = MessageDialog("Indices", "ligne\n" * 80, "info", win)
+        expect("ligne" in m.body.toPlainText(), "message long à défilement")
+        html = help_html("Titre", "Intro\n• un\n• deux\nFin [[scan|Scan]]")
+        expect("<li>un</li>" in html and 'href="help:scan"' in html, "aide en paragraphes et listes")
+
+    run("façade radioamateur, barre adaptée à la largeur, fenêtres ramenées à l'écran (2.19.0)", ham_and_screens)
     return out
 
 

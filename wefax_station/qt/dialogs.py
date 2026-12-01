@@ -117,6 +117,58 @@ STATION_COLUMNS = (
 )
 
 
+class MessageDialog(QDialog):
+    """2.19.0 — message long (aide sur les indices, compte rendu…) : texte renvoyé à la ligne, à défilement,
+    fenêtre ramenée à l'écran. Les messages courts gardent la boîte standard du système."""
+
+    ICONS = {"warning": "⚠️", "info": "ℹ️", "error": "⛔"}
+
+    def __init__(self, title, text, kind="info", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(720, 560)
+        lay = QVBoxLayout(self)
+        head = QLabel(f"{self.ICONS.get(kind, '')}  {title}")
+        head.setWordWrap(True)
+        head.setStyleSheet("font-size:12pt; font-weight:bold;")
+        lay.addWidget(head)
+        self.body = QTextBrowser()
+        self.body.setOpenExternalLinks(False)
+        self.body.setPlainText(str(text))
+        lay.addWidget(self.body, 1)
+        bar = QHBoxLayout()
+        bar.addStretch(1)
+        ok = button("OK", self.accept)
+        ok.setDefault(True)
+        bar.addWidget(ok)
+        lay.addLayout(bar)
+
+
+def help_html(title, body, title_color="#ffffff", link_color="#60a5fa"):
+    """Rubrique d'aide en HTML lisible : paragraphes, listes à puces, liens [[rubrique|texte]] ; tout se renvoie
+    à la ligne (rien ne déborde à droite, quelle que soit la largeur de la fenêtre)."""
+    out, items = [], []
+
+    def flush():
+        if items:
+            out.append("<ul style='margin-top:2px; margin-bottom:6px'>" + "".join(f"<li>{i}</li>" for i in items) + "</ul>")
+            items.clear()
+
+    for line in str(body).split("\n"):
+        esc = line.strip().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        esc = re.sub(r"\[\[([^|]+)\|([^]]+)\]\]", rf'<a href="help:\1" style="color:{link_color}">\2</a>', esc)
+        if not esc:
+            flush()
+            continue
+        if esc[:1] in "•–" or esc.startswith("- "):
+            items.append(esc.lstrip("•–- ").strip())
+            continue
+        flush()
+        out.append(f"<p style='margin-top:0; margin-bottom:7px'>{esc}</p>")
+    flush()
+    return f"<h2 style='color:{title_color}; margin-bottom:8px'>{title}</h2>" + "".join(out)
+
+
 class StationTable(QTableWidget):
     def __init__(self, station, parent=None):
         super().__init__(0, len(STATION_COLUMNS), parent)
@@ -311,8 +363,13 @@ class HelpDialog(QDialog):
         self.body = QTextBrowser()
         self.body.setOpenLinks(False)
         self.body.anchorClicked.connect(lambda url: self.show_topic(url.toString().split(":", 1)[-1]))
+        self.body.setLineWrapMode(QTextBrowser.WidgetWidth)
+        self.list.setWordWrap(True)
+        self.list.setSpacing(2)
+        self.list.setMinimumWidth(180)
         split.addWidget(self.list)
         split.addWidget(self.body)
+        split.setStretchFactor(1, 1)
         split.setSizes([260, 740])
         lay.addWidget(split, 1)
         bar = QHBoxLayout()
@@ -344,9 +401,8 @@ class HelpDialog(QDialog):
         if key not in self.topics:
             key = "demarrage"
         title, body = self.topics[key]
-        esc = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        esc = re.sub(r"\[\[([^|]+)\|([^]]+)\]\]", r'<a href="help:\1" style="color:#60a5fa">\2</a>', esc)
-        self.body.setHtml(f"<h2 style='color:#ffffff'>{title}</h2><p>" + esc.replace("\n", "<br>") + "</p>")
+        ham = getattr(self.parent(), "presentation", "standard") == "radioamateur"
+        self.body.setHtml(help_html(title, body, "#ffd28a" if ham else "#ffffff", "#ffb238" if ham else "#60a5fa"))
         self.current = key
         if key in self.keys:
             self.list.blockSignals(True)

@@ -52,7 +52,7 @@ class QuickPanel(QWidget):
         g.addWidget(self.b_att, 0, 3)
         self.filters = QButtonGroup(self)
         for i, (v, label) in enumerate(((1, "FIL1 3k"), (2, "FIL2 2,4k"), (3, "FIL3"))):
-            b = quick(label, "Filtre FI de l'IC-705 en USB-D", checkable=True)
+            b = quick(label, "Filtre FI du poste (USB-D)", checkable=True)
             self.filters.addButton(b, v)
             g.addWidget(b, 1, i)
         self.filters.idClicked.connect(lambda v: (s._on_if_filter_changed(v), self.sync()))

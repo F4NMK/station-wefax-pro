@@ -675,6 +675,7 @@ class StationCoreMixin:
             service_detail=detail,
             quality=quality,
             cat=connected,
+            rx_on=bool(getattr(self, "rx_decoding_active", True)),  # 2.19.0 — voyant RX de la façade
         )
 
     # ------------------------------------------------------------------ télémétrie (bargraphes, spectre BF)

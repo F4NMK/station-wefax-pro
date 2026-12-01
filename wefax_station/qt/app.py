@@ -11,12 +11,15 @@ Lancement : python -m wefax_station.qt
 import os
 import sys
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
+    QDialog,
     QScrollArea,
     QDockWidget,
+    QSizePolicy,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -42,6 +45,8 @@ from wefax_station.qt.view import QtViewMixin
 from wefax_station.qt.widgets import (
     PRESENTATIONS,
     STYLE,
+    STYLE_HAM,
+    THEMES,
     BargraphWidget,
     ChartView,
     OptionChips,
@@ -49,6 +54,45 @@ from wefax_station.qt.widgets import (
     VfoHeader,
 )
 from wefax_station.version import SOFTWARE_BRAND
+
+
+def fit_to_screen(win, ratio_w=0.96, ratio_h=0.92):
+    """2.19.0 — fenêtre jamais plus grande que l'écran (zone utile, barre des tâches exclue) et ramenée dedans."""
+    screen = win.screen() or QApplication.primaryScreen()
+    parent = win.parentWidget()
+    if parent is not None and parent.screen() is not None:
+        screen = parent.screen()
+    if screen is None:
+        return
+    avail = screen.availableGeometry()
+    # listes déroulantes aux libellés très longs : elles ne fixent plus la largeur de la fenêtre
+    for combo in win.findChildren(QComboBox):
+        if combo.minimumSizeHint().width() > 420:
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(28)
+            combo.setMinimumWidth(260)  # sinon la largeur mémorisée de la liste reste imposée
+            combo.updateGeometry()
+    if win.layout() is not None:
+        win.layout().invalidate()
+        win.layout().activate()
+    w = min(win.width(), int(avail.width() * ratio_w))
+    h = min(win.height(), int(avail.height() * ratio_h))
+    if (w, h) != (win.width(), win.height()):
+        win.resize(w, h)
+    g = win.frameGeometry()
+    x = min(max(g.x(), avail.x()), avail.right() - min(g.width(), avail.width()) + 1)
+    y = min(max(g.y(), avail.y()), avail.bottom() - min(g.height(), avail.height()) + 1)
+    if (x, y) != (g.x(), g.y()):
+        win.move(x, y)
+
+
+class ScreenFitter(QObject):
+    """Toute boîte de dialogue qui s'ouvre est ramenée à la taille de l'écran (petits écrans, portables)."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Show and isinstance(obj, QDialog):
+            fit_to_screen(obj)
+        return False
 
 
 class StationWindow(QMainWindow):
@@ -60,6 +104,9 @@ class StationWindow(QMainWindow):
         self.setWindowTitle(f"{SOFTWARE_BRAND} — interface Qt")
         self.dialogs = {}
         self.resize(1400, 900)
+        self._fitter = ScreenFitter(self)
+        if QApplication.instance() is not None:
+            QApplication.instance().installEventFilter(self._fitter)
         central = QWidget()
         lay = QVBoxLayout(central)
         lay.setContentsMargins(6, 6, 6, 6)
@@ -68,7 +115,11 @@ class StationWindow(QMainWindow):
         self.vfo = VfoHeader()
         lay.addWidget(self.vfo)
 
-        bar = QHBoxLayout()
+        # 2.19.0 — barre de boutons : libellés abrégés quand la fenêtre est étroite (bulle = libellé complet)
+        self.bar_widget = QWidget()
+        self.bar_widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        bar = QHBoxLayout(self.bar_widget)
+        bar.setContentsMargins(0, 0, 0, 0)
         self.btn_connect = QPushButton("🔌 Connexion + scan")
         self.btn_rx = QPushButton("[ON] 🟢 Réception WEFAX")
         self.btn_rx.setCheckable(True)
@@ -92,7 +143,15 @@ class StationWindow(QMainWindow):
         for w in (self.lbl_daynight, self.lbl_net, self.lbl_snr):
             w.setObjectName("badge")
             bar.addWidget(w)
-        lay.addLayout(bar)
+        lay.addWidget(self.bar_widget)
+        self.bar_compact = False
+        self.bar_full_text = {}
+        self.bar_short_text = {self.btn_rec: "⏺ REC", self.btn_replay: "▶ WAV", self.btn_history: "🗂",
+                               self.btn_last: "🗺", self.btn_archives: "📂"}
+        for b in (self.btn_connect, self.btn_rx, self.btn_auto, self.btn_rec, self.btn_replay, self.btn_history,
+                  self.btn_last, self.btn_archives):
+            self.bar_full_text[b] = b.text()
+        self.bar_tips = {b: b.toolTip() for b in self.bar_full_text}
 
         consult = QHBoxLayout()
         self.lbl_consult = QLabel("")
@@ -135,12 +194,13 @@ class StationWindow(QMainWindow):
         side.setContentsMargins(0, 0, 4, 0)
         side.setSpacing(4)
         self.lbl_spectrum = QLabel("SPECTRE BF")
-        self.lbl_spectrum.setStyleSheet("color:#93c5fd; font-weight:bold; font-size:8pt;")
+        self.lbl_spectrum.setObjectName("sidetitle")
         side.addWidget(self.lbl_spectrum)
         self.spectrum = SpectrumWidget()
         side.addWidget(self.spectrum, 2)
         tl = QLabel("TÉLÉMÉTRIE")
-        tl.setStyleSheet("color:#93c5fd; font-weight:bold; font-size:8pt;")
+        tl.setObjectName("sidetitle")
+        self.lbl_telemetry = tl
         side.addWidget(tl)
         self.bargraphs = BargraphWidget()
         side.addWidget(self.bargraphs, 3)
@@ -244,6 +304,11 @@ class StationWindow(QMainWindow):
             pass
         if not prefs.get("state"):  # 1re fois : journal bas et compact, la carte garde la place
             self.resizeDocks([self.dock_journal], [140], Qt.Vertical)
+        # 2.19.0 — le téléscripteur ne reste pas ouvert et vide au démarrage : il s'ouvre avec un bulletin
+        arb = getattr(self.station, "hybrid_arbiter", None)
+        if arb is None or arb.active_pipeline != "RTTY":
+            self.dock_teleprinter.hide()
+        fit_to_screen(self, 1.0, 1.0)
         self.side_box.setVisible(bool(prefs.get("panel", True)))
         self.set_presentation(prefs.get("presentation", "standard"), save=False)
         return prefs
@@ -274,10 +339,23 @@ class StationWindow(QMainWindow):
         arb = getattr(self.station, "hybrid_arbiter", None) if self.station else None
         self.vfo.qth = tuple(arb.plan.get("qth", (43.58, 7.02))) if arb is not None else None
         self.vfo.set_presentation(mode)
+        try:
+            self.vfo.callsign = self.station.operator_callsign_var.get().strip().upper() if self.station else ""
+        except Exception:
+            self.vfo.callsign = ""
         self.bargraphs.rename = p["bargraphs"]
+        # 2.19.0 — thème de toute la fenêtre : « standard » marine ou façade de transceiver (radioamateur)
+        theme = THEMES[mode]
+        self.chart.theme = self.spectrum.theme = self.bargraphs.theme = theme
+        qapp = QApplication.instance()
+        if qapp is not None:
+            qapp.setStyleSheet(STYLE_HAM if mode == "radioamateur" else STYLE)
+        self.lbl_telemetry.setText(p["telemetry"])
         self.dock_journal.setWindowTitle(p["journal"])
-        self.btn_connect.setText(p["connect"])
-        self.btn_last.setText(p["last"])
+        self.set_bar_text(self.btn_connect, p["connect"])
+        self.set_bar_text(self.btn_last, p["last"])
+        for w in (self.chart, self.spectrum, self.bargraphs):
+            w.update()
         if hasattr(self, "quick"):
             self.quick.set_presentation(mode)
         for key, a in getattr(self, "presentation_actions", {}).items():
@@ -288,6 +366,44 @@ class StationWindow(QMainWindow):
             self.station._refresh_vfo_now()
             if save:
                 self.save_ui_prefs()
+
+    # ------------------------------------------------------------------ barre de boutons adaptée à la largeur
+    def set_bar_text(self, btn, full):
+        """Libellé complet d'un bouton de la barre ; abrégé si la fenêtre est étroite (complet en bulle d'aide)."""
+        self.bar_full_text[btn] = full
+        self._apply_bar_texts()
+
+    def _short_text(self, btn):
+        p = PRESENTATIONS[self.presentation]
+        if btn is self.btn_connect:
+            return p["connect_short"]
+        if btn is self.btn_rx:
+            return p["rx_on_short"] if btn.isChecked() else p["rx_off_short"]
+        return self.bar_short_text.get(btn, self.bar_full_text.get(btn, btn.text()))
+
+    def _bar_needed_width(self):
+        lay = self.bar_widget.layout()
+        total = lay.spacing() * max(0, lay.count() - 1)
+        for b, full in self.bar_full_text.items():
+            if b.isVisibleTo(self) or b is not self.btn_auto:
+                total += b.fontMetrics().horizontalAdvance(full) + 34
+        for w in (self.lbl_daynight, self.lbl_net, self.lbl_snr):
+            total += w.sizeHint().width()
+        return total
+
+    def _apply_bar_texts(self):
+        compact = self.bar_widget.width() > 0 and self._bar_needed_width() > self.bar_widget.width()
+        self.bar_compact = compact
+        for b, full in self.bar_full_text.items():
+            text = self._short_text(b) if compact else full
+            if b.text() != text:
+                b.setText(text)
+            tip = self.bar_tips.get(b, "")
+            b.setToolTip((f"{full} — {tip}" if tip else full) if compact else tip)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_bar_texts()
 
     def _history_dialog(self):
         from wefax_station.qt.history import HistoryDialog
@@ -729,7 +845,7 @@ class QtStationApp(
 
 def main(argv=None):
     app = QApplication.instance() or QApplication(list(argv or sys.argv))
-    app.setStyleSheet(STYLE)
+    app.setStyleSheet(STYLE)  # remplacé par STYLE_HAM si la présentation « radioamateur » est choisie
     win = StationWindow()
     QtStationApp(win)
     win.show()

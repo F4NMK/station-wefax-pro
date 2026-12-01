@@ -3,9 +3,13 @@
 from datetime import datetime, timezone
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
+
+from wefax_station.qt.ham_panel import STYLE_HAM, HamFacePanel  # noqa: F401  (STYLE_HAM : thème de la fenêtre)
 
 STYLE = """
 QWidget { background: #0b1120; color: #e2e8f0; font-family: 'Segoe UI', 'Noto Sans', sans-serif; font-size: 10pt; }
@@ -27,7 +31,17 @@ QGroupBox#panel::title { subcontrol-origin: margin; left: 6px; padding: 0 3px; }
 QPushButton#quick { font-size: 8pt; padding: 3px 4px; }
 QPushButton#quick:checked { background: #064e3b; border-color: #22d3ee; color: #a5f3fc; }
 QComboBox#quick { font-size: 8pt; }
+QLabel#sidetitle { color: #93c5fd; font-weight: bold; font-size: 8pt; }
+QToolTip { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; padding: 4px; }
 """
+
+# 2.19.0 — couleurs des zones dessinées (spectre, bargraphes, carte) selon la présentation
+THEMES = {
+    "standard": dict(bg="#020617", grid="#18222f", trace="#38bdf8", track="#232f3e", edge="#2e3d4f", value="#e6edf3",
+                     muted="#64748b", zoom="#93c5fd", segmented=False),
+    "radioamateur": dict(bg="#0f1112", grid="#2b2618", trace="#ffb238", track="#1a1c1e", edge="#33393e",
+                         value="#f0d29a", muted="#7f888f", zoom="#ffd28a", segmented=True),
+}
 
 # 2.18.0 — deux présentations : « standard » (par défaut) et « radioamateur » (vocabulaire du trafic : QRG,
 # bande, QTH / locator, S-mètre, copie). Seuls les libellés changent ; le fonctionnement est le même.
@@ -36,6 +50,8 @@ PRESENTATIONS = {
         "freq_unit": "kHz", "utc": "UTC", "bargraphs": {}, "journal": "Journal CAT / audio / scan",
         "connect": "🔌 Connexion + scan", "rx_on": "[ON] 🟢 Réception WEFAX", "rx_off": "[OFF] ⚪ Réception WEFAX",
         "last": "🗺 Dernière carte", "programme": "▶", "next": "Ensuite :",
+        "connect_short": "🔌 Connexion", "rx_on_short": "🟢 Réception", "rx_off_short": "⚪ Réception",
+        "spectrum": "SPECTRE BF", "telemetry": "TÉLÉMÉTRIE",
     },
     "radioamateur": {
         "freq_unit": "kHz QRG", "utc": "UTC (Z)",
@@ -43,6 +59,8 @@ PRESENTATIONS = {
                       "Qualité WEFAX": "Copie WEFAX", "Qualité RTTY": "Copie RTTY"},
         "journal": "Journal CAT / CI-V", "connect": "🔌 CAT + QSY auto", "rx_on": "[ON] 🟢 RX WEFAX",
         "rx_off": "[OFF] ⚪ RX WEFAX", "last": "🗺 Dernier fax", "programme": "QRV ▶", "next": "Puis :",
+        "connect_short": "🔌 CAT", "rx_on_short": "🟢 RX", "rx_off_short": "⚪ RX",
+        "spectrum": "SPECTRE AF", "telemetry": "MESURES",
     },
 }
 
@@ -78,9 +96,20 @@ class VfoHeader(QFrame):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setStyleSheet("QFrame { background: #070b14; } QLabel { background: transparent; }")
+        self.setStyleSheet("QFrame { background: #070b14; } QWidget#vfostd { background: #070b14; } "
+                           "QLabel { background: transparent; }")
         self.setFrameShape(QFrame.NoFrame)
-        lay = QHBoxLayout(self)
+        # 2.19.0 — deux façades : « standard » (self.std) et « radioamateur » (self.ham, façade de transceiver)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.std = QWidget()
+        self.std.setObjectName("vfostd")
+        outer.addWidget(self.std)
+        self.ham = HamFacePanel()
+        self.ham.hide()
+        outer.addWidget(self.ham)
+        lay = QHBoxLayout(self.std)
         lay.setContentsMargins(10, 6, 10, 6)
         lay.setSpacing(14)
 
@@ -155,12 +184,18 @@ class VfoHeader(QFrame):
 
     presentation = "standard"
     qth = None  # (lat, lon) pour le locator de la présentation « radioamateur »
+    callsign = ""  # indicatif de l'opérateur (plaque de la façade radioamateur)
+    digits_css = BIG_DIGITS
+    compact = False
 
     def set_presentation(self, mode):
         self.presentation = mode if mode in PRESENTATIONS else "standard"
         p = PRESENTATIONS[self.presentation]
         self.lbl_khz.setText(p["freq_unit"])
         self.lbl_utc.setText(p["utc"])
+        ham = self.presentation == "radioamateur"
+        self.std.setVisible(not ham)
+        self.ham.setVisible(ham)
 
     def set_programme(self, now_text, next_text):
         p = PRESENTATIONS[self.presentation]
@@ -168,16 +203,45 @@ class VfoHeader(QFrame):
         self.lbl_next.setText(f"{p['next']} {next_text}")
         self.lbl_now.setToolTip(now_text)
         self.lbl_next.setToolTip(next_text)
+        self.ham.set_programme(self.lbl_now.text(), self.lbl_next.text())
+        self.ham.lbl_now.setToolTip(now_text)
+        self.ham.lbl_next.setToolTip(next_text)
 
     def tick_clock(self, now=None):
         now = now or datetime.now(timezone.utc)
         self.lbl_clock.setText(now.strftime("%H:%M:%S"))
+        if self.ham.isVisible():
+            self.ham.tick(now)
+
+    def locator(self):
+        return maidenhead(*self.qth) if self.qth else ""
+
+    def resizeEvent(self, event):
+        """2.19.0 — écran étroit : chiffres et nom de station plus petits, nom complet masqué (bulle d'aide)."""
+        compact = self.width() < 1180
+        if compact != self.compact:
+            self.compact = compact
+            size = 20 if compact else 28
+            self.digits_css = BIG_DIGITS.replace("28pt", f"{size}pt")
+            self.lbl_clock.setStyleSheet(f"color:#7dd3fc; {self.digits_css}")
+            self.lbl_station.setStyleSheet(f"color:#fef3c7; font-size:{14 if compact else 18}pt; font-weight:bold;")
+            self.lbl_name.setVisible(not compact)
+            self.lbl_detail.setVisible(not compact)
+            if getattr(self, "_last_state", None):
+                self.update_state(self._last_state)
+        super().resizeEvent(event)
 
     def update_state(self, st):
+        self._last_state = st
+        self.lbl_station.setToolTip(st.get("name", ""))
+        if self.presentation == "radioamateur":
+            ham_st = dict(st)
+            ham_st["band"] = band_name(st["freq_khz"])
+            self.ham.update_state(ham_st, self.locator(), self.callsign)
         self.lbl_service.setText(st.get("service", "WEFAX"))
         self.lbl_detail.setText(st.get("service_detail", ""))
         self.lbl_freq.setText(f"{st['freq_khz']:,.2f}".replace(",", " "))
-        self.lbl_freq.setStyleSheet(f"color:{LCD if st.get('cat') else '#c58f1c'}; {BIG_DIGITS}")
+        self.lbl_freq.setStyleSheet(f"color:{LCD if st.get('cat') else '#c58f1c'}; {self.digits_css}")
         self.lbl_station.setText(st.get("station", ""))
         self.lbl_name.setText(st.get("name", ""))
         parts = [
@@ -248,7 +312,7 @@ class ChartView(QWidget):
         self.zoom = 1.0  # 1 = carte entière dans la fenêtre
         self.center = QPointF(0.5, 0.5)  # point de la carte au centre de la vue (0-1)
         self._drag = None
-        self.setMinimumSize(320, 200)
+        self.setMinimumSize(320, 150)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setCursor(Qt.OpenHandCursor)
         self.setToolTip("Molette : zoom · glisser : déplacer · double-clic : carte entière")
@@ -343,15 +407,17 @@ class ChartView(QWidget):
             self._img = QImage(a.data, w, h, 3 * w, QImage.Format_RGB888)
         self.update()
 
+    theme = THEMES["standard"]
+
     def paintEvent(self, _event):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#020617"))
+        p.fillRect(self.rect(), QColor(self.theme["bg"]))
         if self._img is not None:
             scale, x0, y0 = self._geometry()
             p.setRenderHint(QPainter.SmoothPixmapTransform, self.zoom < 3.0)
             p.drawImage(QRectF(x0, y0, self._img.width() * scale, self._img.height() * scale), self._img)
             if self.zoom > 1.0:
-                p.setPen(QColor("#93c5fd"))
+                p.setPen(QColor(self.theme["zoom"]))
                 p.setFont(QFont("Segoe UI", 8))
                 p.drawText(QRect(6, 4, 220, 16), Qt.AlignLeft, f"Zoom ×{self.zoom:.1f} · double-clic : carte entière")
         p.end()
@@ -365,6 +431,8 @@ class SpectrumWidget(QWidget):
         self.state = None
         self.setMinimumHeight(96)
 
+    theme = THEMES["standard"]
+
     def set_state(self, state):
         self.state = state
         self.update()
@@ -373,8 +441,9 @@ class SpectrumWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = self.width(), self.height()
-        p.fillRect(self.rect(), QColor("#020617"))
-        p.setPen(QColor("#18222f"))
+        th = self.theme
+        p.fillRect(self.rect(), QColor(th["bg"]))
+        p.setPen(QColor(th["grid"]))
         for frac in (0.25, 0.5, 0.75):
             p.drawLine(0, int(h * frac), w, int(h * frac))
         st = self.state or {}
@@ -386,13 +455,13 @@ class SpectrumWidget(QWidget):
             xs = np.arange(0, w, 2)
             vals = np.interp(xs / float(w) * 3000.0, freqs, psd)
             ys = np.clip(h - (vals - p_min) / (p_max - p_min) * (h - 18), 14, h - 3)
-            pen = QPen(QColor("#38bdf8"))
+            pen = QPen(QColor(th["trace"]))
             pen.setWidthF(1.5)
             p.setPen(pen)
             for i in range(1, len(xs)):
                 p.drawLine(int(xs[i - 1]), int(ys[i - 1]), int(xs[i]), int(ys[i]))
         else:
-            p.setPen(QColor("#64748b"))
+            p.setPen(QColor(th["muted"]))
             p.drawText(self.rect(), Qt.AlignCenter, "pas d'audio du poste")
         small = QFont("Consolas", 7)
         p.setFont(small)
@@ -423,9 +492,11 @@ class BargraphWidget(QWidget):
         self.setMinimumHeight(104)
 
     rename = {}  # 2.18.0 — libellés de la présentation « radioamateur »
+    theme = THEMES["standard"]
+    dimmed = ()  # 2.19.0 — barres du mode inactif (copie RTTY pendant une carte, copie WEFAX pendant un bulletin)
 
     def set_rows(self, rows):
-        rows = [(self.rename.get(r[0], r[0]),) + tuple(r[1:]) for r in (rows or [])]
+        rows = [(self.rename.get(r[0], r[0]),) + tuple(r[1:]) + (r[0] in self.dimmed,) for r in (rows or [])]
         if rows != self.rows:
             self.rows = rows
             self.update()
@@ -433,7 +504,8 @@ class BargraphWidget(QWidget):
     def paintEvent(self, _event):
         p = QPainter(self)
         w, h = self.width(), self.height()
-        p.fillRect(self.rect(), QColor("#020617"))
+        th = self.theme
+        p.fillRect(self.rect(), QColor(th["bg"]))
         if not self.rows:
             p.end()
             return
@@ -447,17 +519,87 @@ class BargraphWidget(QWidget):
         bar_x0 = label_w + 4
         bar_w = max(30, w - bar_x0 - value_w - 6)
         bar_h = max(6, min(14, int(row_h * 0.45)))
-        for i, (title, ratio, value, color, title_color) in enumerate(self.rows):
+        for i, (title, ratio, value, color, title_color, dim) in enumerate(self.rows):
             yc = int(row_h * (i + 0.5))
+            p.setOpacity(0.38 if dim else 1.0)
             p.setFont(f_lab)
             p.setPen(QColor(title_color))
             p.drawText(QRect(2, int(yc - row_h / 2), label_w, int(row_h)), Qt.AlignVCenter | Qt.AlignLeft, title)
-            p.fillRect(bar_x0, yc - bar_h // 2, bar_w, bar_h, QColor("#232f3e"))
-            p.setPen(QColor("#2e3d4f"))
+            p.fillRect(bar_x0, yc - bar_h // 2, bar_w, bar_h, QColor(th["track"]))
+            p.setPen(QColor(th["edge"]))
             p.drawRect(bar_x0, yc - bar_h // 2, bar_w, bar_h)
-            if ratio:
-                p.fillRect(bar_x0, yc - bar_h // 2, int(bar_w * max(0.0, min(1.0, ratio))), bar_h, QColor(color))
+            fill = int(bar_w * max(0.0, min(1.0, ratio or 0.0)))
+            if fill and th["segmented"]:  # barreaux de LED (présentation radioamateur)
+                step = 6
+                for x in range(0, fill - 2, step):
+                    p.fillRect(bar_x0 + 1 + x, yc - bar_h // 2 + 1, min(4, fill - x), bar_h - 1, QColor(color))
+            elif fill:
+                p.fillRect(bar_x0, yc - bar_h // 2, fill, bar_h, QColor(color))
             p.setFont(f_val)
-            p.setPen(QColor("#e6edf3"))
+            p.setPen(QColor(th["value"]))
             p.drawText(QRect(bar_x0 + bar_w + 5, int(yc - row_h / 2), value_w, int(row_h)), Qt.AlignVCenter | Qt.AlignLeft, value)
+        p.setOpacity(1.0)
         p.end()
+
+
+class FlowLayout(QLayout):
+    """2.19.0 — rangée de boutons qui passe à la ligne quand la fenêtre est étroite (petits écrans) au lieu
+    d'imposer sa largeur à toute la fenêtre."""
+
+    def __init__(self, parent=None, spacing=6):
+        super().__init__(parent)
+        self._items = []
+        self.setSpacing(spacing)
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, i):
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i):
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientations(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._do_layout(QRect(0, 0, width, 0), True)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._do_layout(rect, False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for it in self._items:
+            size = size.expandedTo(it.minimumSize())
+        m = self.contentsMargins()
+        return size + QSize(m.left() + m.right(), m.top() + m.bottom())
+
+    def _do_layout(self, rect, test_only):
+        m = self.contentsMargins()
+        r = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        x, y, line_h = r.x(), r.y(), 0
+        sp = self.spacing()
+        for it in self._items:
+            if it.widget() is not None and it.widget().isHidden():
+                continue
+            hint = it.sizeHint()
+            if x + hint.width() > r.right() + 1 and line_h > 0:
+                x, y, line_h = r.x(), y + line_h + sp, 0
+            if not test_only:
+                it.setGeometry(QRect(QPoint(x, y), hint))
+            x += hint.width() + sp
+            line_h = max(line_h, hint.height())
+        return y + line_h - rect.y() + m.bottom()

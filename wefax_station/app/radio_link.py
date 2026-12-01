@@ -705,6 +705,11 @@ class RadioLinkMixin:
             self._auto_rf_gain_obj().reset()
             self._ap_freq = freq
             self._ap_last_present = -1e9
+        epoch = getattr(self.radio, "app_profile_epoch", 0)
+        if epoch != getattr(self, "_ap_profile_epoch", 0):
+            # 2.19.0 — P.AMP posé par un scan ou un contrôle des fréquences : pas un choix de l'opérateur
+            self._ap_profile_epoch = epoch
+            ap.expected_level = int(self.radio.actual_preamp)
         now = time.monotonic()
         snr = self._auto_preamp_snr(mode)
         chart_active = self._auto_preamp_chart_active(mode)

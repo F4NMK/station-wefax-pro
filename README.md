@@ -51,6 +51,13 @@ python station_wefax_pro_qt.py
 
 **Ne pas lancer les deux versions en même temps** : elles se disputeraient le poste et l'entrée audio.
 
+Écran Qt (2.18 – 2.19) : menu **Affichage** (journal, téléscripteur, panneau de droite F8, zoom, présentation),
+zoom à la molette sur la carte, puces d'automatismes et commandes rapides dans le panneau de droite. Présentation
+**« Radioamateur »** : façade de transceiver (afficheur ambré à segments, QRG en MHz, S-mètre à barreaux,
+annonciateurs, voyants RX / TX — TX toujours éteint —, heure Z, indicatif et locator) ; la présentation standard
+reste celle par défaut. Écrans de 1024 × 600 et plus : les fenêtres sont ramenées à l'écran, les boutons
+s'abrègent ou passent à la ligne, les longs messages défilent.
+
 ### Affichage selon la taille de l'écran
 
 * **F9** (ou le bouton « ▴ Tableau de bord ») replie le tableau de bord pour agrandir la carte.

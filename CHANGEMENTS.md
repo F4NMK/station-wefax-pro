@@ -1,3 +1,53 @@
+# Version 2.19.0 (02/12/2026) — présentation radioamateur, écrans de toutes tailles, bulletins RTTY de nuit
+
+Demande de F4NMK (01/12, 23:42) : vérifier la 2.18.0 en service, rendre la présentation radioamateur plus
+« radioamateur », interface professionnelle et lisible quelle que soit la taille de l'écran, aides à jour.
+
+**Constaté sur la 2.18.0 en service (journaux du 01/12, lecture seule)**
+* Cartes : DDH3 reçues complètes à 19:15, 21:16, 21:47 et 22:11 UTC ; plafond du préampli appliqué
+  (P.AMP 0 à S9+21 sur 3855 kHz).
+* **P.AMP automatique mis en pause à tort** : après chaque contrôle des fréquences (20:31, 20:46, 21:25, 21:55),
+  « P.AMP 1 choisi par l'opérateur : automatisme en pause 15 min ». C'était le profil de scan (mesures en
+  P.AMP 1), pas l'opérateur. Corrigé : un réglage posé par l'application ne compte plus comme un choix manuel.
+* **Bulletins RTTY de la soirée ignorés** (21:30, 21:55, 22:15) : la veille avait mesuré DDK2, DDH7 et DDK9 à
+  5-7 % (quelques secondes par fréquence). Un bulletin n'est plus ignoré que si une carte commence dans les
+  6 min ; sinon le poste l'écoute quand même, sur la fréquence la plus basse la nuit (17-07 UTC), la plus haute
+  le jour. Une carte qui commence l'interrompt toujours (cartes prioritaires). Non vérifié en réception réelle.
+
+**Présentation « radioamateur » : façade de transceiver** (Affichage › Présentation)
+* Afficheur LCD ambré dessiné à segments (fantômes visibles comme sur un vrai afficheur) : QRG en MHz
+  (`3.855.00`), ambre pâle sans liaison CAT.
+* Annonciateurs : service, mode, filtre, AGC, P.AMP, ATT, CAT, gain RF ; voyants RX (vert) et TX (toujours
+  éteint : le logiciel n'émet jamais).
+* S-mètre à barreaux gradué S1…S9 +20 +40 +60 ; station, bande, VFO, QTH (locator), copie.
+* Horloge en heure Z à segments, indicatif de l'opérateur (« SWL » s'il n'est pas renseigné), locator.
+* Thème « châssis » de toute la fenêtre : touches caoutchouc, voyant vert sur une touche enclenchée, onglets,
+  menus, tableaux et bulles assortis ; spectre ambré, bargraphes à barreaux de LED.
+* Tout est dessiné à la taille du bandeau : rien à installer, lisible du portable au grand écran.
+
+**Écrans de toutes tailles**
+* Aucune boîte de dialogue ne dépasse l'écran (zone utile, barre des tâches exclue) ; les listes déroulantes aux
+  libellés très longs ne fixent plus la largeur des fenêtres (téléscripteur : 1 412 → 1 228 px sur un écran de
+  1 280 px).
+* Barre de boutons abrégée quand la fenêtre est étroite (icône ou mot court ; bulle = libellé complet) ; bandeau
+  standard compact (chiffres 20 pt, nom de station en bulle) sous 1 180 px. Largeur minimale de la fenêtre :
+  1 229 → 1 009 px.
+* Boutons du téléscripteur qui passent à la ligne ; assistant Winlink dans une zone à défilement (écran de
+  720 px de haut).
+* Longs messages (indices de qualité…) dans une fenêtre à défilement ; le journal n'en garde que la première
+  ligne.
+* Aide : paragraphes et listes à puces, texte renvoyé à la ligne ; guide illustré sans débordement sur mobile.
+
+**Ergonomie**
+* Téléscripteur fermé au démarrage (il s'ouvre au début d'un bulletin) ; copie du mode inactif grisée
+  (Copie RTTY pendant une carte, Copie WEFAX pendant un bulletin).
+* Indicatif et position (locator) relus en continu ; libellé du filtre FI sans nom de poste (universel).
+
+**Aide et guide** : rubriques Interface (version Qt), Image et zoom, Puces d'automatismes, Préampli (plafond par
+bande, scans), Stations texte (bulletins de nuit) mises à jour ; nouvelles rubriques Présentation
+radioamateur, Commandes rapides, Qualité de l'image, Relève par une fréquence sœur. Guide : écran Qt et
+présentation radioamateur (FR / EN), capture d'écran.
+
 # Version 2.18.0 (01/12/2026) — interface Qt repensée ; qualité de l'image et préampli sur les bandes basses
 
 Demandes de F4NMK (01/12 au soir).

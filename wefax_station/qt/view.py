@@ -52,20 +52,39 @@ class QtViewMixin:
         if t is not None:
             t.stop()
 
+    # 2.19.0 — un long message s'affiche dans une fenêtre à défilement (jamais plus grande que l'écran) ; le journal
+    # n'en garde que la première ligne
+    @staticmethod
+    def _log_line(text, limit=160):
+        lines = str(text).strip().splitlines() or [""]
+        first = lines[0]
+        if len(first) > limit:
+            first = first[: limit - 1].rstrip() + "…"
+        return first + (" (…)" if len(lines) > 1 and not first.endswith("…") else "")
+
+    def _show_message(self, kind, title, text):
+        from wefax_station.qt.dialogs import MessageDialog
+
+        if len(str(text)) <= 500 and str(text).count("\n") <= 10:
+            {"warning": QMessageBox.warning, "info": QMessageBox.information, "error": QMessageBox.critical}[kind](
+                self.window, title, text)
+        else:
+            MessageDialog(title, text, kind, self.window).exec()
+
     def notify_warning(self, title, text):
-        self.log_event(f"⚠️ {title} : {text}")
+        self.log_event(f"⚠️ {title} : {self._log_line(text)}")
         if not self.headless:
-            QMessageBox.warning(self.window, title, text)
+            self._show_message("warning", title, text)
 
     def notify_info(self, title, text):
-        self.log_event(f"ℹ️ {title} : {text}")
+        self.log_event(f"ℹ️ {title} : {self._log_line(text)}")
         if not self.headless:
-            QMessageBox.information(self.window, title, text)
+            self._show_message("info", title, text)
 
     def notify_error(self, title, text):
-        self.log_event(f"ERREUR {title} : {text}")
+        self.log_event(f"ERREUR {title} : {self._log_line(text)}")
         if not self.headless:
-            QMessageBox.critical(self.window, title, text)
+            self._show_message("error", title, text)
 
     def ask_yes_no(self, title, text):
         if self.headless:
@@ -197,6 +216,10 @@ class QtViewMixin:
         if w is not None:
             try:
                 st = self.vfo_state()
+                w.vfo.callsign = self.operator_callsign_var.get().strip().upper()
+                arb = getattr(self, "hybrid_arbiter", None)
+                if arb is not None:
+                    w.vfo.qth = tuple(arb.plan.get("qth", (43.58, 7.02)))
                 w.vfo.update_state(st)
                 w.chips.update_state(st)  # 2.18.0 — puces sous les bargraphes
                 if hasattr(w, "quick"):
@@ -214,7 +237,7 @@ class QtViewMixin:
         b = self.window.btn_rx
         b.setChecked(on)
         p = PRESENTATIONS.get(getattr(self.window, "presentation", "standard"), PRESENTATIONS["standard"])
-        b.setText(p["rx_on"] if on else p["rx_off"])
+        self.window.set_bar_text(b, p["rx_on"] if on else p["rx_off"])
 
     def show_display_mode(self, mode):
         self.display_mode = mode
@@ -283,10 +306,19 @@ class QtViewMixin:
         snr = float(getattr(self, "current_snr_db", 0.0) or 0.0)
         w.lbl_snr.setText(f"SNR {snr:+.1f} dB")
         try:
+            # 2.19.0 — la copie du mode inactif est grisée (RTTY pendant une carte, WEFAX pendant un bulletin)
+            arb = getattr(self, "hybrid_arbiter", None)
+            rtty = bool(arb is not None and arb.active_pipeline == "RTTY")
+            w.bargraphs.dimmed = ("Qualité WEFAX",) if rtty else ("Qualité RTTY",)
             w.bargraphs.set_rows(self.quality_rows())
             st = self.spectrum_state()
             w.spectrum.set_state(st)
-            w.lbl_spectrum.setText(st["header"])
+            header = st["header"]
+            from wefax_station.qt.widgets import PRESENTATIONS
+
+            if getattr(w, "presentation", "standard") == "radioamateur":
+                header = header.replace("SPECTRE BF", PRESENTATIONS["radioamateur"]["spectrum"])
+            w.lbl_spectrum.setText(header)
         except Exception as exc:
             self._report_loop_error("télémétrie", exc)
 

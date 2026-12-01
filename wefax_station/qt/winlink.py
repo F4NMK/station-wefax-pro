@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -21,10 +22,12 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QScrollArea,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from wefax_station.qt.dialogs import TextDialog, button, note
@@ -49,7 +52,16 @@ class WinlinkDialog(QDialog):
         self.rows = []
         self.setWindowTitle("Winlink par VARA HF — assistant")
         self.resize(940, 820)
-        lay = QVBoxLayout(self)
+        # 2.19.0 — contenu dans une zone à défilement : l'assistant reste utilisable sur un écran de 720 px
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        content = QWidget()
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+        lay = QVBoxLayout(content)
         head = QHBoxLayout()
         title = QLabel("📮  Winlink par VARA HF")
         title.setStyleSheet("color:#f5c46b; font-size:15pt; font-weight:bold;")

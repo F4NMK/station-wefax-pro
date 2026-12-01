@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS
 from wefax_station.qt.dialogs import button, note
+from wefax_station.qt.widgets import FlowLayout
 from wefax_station.weather.plain_language import clean_raw
 
 PERIODS = (("24 heures", 24), ("3 jours", 72), ("7 jours", 168))
@@ -73,6 +74,8 @@ class TeleprinterDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(QLabel("Émetteur :"))
         self.c_station = QComboBox()
+        self.c_station.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.c_station.setMinimumContentsLength(30)
         self.c_station.activated.connect(self._station_chosen)
         row.addWidget(self.c_station, 1)
         row.addWidget(button("🔍 Chercher la meilleure fréquence", station.start_rtty_scan, "#1d4ed8"))
@@ -141,7 +144,7 @@ class TeleprinterDialog(QDialog):
             bl.addWidget(w, 1)
             texts.addWidget(box)
         ml.addWidget(texts, 1)
-        bar = QHBoxLayout()
+        bar = FlowLayout()  # 2.19.0 — les boutons passent à la ligne sur un petit écran
         self.b_save = button("💾 Archiver le bulletin", self.save_now)
         self.b_clear = button("🧹 Effacer le direct", self.clear_live)
         for b in (self.b_save, self.b_clear, button("🌐 Retraduire", self.translate_now),
@@ -149,7 +152,6 @@ class TeleprinterDialog(QDialog):
                   button("📋 " + station.report_label() + " (1 clic)", self.report),
                   button("? Indices de qualité", self.reliability_help)):
             bar.addWidget(b)
-        bar.addStretch(1)
         ml.addLayout(bar)
         split.addWidget(main)
         side.setMinimumWidth(330)  # 2.17.1 — heure, station et contenu lisibles (colonne trop étroite chez F4NMK)

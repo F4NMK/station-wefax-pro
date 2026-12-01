@@ -4597,6 +4597,88 @@ def test_2180(app, root):
           f"isobare {(out[ring] < 250).mean():.2f} · grain effacé {(out[noise & ~ring] == 255).mean():.2f}")
 
 
+def test_2190(app, root):
+    """2.19.0 — bulletin RTTY écouté la nuit malgré des mesures faibles (s'il n'y a pas de carte), façade
+    radioamateur (QRG en MHz), messages longs : une ligne au journal."""
+    print("2.19.0 — bulletins RTTY de nuit, façade radioamateur, journal des messages")
+    import copy
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.hybrid.scheduler import RttyItem
+
+    arb = app.hybrid_arbiter
+    now = datetime.now(timezone.utc)
+    item = RttyItem(now, now + timedelta(minutes=15), 1, "MED", "Bulletin Méditerranée (essai)")
+    ids = arb.program_station_ids(programs=(1,))
+    saved_entries = copy.deepcopy(arb.prop.entries)
+    saved = (arb.switch_to_rtty_pipeline, arb._next_family_slot, arb.requested_mode, set(arb.done_items),
+             arb.current_item, arb.trigger_rtty_frequency_scan)
+    picked = []
+    try:
+        for i in ids:
+            st = arb._rtty_station(i)
+            arb.prop.update(i, st["freq"], "RTTY", 5, False, source="veille")
+        arb.switch_to_rtty_pipeline = lambda st, reason="": picked.append((st["id"], reason))
+        arb.trigger_rtty_frequency_scan = lambda *a, **k: picked.append(("SCAN", ""))
+        arb.requested_mode = "HYBRIDE"
+        arb._next_family_slot = lambda fam, t: t + timedelta(minutes=3)  # carte dans 3 min
+        arb.start_rtty_item(item, "Essai")
+        skipped = not picked and item.key in arb.done_items
+        arb.done_items.discard(item.key)
+        arb._next_family_slot = lambda fam, t: t + timedelta(minutes=12)  # carte plus tard : elle interrompra
+        arb.start_rtty_item(item, "Essai")
+        listened = bool(picked) and picked[0][0] in ids and "faibles" in picked[0][1]
+    finally:
+        (arb.switch_to_rtty_pipeline, arb._next_family_slot, arb.requested_mode, arb.done_items,
+         arb.current_item, arb.trigger_rtty_frequency_scan) = saved
+        arb.prop.entries = saved_entries
+    check("Bulletin RTTY, mesures à 5 % : ignoré si une carte commence dans les 6 min, écouté sinon (nuit du 01/12)",
+          skipped and listened, f"ignoré={skipped} · écouté={picked[:1]}")
+    r = app.radio
+    saved = (r.actual_preamp, r.actual_freq_khz, r.s_meter_raw, getattr(r, "app_profile_epoch", 0))
+    try:
+        r.actual_freq_khz, r.s_meter_raw = 3855.0, 100
+        app._auto_preamp_tick("WEFAX")
+        ap = app.auto_preamp
+        ap.expected_level, ap.phase, ap.paused_until = 0, "IDLE", -1e9
+        r.actual_preamp = 1  # posé par le profil de scan (contrôle des fréquences)
+        r.app_profile_epoch = saved[3] + 1
+        n0 = getattr(ap, "events_total", 0)
+        app._auto_preamp_tick("WEFAX")
+        new = ap.events[-(getattr(ap, "events_total", 0) - n0):] if getattr(ap, "events_total", 0) > n0 else []
+        after_scan = not any("opérateur" in t for _, t in new)
+        ap.expected_level, ap.phase = 0, "IDLE"
+        r.actual_preamp = 1  # cette fois sans profil : l'opérateur a tourné le bouton
+        n0 = getattr(ap, "events_total", 0)
+        app._auto_preamp_tick("WEFAX")
+        new = ap.events[-(getattr(ap, "events_total", 0) - n0):] if getattr(ap, "events_total", 0) > n0 else []
+        by_operator = any("opérateur" in t for _, t in new)
+    finally:
+        r.actual_preamp, r.actual_freq_khz, r.s_meter_raw, r.app_profile_epoch = saved
+    check("P.AMP posé par un scan : pas pris pour un choix de l'opérateur (pause de 15 min après chaque contrôle le 01/12)",
+          after_scan and by_operator, f"après scan sans pause={after_scan} · réglage manuel détecté={by_operator}")
+    stations = [arb._rtty_station(i) for i in ("DDK2", "DDH7", "DDK9")]
+    if all(stations):
+        night = arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=23))
+        day = arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=12))
+        check("Mesures toutes faibles : la nuit la fréquence la plus basse (DDK2), le jour la plus haute (DDK9)",
+              night == "DDK2" and day == "DDK9", f"nuit {night} · jour {day}")
+    try:
+        from wefax_station.qt.ham_panel import qrg_text
+    except Exception as exc:  # PySide6 absent : la version Tkinter reste testée
+        print(f"   (façade Qt non testée : {exc!r})")
+    else:
+        got = [qrg_text(f) for f in (3855.0, 147.3, 10100.8, 14467.3)]
+        check("QRG de la façade radioamateur en MHz façon poste HF (3.855.00, 0.147.30, 10.100.80)",
+              got == [" 3.855.00", " 0.147.30", "10.100.80", "14.467.30"], str(got))
+        from wefax_station.qt.view import QtViewMixin
+
+        line = QtViewMixin._log_line("Indices de qualité\n" + "détail " * 200)
+        long1 = QtViewMixin._log_line("x" * 400)
+        check("Message long : une seule ligne au journal (le texte complet reste dans la fenêtre)",
+              line == "Indices de qualité (…)" and len(long1) <= 160 and long1.endswith("…"), line)
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4702,6 +4784,7 @@ def main():
             test_2171,
             test_2172,
             test_2180,
+            test_2190,
             test_scan,
             test_ui,
         )

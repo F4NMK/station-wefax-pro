@@ -1519,20 +1519,41 @@ class HybridModeArbiter:
         # 2.8.6 — bulletin DWD ignoré si toutes ses fréquences ont été mesurées muettes récemment : le
         # 17/11 à 02:59, le poste est parti sur DDK9 (9 %) pour un texte illisible et la carte GYA de 03:00
         # a été perdue entière. Les créneaux NAVTEX sont toujours écoutés.
+        weak_listen = False
         if not item.is_navtex:
             ids = self.program_station_ids(programs=(item.program,))
             recent = [self.prop.get(i) for i in ids]
             recent = [e for e in recent if e is not None and e.age_s() <= 45 * 60]
             if recent and len(recent) == len(ids) and max(e.quality for e in recent) < 15:
-                self.done_items.add(item.key)
+                # 2.19.0 — nuit du 01/12 : DDK2, DDH7 et DDK9 mesurés à 5 % par la veille (quelques secondes par
+                # fréquence) et tous les bulletins de la nuit ignorés, alors que DDH7 avait été reçu la nuit
+                # précédente. On n'ignore plus le bulletin que si une carte commence dans les 6 min ; sinon le
+                # poste l'écoute quand même (la mesure courte peut tomber dans un creux de fading) : une carte qui
+                # commence plus tard interrompt le bulletin (cartes prioritaires, règle du 28/11).
+                chart_at = self._chart_during(item)
+                best_q = max(e.quality for e in recent)
+                if chart_at is not None:
+                    self.done_items.add(item.key)
+                    self.app.log_event(
+                        f"⏭️ {item.describe()} ignoré : aucune fréquence du programme audible (meilleure mesure "
+                        f"{best_q} % il y a moins de 45 min) et carte à {chart_at:%H:%M} — les cartes continuent."
+                    )
+                    return
                 self.app.log_event(
-                    f"⏭️ {item.describe()} ignoré : aucune fréquence du programme audible "
-                    f"(meilleure mesure {max(e.quality for e in recent)} % il y a moins de 45 min) — les cartes continuent."
+                    f"📠 {item.describe()} : fréquences mesurées faibles (meilleure {best_q} %), mais aucune carte "
+                    "dans les 6 min — écoute quand même (une carte qui commence l'interrompra)."
                 )
-                return
+                weak_listen = True
+        weak_pick = self._weak_program_pick(ids) if weak_listen else None
         self.current_item = item
         self._item_chars_start = len(self.rtty_raw_buffer or "")
         self._reset_rtty_tracking()
+        if weak_pick is not None:
+            self.switch_to_rtty_pipeline(self._rtty_station(weak_pick), reason=f"{reason} — {weak_pick} : "
+                                         "toutes les mesures sont faibles, fréquence choisie selon l'heure (nuit : la "
+                                         "plus basse ; jour : la plus haute)")
+            self._reset_rtty_tracking()
+            return
         if item.is_navtex:
             st = self._rtty_station(item.program)
             if st is not None:
@@ -1562,6 +1583,33 @@ class HybridModeArbiter:
             self.app.log_event(f"📠 {reason} — mesure des fréquences du programme avant la bascule.")
             self.trigger_rtty_frequency_scan(station_ids=ids)
         self._reset_rtty_tracking()
+
+    def _weak_program_pick(self, ids, now=None):
+        """Toutes les fréquences d'un programme mesurées faibles : la nuit (17-07 UTC) la plus basse passe le mieux,
+        le jour la plus haute (même règle que la relève des cartes DWD)."""
+        stations = [s for s in (self._rtty_station(i) for i in ids) if s is not None]
+        if not stations:
+            return None
+        hour = (now or datetime.now(timezone.utc)).hour
+        night = hour >= 17 or hour < 7
+        pick = min(stations, key=lambda s: s["freq"]) if night else max(stations, key=lambda s: s["freq"])
+        return pick["id"]
+
+    WEAK_BULLETIN_CHART_GAP_S = 6 * 60
+
+    def _chart_during(self, item):
+        """Heure de la prochaine carte de la famille écoutée si elle commence dans les 6 min (le bulletin n'aurait
+        pas le temps d'être reçu), sinon None. En cas de doute (programme illisible), on suppose une carte."""
+        if self.requested_mode == "BULLETINS":
+            return None
+        now = datetime.now(timezone.utc)
+        try:
+            nxt = self._next_family_slot(self.upcoming_wefax_family(), now)
+        except Exception:
+            return item.start
+        if nxt is not None and nxt <= now + timedelta(seconds=self.WEAK_BULLETIN_CHART_GAP_S):
+            return nxt
+        return None
 
     def continue_with_item(self, item, reason):
         """Bulletin d'intérêt suivant juste après un NNNN : on reste sur la même fréquence si c'est le
