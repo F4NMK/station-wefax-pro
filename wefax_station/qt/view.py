@@ -243,8 +243,12 @@ class QtViewMixin:
         w = getattr(self, "window", None)
         if w is None:
             return
-        img = self.raw_wefax_img if getattr(self, "display_mode", "PROCESSED") == "RAW" else self.processed_wefax_img
-        w.chart.set_array(img)
+        if getattr(self, "pin_completed", False) and getattr(self, "completed_rgb", None) is not None:
+            w.chart.set_array(self.completed_rgb)  # consultation : carte archivée ou dernière carte reçue
+        else:
+            img = self.raw_wefax_img if getattr(self, "display_mode", "PROCESSED") == "RAW" else self.processed_wefax_img
+            w.chart.set_array(img)
+        self._qt_consult_banner()
         if self.rx_current_line == 0 and not getattr(self, "is_busy", False):
             w.lbl_busy.setText("🟢 ARMÉ 120 RPM")  # feuille neuve : plus de numéro de ligne de la carte précédente
             w.lbl_busy.setStyleSheet("background:#064e3b; color:#6ee7b7; padding:2px 8px; font-weight:bold;")
@@ -266,14 +270,78 @@ class QtViewMixin:
         pass
 
     def show_live_view(self):
+        self.pin_completed = False
         self.viewing_archived_file = None
         self.refresh_image_view()
 
     def return_to_live_view(self):
+        name = getattr(self, "viewing_archived_file", None)
         self.show_live_view()
+        if name:
+            self.log_event("📡 Nouvelle carte en réception : retour automatique à la vue en direct.")
 
     def view_idle_check(self):
-        pass
+        """Consultation sans action depuis 90 s pendant une réception : retour automatique au direct."""
+        import time as _time
+
+        if not getattr(self, "viewing_archived_file", None) or not getattr(self, "pin_completed", False):
+            return False
+        idle = _time.monotonic() - float(self.__dict__.get("_qt_consult_t0", _time.monotonic()))
+        if self._live_chart_in_progress() and idle >= self.CONSULT_IDLE_RETURN_S:
+            self.log_event(
+                f"📡 Consultation sans action depuis {int(idle)} s pendant une réception "
+                f"(L.{int(self.rx_current_line)}) : retour automatique à la vue en direct."
+            )
+            self.show_live_view()
+            return True
+        self._qt_consult_banner(idle)
+        return False
+
+    def consult_archive(self, path):
+        """Affiche une carte archivée (historique)."""
+        import time as _time
+        from pathlib import Path
+
+        try:
+            meta = self.load_archive(path)
+        except Exception as exc:
+            self.notify_error("Archive", str(exc))
+            return
+        self._qt_consult_t0 = _time.monotonic()
+        self.show_archive_state("Consultation : " + Path(path).name)
+        self.refresh_image_view()
+        return meta
+
+    def consult_last_chart(self):
+        """Affiche la dernière carte complète reçue."""
+        import time as _time
+
+        if getattr(self, "completed_rgb", None) is None:
+            self.notify_info("Dernière carte", "Aucune carte en mémoire ; ouvrir l'historique.")
+            return
+        self.pin_completed = True
+        self.viewing_archived_file = "dernière carte reçue"
+        self._qt_consult_t0 = _time.monotonic()
+        self.refresh_image_view()
+
+    def _qt_consult_banner(self, idle=None):
+        w = getattr(self, "window", None)
+        if w is None:
+            return
+        name = getattr(self, "viewing_archived_file", None) if getattr(self, "pin_completed", False) else None
+        if not name:
+            w.lbl_consult.hide()
+            w.btn_live.hide()
+            return
+        from pathlib import Path
+
+        txt = f"🗂 Consultation : {Path(str(name)).name}"
+        if self._live_chart_in_progress():
+            left = self.CONSULT_IDLE_RETURN_S - int(idle or 0)
+            txt += f" — carte en réception : retour au direct dans {max(0, left)} s"
+        w.lbl_consult.setText(txt)
+        w.lbl_consult.show()
+        w.btn_live.show()
 
     def restore_displayed_chart(self):
         n = int(self.rx_current_line) or len(self.raw_wefax_img)

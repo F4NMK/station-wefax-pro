@@ -149,8 +149,9 @@ préférences, espace de l'opérateur, services (`_init_station_services`), puis
 chargé, que tous les services existent, que les puces et la fermeture fonctionnent, puis rejoue une émission
 WEFAX simulée (canal HF) : START, phasage, STOP, carte enregistrée et fidèle à l'originale.
 
-Pas encore portés (la version Tkinter reste complète) : réglages, historique et table de propagation,
-fenêtre Bulletins & automatisme, éditeur de bulletin, archives et consultation, outils d'image (pente,
+Portés : bandeau du poste, carte, spectre et bargraphes (2.16.1), historique et consultation des cartes
+(2.16.2, `qt/history.py`, logique `app/archive_access.py`). Pas encore portés (la version Tkinter reste
+complète) : réglages, table de propagation, fenêtre Bulletins & automatisme, éditeur de bulletin, outils d'image (pente,
 marge, zone, repérage), aide, fenêtre des sources officielles, lecture des GRIB Winlink. Leurs services
 ne font rien dans l'aperçu Qt (voir `qt/view.py`).
 

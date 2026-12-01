@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from wefax_station.app.archive_access import ArchiveAccessMixin
 from wefax_station.app.audio_recording import AudioRecordingMixin
 from wefax_station.app.chart_stamp import ChartStampMixin
 from wefax_station.app.operator_profile import OperatorProfileMixin
@@ -56,14 +57,18 @@ class StationWindow(QMainWindow):
         self.btn_connect = QPushButton("🔌 Connexion + scan")
         self.btn_rx = QPushButton("[ON] 🟢 Réception WEFAX")
         self.btn_rx.setCheckable(True)
-        self.btn_auto = QPushButton("⟳ Rendre la main à l'automatique")
+        self.btn_auto = QPushButton("⟳ Auto")
         self.btn_auto.setStyleSheet("background:#b45309; color:#fff; font-weight:bold;")
+        self.btn_auto.setToolTip("Rendre la main à l'automatique (choix de station ou pause de l'opérateur en cours)")
         self.btn_auto.setVisible(False)
         self.btn_archives = QPushButton("📂 Dossier des cartes")
         self.btn_rec = QPushButton("⏺ REC")
         self.btn_rec.setCheckable(True)
         self.btn_replay = QPushButton("▶ Rejouer un WAV…")
-        for b in (self.btn_connect, self.btn_rx, self.btn_auto, self.btn_rec, self.btn_replay, self.btn_archives):
+        self.btn_history = QPushButton("🗂 Historique")
+        self.btn_last = QPushButton("🗺 Dernière carte")
+        for b in (self.btn_connect, self.btn_rx, self.btn_auto, self.btn_rec, self.btn_replay, self.btn_history,
+                  self.btn_last, self.btn_archives):
             bar.addWidget(b)
         bar.addStretch(1)
         self.lbl_daynight = QLabel("")
@@ -79,6 +84,16 @@ class StationWindow(QMainWindow):
         self.lbl_programme.setWordWrap(True)
         lay.addWidget(self.lbl_programme)
 
+        consult = QHBoxLayout()
+        self.lbl_consult = QLabel("")
+        self.lbl_consult.setStyleSheet("background:#7c2d12; color:#fed7aa; padding:3px 8px; font-weight:bold;")
+        self.btn_live = QPushButton("📡 Retour au direct")
+        self.btn_live.setStyleSheet("background:#0e7490; color:#fff; font-weight:bold;")
+        consult.addWidget(self.lbl_consult, 1)
+        consult.addWidget(self.btn_live)
+        self.lbl_consult.hide()
+        self.btn_live.hide()
+        lay.addLayout(consult)
         self.chart = ChartView()
         middle = QHBoxLayout()
         middle.addWidget(self.chart, 1)
@@ -149,6 +164,14 @@ class StationWindow(QMainWindow):
         self.btn_archives.clicked.connect(self._open_archives)
         self.btn_rec.clicked.connect(lambda: station._toggle_recording())
         self.btn_replay.clicked.connect(self._replay_dialog)
+        self.btn_history.clicked.connect(self._history_dialog)
+        self.btn_last.clicked.connect(lambda: station.consult_last_chart())
+        self.btn_live.clicked.connect(lambda: station.show_live_view())
+
+    def _history_dialog(self):
+        from wefax_station.qt.history import HistoryDialog
+
+        HistoryDialog(self.station, self).exec()
 
     def _replay_dialog(self):
         from PySide6.QtWidgets import QFileDialog
@@ -193,6 +216,7 @@ class StationWindow(QMainWindow):
 class QtStationApp(
     StationCoreMixin,
     ChartStampMixin,
+    ArchiveAccessMixin,
     AudioRecordingMixin,
     OperatorProfileMixin,
     RadioLinkMixin,

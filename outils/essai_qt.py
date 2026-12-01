@@ -135,6 +135,24 @@ def main():
             if best > 0.9:
                 break
         res["replay"]["corr"] = round(best, 3)
+    # consultation : historique, carte archivée affichée (couleur), retour au direct
+    listing = st.archive_chart_list()
+    res["history"] = len(listing)
+    if listing:
+        from wefax_station.qt.history import chart_row
+
+        res["history_row"] = list(chart_row(*listing[0]))
+        st.consult_archive(listing[0][0])
+        app.processEvents()
+        shown = win.chart._img
+        res["consult"] = (
+            shown is not None and shown.format() == shown.Format.Format_RGB888 and win.lbl_consult.isVisibleTo(win)
+        )
+        if len(sys.argv) > 3:
+            win.grab().save(sys.argv[3])
+        win.btn_live.click()
+        app.processEvents()
+        res["back_to_live"] = not st.pin_completed and not win.lbl_consult.isVisibleTo(win)
     res["loop_errors_after_replay"] = [f"{k[0]}: {k[1]} {k[2]}" for k in getattr(st, "_loop_errors", {})]
     if len(sys.argv) > 2:
         st.refresh_image_view()

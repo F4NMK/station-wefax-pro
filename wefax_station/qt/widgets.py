@@ -154,12 +154,16 @@ class ChartView(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def set_array(self, arr):
+        """Image en niveaux de gris (H×L) ou en couleurs (H×L×3, carte archivée avec son cartouche)."""
         a = np.ascontiguousarray(np.asarray(arr, dtype=np.uint8))
-        if a.ndim != 2 or a.size == 0:
+        if a.size == 0 or a.ndim not in (2, 3) or (a.ndim == 3 and a.shape[2] != 3):
             return
         self._data = a  # QImage ne copie pas : garder le tableau vivant
-        h, w = a.shape
-        self._img = QImage(a.data, w, h, w, QImage.Format_Grayscale8)
+        h, w = a.shape[:2]
+        if a.ndim == 2:
+            self._img = QImage(a.data, w, h, w, QImage.Format_Grayscale8)
+        else:
+            self._img = QImage(a.data, w, h, 3 * w, QImage.Format_RGB888)
         self.update()
 
     def paintEvent(self, _event):

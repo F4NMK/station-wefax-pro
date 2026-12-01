@@ -327,14 +327,6 @@ class CanvasViewMixin:
         self._refresh_canvas()
 
     # ------------------------------------------------------------------ 2.9.2 consultation pendant une réception
-    CONSULT_IDLE_RETURN_S = 90
-
-    def _live_chart_in_progress(self):
-        return (
-            bool(getattr(self, "rx_image_armed", False))
-            and int(getattr(self, "rx_current_line", 0) or 0) >= 5
-            and not getattr(self, "waiting_after_stop", False)
-        )
 
     def _begin_consultation(self, name):
         import time as _time

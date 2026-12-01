@@ -4324,6 +4324,10 @@ def test_2165(app, root):
           rp.get("start") and rp.get("phasing") and rp.get("stop") and rp.get("saved") and rp.get("start_received")
           and (rp.get("lines") or 0) >= 230 and (rp.get("corr") or 0) >= 0.85 and not res["loop_errors_after_replay"],
           str(rp))
+    check("Interface Qt : historique des cartes (heure, station, lignes, fin, \u00e9tat), consultation d'une carte "
+          "archiv\u00e9e en couleurs avec bandeau, puis retour au direct",
+          res.get("history", 0) >= 1 and res.get("consult") and res.get("back_to_live"),
+          str({k: res.get(k) for k in ("history", "history_row", "consult", "back_to_live")}))
 
 
 def test_2111(app, root):

@@ -25,6 +25,7 @@ UI_ATTRS = {"root", "canvas", "stage_badge_widgets", "bulletins_ui", "ui_events"
 APP_LOGIC = [
     "app/station_core.py", "app/radio_link.py", "app/scanner.py", "app/reception.py", "app/spectral_watch.py",
     "app/operator_profile.py", "app/chart_stamp.py", "app/audio_recording.py",
+    "app/archive_access.py",
 ]
 HYB_LOGIC = [
     "hybrid/arbiter.py", "hybrid/scheduler.py", "hybrid/planner.py", "hybrid/observed_programme.py",

@@ -5,6 +5,7 @@ cascade de constructeurs (V2.0 → 2.1 → 2.3 → 2.4 → 2.5 → bandeau → s
 """
 
 import tkinter as tk
+from wefax_station.app.archive_access import ArchiveAccessMixin
 from wefax_station.app.archives import ArchivesMixin
 from wefax_station.app.audio_recording import AudioRecordingMixin
 from wefax_station.app.chart_stamp import ChartStampMixin
@@ -46,6 +47,7 @@ PortableWorkspaceManager.ask_root_folder = staticmethod(ask_portable_root)
 class StationWefaxApp(
     StationCoreMixin,
     ChartStampMixin,
+    ArchiveAccessMixin,
     AudioRecordingMixin,
     LifecycleMixin,
     MenusMixin,

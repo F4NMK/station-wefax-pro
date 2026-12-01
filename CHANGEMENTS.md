@@ -1,3 +1,15 @@
+# Version 2.16.2 (01/12/2026) — interface Qt : historique et consultation des cartes
+
+* **Historique** (bouton « 🗂 Historique ») : cartes du jour UTC, la plus récente d'abord, avec heure, station,
+  nombre de lignes, fin de carte (STOP, perte de signal…) et état (complète / partielle) lus dans la fiche
+  de chaque carte ; double-clic pour l'afficher.
+* **Consultation** : carte archivée affichée en couleurs (avec son cartouche), bandeau orange « Consultation »,
+  bouton « 📡 Retour au direct » ; « 🗺 Dernière carte » affiche la dernière carte complète reçue. Comme
+  dans la version Tkinter, une nouvelle carte qui commence, ou 90 s sans action pendant une réception,
+  ramènent automatiquement à la vue en direct.
+* Socle commun : `app/archive_access.py` (liste des cartes, chargement d'une carte, règle de retour au
+  direct), utilisé aussi par la version Tkinter. Bouton « ⟳ Auto » raccourci (barre de boutons moins large).
+
 # Version 2.16.1 (01/12/2026) — interface Qt : bargraphes de télémétrie et spectre BF
 
 * **Bargraphes** (demande de F4NMK, « il manque mes bargraphes ») : colonne de droite de la fenêtre Qt avec

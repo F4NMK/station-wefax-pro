@@ -38,31 +38,7 @@ class ArchivesMixin:
     def _view_archive(self, path):
         try:
             p = Path(path)
-            stem = p.stem
-            for ending in ("_carte", "_decodee", "_traitee"):
-                if stem.endswith(ending):
-                    stem = stem[: -len(ending)]
-                    break
-            candidate = p.with_name(stem + ".json")
-            self.current_metadata_path = candidate if candidate.exists() else None
-            with Image.open(p) as im:
-                image = np.asarray(im.convert("RGB")).copy()
-            self.completed_rgb = image
-            self.completed_raw = None
-            if candidate.exists():
-                meta = json.loads(candidate.read_text(encoding="utf-8"))
-                decoded = next(
-                    (p.parent / name for name in meta.get("files", []) if "_decodee" in name), None
-                )
-                if decoded and decoded.exists():
-                    with Image.open(decoded) as im:
-                        self.completed_raw = np.asarray(im.convert("L")).copy()
-            if self.completed_raw is None and "_decodee" in p.stem:
-                with Image.open(p) as im:
-                    self.completed_raw = np.asarray(im.convert("L")).copy()
-            self.pin_completed = True
-            # 2.9.0 — mémorisé : une nouvelle carte en réception ramène automatiquement à la vue en direct
-            self.viewing_archived_file = str(p)
+            self.load_archive(p)  # 2.16.2 — app/archive_access.py (commun à Qt)
             self.lbl_archive_state.configure(text="Consultation : " + p.name)
             # 2.9.2 — bandeau visible sur l'image et retour automatique au direct pendant une réception
             if hasattr(self, "_begin_consultation"):
@@ -93,18 +69,10 @@ class ArchivesMixin:
         scroll.pack(side="right", fill="y")
         tree.pack(fill="both", expand=True)
         # 2.11.0 — cartes du jour et cartes partielles (sous-dossier) ; les images techniques sont à part
-        base = Path(self.archive_dir)
-        files = sorted(
-            (
-                p
-                for p in list(base.glob("*.png")) + list((base / "partielles").glob("*.png"))
-                if p.name != "logo_personnalise.png" and not p.name.startswith("reception_en_cours")
-            ),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-        for i, p in enumerate(files):
-            label = p.name + ("   (partielle)" if p.parent.name == "partielles" else "")
+        listing = self.archive_chart_list()  # 2.16.2 — app/archive_access.py
+        files = [p for p, _partial in listing]
+        for i, (p, partial) in enumerate(listing):
+            label = p.name + ("   (partielle)" if partial else "")
             tree.insert("", "end", iid=str(i), values=(label, round(p.stat().st_size / 1024)))
 
         def open_selected(event=None):
