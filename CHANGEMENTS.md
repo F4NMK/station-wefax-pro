@@ -1,3 +1,17 @@
+# Version 2.20.3 (02/12/2026) — restauration réglée ligne par ligne (évanouissement en cours de carte)
+
+F4NMK (14:37) : « la qualité de l'image reçue semble parfaite au départ, puis se dégrade, puis revient nette ».
+Carte DDK6 de 13:25 UTC relue sur son PC : bruit σ = 3 jusqu'à la ligne 240, puis 10 à 19 (évanouissement de
+DDK6) jusqu'à la relève par DDK3 à la ligne 371 (+19 dB). La dégradation vient du signal ; mais la restauration
+réglait sa force sur le bruit MÉDIAN de toute la carte, dominé par les lignes propres :
+* débruitage : force calculée par bande de 64 lignes (avant : une seule force pour la carte, trop faible pour la
+  bande abîmée) ;
+* « Contraste » : décision ligne par ligne (bruit lissé sur 25 lignes) au lieu d'une seule pour la carte —
+  rendu doux sous σ = 4, complet au-dessus de σ = 6,5, fondu progressif entre les deux, sans couture.
+Banc HF (bruit uniforme) inchangé : 0 dB 0,840 ; 10 dB 0,926 → 0,929 ; 30 dB 0,965 → 0,966 ; fading 0,792 → 0,790
+(débruitage seul en fading : 0,588 → 0,609). Sur la carte de F4NMK, la bande abîmée est nettement plus lisible
+avec « Contraste » actif (il était coupé dans ses réglages depuis 13:14).
+
 # Version 2.20.2 (02/12/2026) — correctif : l'interface Qt 2.20 ne s'ouvrait pas sur Windows
 
 Trace relevée chez F4NMK grâce au lanceur 2.20.1 (Python 3.13.13, PySide6 6.12.1) : « Fatal Python error:

@@ -4686,7 +4686,6 @@ def test_2200(app, root):
     from PIL import Image as _Im
 
     from wefax_station.dsp import chart_restore as CR
-    from wefax_station.dsp.engine import WefaxSignalAndImageEngine as WefaxDSPEngine
 
     rng = np.random.default_rng(7)
     base = np.full((240, 600), 235, dtype=np.float32)
@@ -4694,17 +4693,14 @@ def test_2200(app, root):
         base[y : y + 2, :] = 60  # traits fins
     clean = np.clip(base + rng.normal(0, 2.0, base.shape), 0, 255).astype(np.uint8)
     noisy = np.clip(base + rng.normal(0, 16.0, base.shape), 0, 255).astype(np.uint8)
-    eng = WefaxDSPEngine.__new__(WefaxDSPEngine)
-    eng.gentle_mode = None
-    g_clean = eng.gentle_decision(clean)
-    g_noisy = eng.gentle_decision(noisy)
-    mid = np.clip(base + rng.normal(0, 6.0, base.shape), 0, 255).astype(np.uint8)
-    g_hyst = eng.gentle_decision(mid)  # σ mesuré 5,9 : reste « complet » (hystérésis)
-    eng.gentle_mode = True
-    g_hyst2 = eng.gentle_decision(mid)  # … et reste « doux » s'il l'était
-    check("Contraste : rendu doux sur signal propre, complet sur signal bruité, hystérésis entre les deux",
-          g_clean and not g_noisy and not g_hyst and g_hyst2,
-          f"propre={g_clean} bruité={g_noisy} intermédiaire={g_hyst}/{g_hyst2} (σ={eng.last_noise_sigma:.1f})")
+    mixed = np.vstack([clean, noisy])  # propre puis évanouissement (carte DDK6 de F4NMK, 02/12 13:25)
+    w = CR.strong_weight(mixed)
+    out = CR.restore_chart(mixed, None)
+    bg_noisy = float(np.std(out[312:330, :]))  # fond de la moitié bruitée : nettoyé (rendu complet)
+    bg_raw = float(np.std(noisy[72:90, :]))
+    check("Contraste ligne par ligne : doux sur les lignes propres, complet sur les lignes bruitées",
+          float(w[:100].max()) < 0.05 and float(w[-100:].min()) > 0.95 and bg_noisy < bg_raw * 0.5,
+          f"poids propre {w[:100].max():.2f} · bruité {w[-100:].min():.2f} · fond bruité σ {bg_raw:.0f} → {bg_noisy:.0f}")
     soft = CR.restore_chart(clean, None, gentle=True)
     hard = CR.restore_chart(clean, None, gentle=False)
     line_soft = float(soft[20:22].mean())

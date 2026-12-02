@@ -166,12 +166,35 @@ def noise_sigma(u8):
     return 1.4826 * float(np.median(np.abs(f - m)))
 
 
+# 2.20.3 — force du débruitage PAR BANDE de lignes. La force était réglée sur le bruit médian de toute la carte :
+# carte DDK6 de 13:25 UTC chez F4NMK, propre sur 240 lignes puis évanouissement (σ 10 à 19) — la médiane
+# restait celle des lignes propres et la bande abîmée n'était presque pas débruitée (« l'image se dégrade puis
+# redevient nette »). Bruit uniforme (banc HF) : une seule passe, comme avant.
+NLM_BAND = 64
+NLM_MARGIN = 12
+
+
 def denoise_nlm(f):
     u = np.clip(f, 0, 255).astype(np.uint8)
-    h = min(NLM_MAX_H, NLM_K * noise_sigma(u))
-    if h < NLM_MIN_H:
+    h_rows = np.minimum(NLM_MAX_H, NLM_K * row_noise_sigma(u))
+    if float(h_rows.max()) < NLM_MIN_H:
         return f
-    return cv2.fastNlMeansDenoising(u, None, h=float(h), templateWindowSize=5, searchWindowSize=15).astype(np.float32)
+    if float(h_rows.max() - h_rows.min()) < 1.5 or len(u) <= NLM_BAND + 2 * NLM_MARGIN:
+        h = min(NLM_MAX_H, NLM_K * noise_sigma(u))
+        if h < NLM_MIN_H:
+            return f
+        return cv2.fastNlMeansDenoising(u, None, h=float(h), templateWindowSize=5, searchWindowSize=15).astype(np.float32)
+    out = np.asarray(f, dtype=np.float32).copy()
+    n = len(u)
+    for b0 in range(0, n, NLM_BAND):
+        b1 = min(n, b0 + NLM_BAND)
+        h = float(np.mean(h_rows[b0:b1]))
+        if h < NLM_MIN_H:
+            continue
+        s0, s1 = max(0, b0 - NLM_MARGIN), min(n, b1 + NLM_MARGIN)
+        d = cv2.fastNlMeansDenoising(u[s0:s1], None, h=h, templateWindowSize=5, searchWindowSize=15)
+        out[b0:b1] = d[b0 - s0 : b0 - s0 + (b1 - b0)]
+    return out
 
 
 # 2.14.8 — stries de parasites secteur (VMC de l'immeuble chez F4NMK, 2, 4 et 7 MHz). Un moteur ou une
@@ -222,6 +245,30 @@ def cancel_periodic_stripes(f, base_bins=STRIPE_BASE_BINS, win=STRIPE_WINDOW, th
 # chaîne complète reprend l'avantage (0,926 contre 0,907) et sous 6 dB elle est nettement meilleure. Sous
 # GENTLE_SIGMA, on ne fait donc que blanchir le fond papier, sans accentuation ni nettoyage.
 GENTLE_SIGMA = 5.0
+# 2.20.3 — décision LIGNE PAR LIGNE. Carte DDK6 de 13:25 UTC chez F4NMK : propre jusqu'à la ligne 240 (σ = 3),
+# puis évanouissement (σ = 10 à 19) jusqu'à la relève par DDK3 (ligne 371). Une seule décision pour toute la
+# carte (médiane du bruit, dominée par les lignes propres) aurait laissé la bande bruitée sans nettoyage. Le
+# bruit est maintenant mesuré par ligne (lissé sur ROW_WINDOW lignes) et les deux rendus sont fondus : doux
+# sous ROW_SIGMA_LO, complet au-dessus de ROW_SIGMA_HI, mélange progressif entre les deux (pas de couture).
+ROW_SIGMA_LO = 4.0
+ROW_SIGMA_HI = 6.5
+ROW_WINDOW = 25
+
+
+def row_noise_sigma(u8, window=ROW_WINDOW):
+    """Bruit estimé par ligne (même mesure que noise_sigma, lissée sur `window` lignes)."""
+    f = np.asarray(u8, dtype=np.float32)
+    m = cv2.medianBlur(np.asarray(u8, dtype=np.uint8), 3).astype(np.float32)
+    per_row = np.median(np.abs(f - m), axis=1)
+    k = max(1, min(int(window), len(per_row)))
+    smooth = np.convolve(np.pad(per_row, (k // 2, k - 1 - k // 2), mode="edge"), np.ones(k) / k, mode="valid")
+    return 1.4826 * smooth
+
+
+def strong_weight(u8):
+    """Poids du rendu complet par ligne : 0 = doux (ligne propre), 1 = complet (ligne bruitée)."""
+    s = row_noise_sigma(u8)
+    return np.clip((s - ROW_SIGMA_LO) / (ROW_SIGMA_HI - ROW_SIGMA_LO), 0.0, 1.0).astype(np.float32)
 
 
 def soft_paper_tone(f, paper=200.0):
@@ -234,12 +281,18 @@ def soft_paper_tone(f, paper=200.0):
 
 def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, denoise=True, clean=True, gentle=None):
     """Restauration complète. img uint8 (H×W), conf uint8 0..255 ou float 0..1 (même taille) ou None.
-    gentle : rendu doux (fond blanchi seulement) ; None = automatique selon le bruit mesuré (GENTLE_SIGMA)."""
+    gentle : True = rendu doux partout (fond blanchi seulement), False = rendu complet partout,
+    None = automatique ligne par ligne selon le bruit mesuré (voir strong_weight)."""
     a = np.asarray(img, dtype=np.uint8)
     if a.size == 0:
         return a.copy()
-    if gentle is None:
-        gentle = bool(flatten) and noise_sigma(a) < GENTLE_SIGMA
+    weight = None
+    if gentle is None and flatten:
+        weight = strong_weight(a)
+        if float(weight.max()) <= 0.0:
+            gentle = True
+        elif float(weight.min()) >= 1.0:
+            gentle = False
     f = a.astype(np.float32)
     c = None
     if conf is not None:
@@ -261,15 +314,24 @@ def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, den
         f[impulse] = med[impulse]
     if denoise:
         f = denoise_nlm(f)
-    if flatten and gentle:
-        f = soft_paper_tone(flatten_paper(f))
-    elif flatten:
-        f = flatten_paper(f)
-        f = sharpen_anisotropic(f)
-        f = tone_curve(f)
-    out = np.clip(f, 0, 255).astype(np.uint8)
-    if clean and flatten and not gentle:
-        out = clean_background(out)
+    if flatten and gentle is None:  # mélange ligne par ligne des deux rendus
+        paper = flatten_paper(f)
+        soft = soft_paper_tone(paper)
+        hard = np.clip(tone_curve(sharpen_anisotropic(paper)), 0, 255).astype(np.uint8)
+        if clean:
+            hard = clean_background(hard)
+        w = weight[:, None]
+        out = np.clip(soft * (1.0 - w) + hard.astype(np.float32) * w, 0, 255).astype(np.uint8)
+    else:
+        if flatten and gentle:
+            f = soft_paper_tone(flatten_paper(f))
+        elif flatten:
+            f = flatten_paper(f)
+            f = sharpen_anisotropic(f)
+            f = tone_curve(f)
+        out = np.clip(f, 0, 255).astype(np.uint8)
+        if clean and flatten and not gentle:
+            out = clean_background(out)
     if binarize:
         out = cv2.adaptiveThreshold(out, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 25, 10)
     return out

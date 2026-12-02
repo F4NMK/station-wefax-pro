@@ -2,7 +2,7 @@
 
 import math
 import numpy as np
-from wefax_station.dsp.chart_restore import GENTLE_SIGMA, noise_sigma, restore_chart
+from wefax_station.dsp.chart_restore import restore_chart
 import cv2
 from scipy import signal as sp_signal
 from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
@@ -210,27 +210,12 @@ class WefaxSignalAndImageEngine:
             repair=bool(use_fft_notch),
             flatten=bool(use_structure_tensor),
             binarize=bool(use_adaptive_bin),
-            gentle=self.gentle_decision(original) if use_structure_tensor else False,
+            gentle=None,  # 2.20.3 — rendu doux ou complet décidé ligne par ligne (chart_restore.strong_weight)
         )
         proc_score = float(self.evaluate_document_legibility(result))
         self.kept_raw_fallback = False
         self.last_clarity_score = max(proc_score, raw_score)
         return result
-
-    gentle_mode = None  # 2.19.0 — dernier choix rendu doux / complet (hystérésis : pas de bandes en direct)
-
-    def gentle_decision(self, img_u8):
-        """Rendu doux si le bruit mesuré est faible ; hystérésis autour de GENTLE_SIGMA (−0,5 / +1,0 ; σ est mesuré par pas de 1,48) pour que l'aperçu en
-        direct (bandes de 120 lignes) ne passe pas d'un rendu à l'autre à chaque bande."""
-        sigma = noise_sigma(img_u8)
-        if self.gentle_mode is None:
-            self.gentle_mode = sigma < GENTLE_SIGMA
-        elif self.gentle_mode and sigma > GENTLE_SIGMA + 1.0:
-            self.gentle_mode = False
-        elif not self.gentle_mode and sigma < GENTLE_SIGMA - 0.5:
-            self.gentle_mode = True
-        self.last_noise_sigma = sigma
-        return self.gentle_mode
 
     @staticmethod
     def auto_detect_margin_and_slant(img_gray):
