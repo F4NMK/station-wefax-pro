@@ -3,7 +3,7 @@ lecture des fichiers GRIB.
 
 2.8.7 — Station WEFAX ne remplace pas Winlink Express : elle prépare le poste, indique la meilleure
 passerelle à l'heure voulue, rédige la demande Saildocs, puis lit les fichiers reçus et les ajoute au
-dossier météo. Pendant la session, l'application libère le port CI-V et la carte son de l'IC-705
+dossier météo. Pendant la session, l'application libère le port CI-V et la carte son du poste
 (sinon VARA ne peut pas commander l'émission), puis reprend la réception d'un clic.
 """
 
@@ -142,7 +142,7 @@ class WinlinkDeskMixin:
         tv = ttk.Treeview(c1, columns=cols, show="headings", height=4, selectmode="browse")
         for c, w, h in (
             ("call", 100, "Passerelle"),
-            ("freq", 120, "Affichage IC-705"),
+            ("freq", 120, "Affichage du poste"),
             ("band", 60, "Bande"),
             ("dist", 150, "Distance · azimut"),
             ("score", 110, "Liaison prévue"),
@@ -323,7 +323,7 @@ class WinlinkDeskMixin:
                     [
                         ("Le bouton « Connexion à Winlink » va :\n", "amber"),
                         (
-                            f"  • régler l'IC-705 sur {gw['dial_khz']:.1f} kHz USB-D ({gw['call']}) ;\n"
+                            f"  • régler le poste sur {gw['dial_khz']:.1f} kHz USB-D ({gw['call']}) ;\n"
                             "  • mettre la réception météo en pause et libérer le port CI-V et la carte son ;\n"
                             "  • ouvrir Winlink Express s'il est fermé, et copier l'indicatif de la passerelle ;\n"
                             "  • vous afficher ici, pas à pas, quoi faire dans Winlink Express.\n",
@@ -344,13 +344,13 @@ class WinlinkDeskMixin:
                     f"     (ou coller l'indicatif déjà copié — Ctrl+V — dans la case de la passerelle).\n",
                     None,
                 ),
-                (f"  3. Vérifier que l'IC-705 affiche {gw['dial_khz']:.1f} kHz. Écouter 30 s : fréquence libre ?\n", None),
+                (f"  3. Vérifier que le poste affiche {gw['dial_khz']:.1f} kHz. Écouter 30 s : fréquence libre ?\n", None),
                 ("  4. « Start » : VARA appelle la passerelle ; les messages s'échangent tout seuls.\n", None),
-                ("  5. Après « Disconnected », FERMER la fenêtre VARA HF Winlink (elle tient le port de l'IC-705).\n", None),
+                ("  5. Après « Disconnected », FERMER la fenêtre VARA HF Winlink (elle tient le port du poste).\n", None),
                 ("  6. Ici : étape 3.\n\n", None),
                 (
-                    "Pendant l'émission, l'indicateur Po de l'IC-705 doit monter. S'il reste à zéro : "
-                    "SET › Connectors › MOD Input › DATA MOD = USB, et USB MOD Level ≈ 50 %.",
+                    "Pendant l'émission, l'indicateur Po du poste doit monter. S'il reste à zéro : entrée de modulation DATA "
+                    "sur USB (IC-705 / IC-7300 : SET › Connectors › MOD Input › DATA MOD = USB, USB MOD Level ≈ 50 %).",
                     "dim",
                 ),
             ],
@@ -388,7 +388,7 @@ class WinlinkDeskMixin:
                 "Aucun nouveau GRIB. Une réponse Saildocs arrive souvent quelques minutes après la demande : "
                 "elle sera récupérée à la prochaine session (ou vérifiée automatiquement toutes les 10 min)."
             )
-        self._wl_end_lbl.configure(text=msg + "\n▶️ Réception météo reprise : reconnexion de l'IC-705 en cours.")
+        self._wl_end_lbl.configure(text=msg + "\n▶️ Réception météo reprise : reconnexion du poste en cours.")
         self._wl_update_steps()
 
     # ---- petites fenêtres

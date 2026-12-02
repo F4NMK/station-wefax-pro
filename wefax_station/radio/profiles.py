@@ -1,4 +1,4 @@
-"""Profil de réception unique pour les modes WEFAX, RTTY et NAVTEX (IC-705 en CI-V).
+"""Profil de réception unique pour les modes WEFAX, RTTY et NAVTEX (postes Icom en CI-V ; Yaesu : radio/yaesu.py).
 
 Les trois modes sont des signaux à enveloppe constante (FM sur sous-porteuse audio / FSK), écoutés
 en BLU supérieure avec un décalage de cadran de −1,9 kHz : la fréquence publiée tombe à 1900 Hz audio.
@@ -18,7 +18,7 @@ en BLU supérieure avec un décalage de cadran de −1,9 kHz : la fréquence pub
 |                  |                   | suppresseur d'impulsions (WEFAX) et des filtres adaptés (RTTY/NAVTEX)  |
 | Préampli / ATT   | protection        | Seule la surcharge (OVF) est corrigée automatiquement                  |
 
-Filtre plus étroit pour RTTY/NAVTEX : non appliqué automatiquement. Sur l'IC-705, en USB-D, la position
+Filtre plus étroit pour RTTY/NAVTEX : non appliqué automatiquement. Sur les Icom (IC-705, IC-7300…), en USB-D, la position
 du centre d'un filtre étroit dans la bande audio n'est pas garantie à 1900 Hz ; un filtre mal centré
 supprimerait une tonalité. La bande passante réellement obtenue est mesurée sur le bruit à chaque
 changement de fréquence (dsp/passband.py) et journalisée.
@@ -45,10 +45,44 @@ REQUIRED_AUDIO_BAND = {
     "NAVTEX": (1900.0 - 85.0 - 120.0, 1900.0 + 85.0 + 120.0),
 }
 
-# Commandes CI-V (IC-705) du profil, toutes en lecture/écriture de réglages de RÉCEPTION uniquement.
+# Commandes CI-V (Icom) du profil, toutes en lecture/écriture de réglages de RÉCEPTION uniquement.
 CIV_RX_PROFILE = [
     ("AGC FAST", [0x16, 0x12, 0x01]),
     ("NR OFF", [0x16, 0x40, 0x00]),
     ("Notch auto OFF", [0x16, 0x41, 0x00]),
     ("Notch manuel OFF", [0x16, 0x48, 0x00]),
 ]
+
+# 2.21.2 — modèles Icom reconnus d'après leur adresse CI-V par défaut (réglable dans le menu du poste :
+# une adresse modifiée donne « Icom (CI-V 0xXX) »). Tous partagent les commandes utilisées ici : fréquence
+# 03/05, mode 04/06, mode DATA 1A 06 (sauf les plus anciens, qui répondent « NG » sans conséquence : on
+# reste alors en USB, l'audio arrive par la prise arrière ou l'USB), AGC 16 12, préampli 16 02, ATT 11,
+# S-mètre 15 02. Écran de spectre (27 xx) : IC-705, IC-7300, IC-7610, IC-9700, IC-905 notamment ; sans lui,
+# la veille spectrale est simplement inactive (les scans par mesure audio restent disponibles).
+ICOM_MODELS = {
+    0xA4: "IC-705",
+    0x94: "IC-7300",
+    0x98: "IC-7610",
+    0xA2: "IC-9700",
+    0xAC: "IC-905",
+    0x88: "IC-7100",
+    0x8E: "IC-7851",
+    0x7A: "IC-7600",
+    0x80: "IC-7410",
+    0x7C: "IC-9100",
+    0x76: "IC-7200",
+    0x74: "IC-7700",
+    0x6A: "IC-7800",
+    0x70: "IC-7000",
+    0x96: "IC-R8600",
+    0x5A: "IC-R75",
+}
+
+
+def icom_model_name(addr):
+    """Nom du modèle Icom pour une adresse CI-V (« Icom (CI-V 0x5C) » si l'adresse n'est pas celle d'usine)."""
+    try:
+        a = int(addr)
+    except (TypeError, ValueError):
+        return "Icom"
+    return ICOM_MODELS.get(a, f"Icom (CI-V 0x{a:02X})")

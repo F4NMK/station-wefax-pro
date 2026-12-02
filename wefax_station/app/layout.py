@@ -747,7 +747,7 @@ class LayoutMixin:
                 text=msg, bg="#0f291e", fg=UITheme.OK_FG, highlightbackground=UITheme.OK_BG
             )
         elif cat_ok and not aud_ok:
-            msg = "▲ CAT connecté mais Audio USB inactif — Choisir le codec IC-705 dans Réglages"
+            msg = "▲ CAT connecté mais Audio USB inactif — Choisir l'entrée audio USB du poste dans Réglages"
             self.lbl_hw_state25.configure(
                 text=msg, bg="#2e1f0f", fg=UITheme.WARN_FG, highlightbackground=UITheme.WARN_BG
             )

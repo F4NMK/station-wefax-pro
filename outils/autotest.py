@@ -4799,6 +4799,97 @@ def test_2211(app, root):
           f"{before} {after_tk} {after_qt}")
 
 
+def test_2212(app, root):
+    """2.21.2 — mode « Bulletins seulement » : fréquence choisie automatiquement selon le programme, et l'écran ne
+    l'attribue plus à l'opérateur ; compatibilité Icom / Yaesu (voir aussi test_2213)."""
+    print("2.21.2 — mode Bulletins : choix automatique de la fréquence, libellés")
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.hybrid.scheduler import RttyItem
+
+    arb = app.hybrid_arbiter
+    now = datetime.now(timezone.utc)
+    due = RttyItem(now - timedelta(seconds=30), now + timedelta(minutes=12), 1, "MED", "Bulletin Méditerranée (essai)")
+    saved = (arb.start_rtty_item, arb.scheduler.due_item, arb.requested_mode, arb.current_item, arb.active_pipeline,
+             set(arb.done_items), arb.operator_choice, arb.active_rtty_station)
+    started = []
+    try:
+        arb.start_rtty_item = lambda it, reason: (started.append((it.key, reason)), setattr(arb, "current_item", it))
+        arb.scheduler.due_item = lambda st, exclude=(): due if due.key not in exclude and due.key not in st.done_keys else None
+        arb.operator_choice = None
+        arb.requested_mode = "BULLETINS"
+        arb.active_pipeline = "RTTY"
+        arb.current_item = None
+        line_wait, _ = arb.plan_summary()
+        arb._bulletins_mode_step(now, 1e9)
+        auto = bool(started) and started[0][0] == due.key
+        line_item, _ = arb.plan_summary()
+        arb._bulletins_mode_step(now, 1e9)  # créneau en cours : pas de nouvelle bascule
+        once = len(started) == 1
+        arb.current_item = RttyItem(now, now + timedelta(minutes=15), "OPERATEUR", "OPERATEUR", "choix opérateur")
+        line_op, _ = arb.plan_summary()
+    finally:
+        (arb.start_rtty_item, arb.scheduler.due_item, arb.requested_mode, arb.current_item, arb.active_pipeline,
+         arb.done_items, arb.operator_choice, arb.active_rtty_station) = saved
+    check("Mode Bulletins : bulletin suivant pris avec choix automatique de la fréquence, une seule bascule",
+          auto and once, f"{started}")
+    check("Libellés : « choix automatique » pour le programme, « opérateur » seulement pour un choix de station",
+          "automatiquement" in line_wait and "opérateur" not in line_wait and "choix automatique" in line_item
+          and "opérateur" not in line_item and "opérateur" in line_op, f"{line_wait} | {line_item} | {line_op}")
+
+
+def test_2213(app, root):
+    """2.21.2 — postes Icom autres que l'IC-705 (adresse CI-V d'usine différente) et garde-fous Yaesu en liste blanche."""
+    print("2.21.2 — IC-7300 / IC-7610 simulés, garde-fous Yaesu")
+    import wefax_station.radio.controller as C
+    from wefax_station.radio.yaesu import ascii_is_safe, legacy_is_safe
+    from wefax_station.sim.fake_rigs import FakeIcom705, FakePortInfo, FakeSerial
+
+    saved = (C.serial.Serial, C.serial.tools.list_ports.comports)
+    try:
+        C.serial.Serial = FakeSerial
+        results = []
+        for addr, name, port in ((0x94, "IC-7300", "COM4"), (0x98, "IC-7610", "COM9")):
+            rig = FakeIcom705(addr=addr, baud=115200 if addr == 0x98 else 19200)
+            FakeSerial.RIGS = {port: rig}
+            C.serial.tools.list_ports.comports = lambda p=port: [FakePortInfo(p, "Silicon Labs CP210x USB to UART Bridge")]
+            logs = []
+            r = C.UnifiedRadioController(log_callback=logs.append)
+            ok, _p, _b, msg = r.auto_detect_port_and_connect("AUTO (Icom puis Yaesu)")  # adresse réglée : A4 (IC-705)
+            qsy = r.set_wefax_frequency(7880.0, True)
+            tagged = any(f"[{name}]" in m for m in logs) and not any("IC-705" in m for m in logs if "CAT_PROBE" not in m)
+            results.append((name, ok, r.rig_name, qsy, rig.vfo_hz, rig.data_mode, tagged, rig.tx_seen))
+        check("Icom IC-7300 (CI-V 94) et IC-7610 (CI-V 98) trouvés sans régler l'adresse, nommés dans le journal, "
+              "QSY 7878,10 kHz en USB-D, aucune commande d'émission",
+              all(ok and rn == name and qsy and hz == 7878100 and dm == 1 and tg and not tx
+                  for name, ok, rn, qsy, hz, dm, tg, tx in results), f"{results}")
+        rig = FakeIcom705(addr=0x94)
+        FakeSerial.RIGS = {"COM4": rig}
+        C.serial.tools.list_ports.comports = lambda: [FakePortInfo("COM4", "CP210x")]
+        r = C.UnifiedRadioController(log_callback=lambda m: None)
+        r.auto_detect_port_and_connect("AUTO (Icom puis Yaesu)")
+        orig = rig.handle
+
+        def memory_mode(data, baud):  # poste en mode mémoire : la commande 05 est acquittée mais sans effet
+            if b"\x05" in bytes(data)[4:5]:
+                rig.out += bytes([0xFE, 0xFE, 0xE0, rig.addr, 0xFB, 0xFD])
+                return
+            orig(data, baud)
+
+        rig.handle = memory_mode
+        r.set_wefax_frequency(13882.5, True)
+        st = r.param_status.get("frequence", {})
+        check("Icom : fréquence relue différente de la demande signalée (« écart »), pas annoncée confirmée",
+              st.get("status") == "écart", f"{st}")
+    finally:
+        C.serial.Serial, C.serial.tools.list_ports.comports = saved
+    check("Yaesu : liste blanche — réception acceptée, émission, VOX, menus et EEPROM refusés",
+          all(ascii_is_safe(c) for c in ("FA007878100;", "MD0C;", "GT01;", "SM0;", "PA01;", "RA00;", "ID;"))
+          and not any(ascii_is_safe(c) for c in ("TX1;", "MX1;", "VX1;", "BI1;", "EX0301;", "AC002;", "PS0;"))
+          and legacy_is_safe(bytes([0, 0, 0, 0, 0x03])) and not legacy_is_safe(bytes([0, 0, 0, 0, 0x08]))
+          and not legacy_is_safe(bytes([0, 0x55, 0x10, 0, 0xBC])))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4908,6 +4999,8 @@ def main():
             test_2200,
             test_2204,
             test_2211,
+            test_2212,
+            test_2213,
             test_scan,
             test_ui,
         )

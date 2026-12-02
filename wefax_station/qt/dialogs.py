@@ -423,7 +423,7 @@ class AboutDialog(QDialog):
             lay.addWidget(pic)
         for text, style in (
             (f"Station WEFAX PRO {SOFTWARE_VERSION}", "color:#f5c46b; font-size:15pt; font-weight:bold;"),
-            ("Cartes météo WEFAX · bulletins RTTY DWD · NAVTEX\npilotage de l'Icom IC-705 par CI-V", "color:#cbd5e1;"),
+            ("Cartes météo WEFAX · bulletins RTTY DWD · NAVTEX\npilotage des postes Icom (CI-V) et Yaesu (CAT)", "color:#cbd5e1;"),
             ("Conception et développement : Marc — F4NMK\nLe Cannet · Alpes-Maritimes · Provence-Alpes-Côte d'Azur", "color:#e2e8f0;"),
             ("Logiciel portable : tout est enregistré dans le dossier de l'application.\nRepères météo indicatifs : ils "
              "ne remplacent pas les bulletins officiels (Météo-France, CROSS).\nInterface Qt (PySide6, licence LGPL).", "color:#94a3b8; font-size:9pt;"),

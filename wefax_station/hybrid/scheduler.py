@@ -701,7 +701,9 @@ class ReceptionScheduler:
                 ci = self.chart_interrupt(st)
                 if ci is not None:
                     return ci
-                return Decision("STAY", "Créneau d'écoute en cours (NAVTEX ou choix opérateur) : écoute jusqu'à la fin")
+                if st.current_item.program == "OPERATEUR":
+                    return Decision("STAY", "Écoute de la station choisie par l'opérateur : jusqu'à la fin du créneau")
+                return Decision("STAY", "Créneau NAVTEX en cours (choix automatique) : écoute jusqu'à la fin")
             return Decision("GO_WEFAX", "Fin du créneau d'écoute : retour aux cartes")
         # délai de grâce : on arrive 60 s avant l'heure, la boucle de service précède le bulletin
         if st.current_item is not None and st.now < st.current_item.start + timedelta(seconds=90):

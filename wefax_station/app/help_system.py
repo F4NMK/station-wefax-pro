@@ -39,7 +39,7 @@ class HelpMixin:
                     "cmb_baud": ("cat", "Débit série : il doit correspondre à la configuration du poste."),
                     "ent_civ": (
                         "cat",
-                        "Adresse CI-V en hexadécimal. A4 est la valeur par défaut de l’IC-705, mais le poste peut avoir été reconfiguré.",
+                        "Adresse CI-V en hexadécimal. Valeurs d’usine : IC-705 A4, IC-7300 94, IC-7610 98, IC-9700 A2 ; le poste peut avoir été reconfiguré. En AUTO, l’adresse est trouvée seule.",
                     ),
                     "ent_press": (
                         "meteo",

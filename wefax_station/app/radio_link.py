@@ -66,7 +66,7 @@ class RadioLinkMixin:
             if not getattr(self, "_startup_radio_warned", False):
                 self._startup_radio_warned = True
                 self.log_event(
-                    "📮 Après Winlink : l'IC-705 ne répond pas encore (" + str(msg) + "). Si la fenêtre "
+                    "📮 Après Winlink : le poste ne répond pas encore (" + str(msg) + "). Si la fenêtre "
                     "« Vara HF Winlink » est encore ouverte dans Winlink Express, fermez-la : elle garde le port. "
                     "Nouvel essai toutes les 15 s."
                 )

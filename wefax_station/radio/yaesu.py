@@ -19,7 +19,8 @@ Réglages à faire une fois dans le menu du poste (non accessibles en CAT sur to
 """
 
 YAESU_MODELS = {
-    "0241": "FT-450D",
+    "0241": "FT-450",
+    "0244": "FT-450D",
     "0251": "FT-2000",
     "0310": "FT-950",
     "0362": "FTDX5000",
@@ -41,7 +42,12 @@ ASCII_RX_PROFILE = (
 )
 
 LEGACY_MODES = {"USB": 0x01, "DIG": 0x0A}
-TX_FORBIDDEN_ASCII = ("TX", "MX", "AC", "KY", "KS", "PS0")  # émission, VOX, tuner, manipulateur, arrêt
+TX_FORBIDDEN_ASCII = ("TX", "MX", "AC", "KY", "KS", "PS0", "VX", "BI")  # émission, MOX, tuner, manipulateur,
+#                                                                      arrêt, VOX, break-in
+# 2.21.2 — liste blanche : seules les commandes de réception utilisées par le programme partent vers le poste
+# (fréquence, mode, AGC, NR, notch auto, préampli, atténuateur, S-mètre, identification, état). Aucune écriture
+# de menu (EX), aucune commande d'émission, même par erreur de programmation.
+RX_ALLOWED_ASCII = ("FA", "MD", "GT", "NR", "BC", "PA", "RA", "SM", "ID", "IF")
 
 
 def ascii_freq_cmd(freq_hz):
@@ -50,7 +56,9 @@ def ascii_freq_cmd(freq_hz):
 
 def ascii_is_safe(cmd):
     c = cmd.strip().upper()
-    return not any(c.startswith(p) for p in TX_FORBIDDEN_ASCII)
+    if any(c.startswith(p) for p in TX_FORBIDDEN_ASCII):
+        return False
+    return any(c.startswith(p) for p in RX_ALLOWED_ASCII)
 
 
 def parse_ascii_freq(resp):
@@ -83,6 +91,14 @@ def legacy_mode_frame(mode="DIG"):
 
 LEGACY_READ_FREQ = bytes([0x00, 0x00, 0x00, 0x00, 0x03])
 LEGACY_READ_RX = bytes([0x00, 0x00, 0x00, 0x00, 0xE7])
+# 2.21.2 — liste blanche des trames 5 octets : fréquence (01), mode (07), lecture fréquence/mode (03), état
+# réception (E7). Tout le reste est refusé : PTT (08/88), marche/arrêt (0F/8F), et surtout l'écriture
+# d'EEPROM (BC) qui peut dérégler un FT-817.
+LEGACY_ALLOWED = (0x01, 0x07, 0x03, 0xE7)
+
+
+def legacy_is_safe(frame):
+    return bool(frame) and len(frame) == 5 and frame[4] in LEGACY_ALLOWED
 
 
 def parse_legacy_freq(reply):

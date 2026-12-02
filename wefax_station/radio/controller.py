@@ -1,4 +1,4 @@
-"""Contrôleur radio unifié (IC-705 CI-V et autres protocoles)."""
+"""Contrôleur radio unifié : Icom (CI-V : IC-705, IC-7300, IC-7610, IC-9700…) et Yaesu (CAT texte et CAT 5 octets)."""
 
 import threading
 
@@ -6,7 +6,7 @@ from wefax_station.radio import scope as _scope
 import time
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
 from wefax_station.deps import HAS_SERIAL, serial
-from wefax_station.radio.profiles import CIV_RX_PROFILE
+from wefax_station.radio.profiles import CIV_RX_PROFILE, icom_model_name
 from wefax_station.radio.yaesu import (
     ASCII_RX_PROFILE,
     LEGACY_READ_FREQ,
@@ -14,6 +14,7 @@ from wefax_station.radio.yaesu import (
     ascii_freq_cmd,
     ascii_is_safe,
     legacy_freq_frame,
+    legacy_is_safe,
     legacy_mode_frame,
     legacy_smeter_label,
     parse_ascii_freq,
@@ -21,10 +22,14 @@ from wefax_station.radio.yaesu import (
     parse_legacy_freq,
 )
 
+
+# 2.21.2 — adresses CI-V d'usine essayées quand le poste ne répond ni à l'adresse réglée ni à la diffusion
+ICOM_PROBE_ADDRS = (0xA4, 0x94, 0x98, 0xA2, 0xAC, 0x88, 0x8E, 0x7A)
+
 
 class _UnifiedRadioControllerBase:
     PROTOCOLS = [
-        "ICOM CI-V (IC-705 / IC-7300)",
+        "ICOM CI-V (IC-705 / IC-7300 / IC-7610 / IC-9700…)",
         "YAESU CAT ASCII (FT-891 / FT-991A / FT-DX10 / FT-710)",
         "YAESU CAT LEGACY (FT-817 / FT-857 / FT-897)",
         "AUTO (Icom puis Yaesu)",
@@ -69,6 +74,13 @@ class _UnifiedRadioControllerBase:
         self._dial_offset_khz = self.usb_dial_offset_khz  # décalage VFO/porteuse du dernier QSY (2.14.1)
 
     @property
+    def rig_name(self):
+        """2.21.2 — nom du poste relié (modèle lu), « le poste » sinon : pour le journal et les messages."""
+        if "ICOM" in self.protocol and self.port_open:
+            return icom_model_name(self.civ_addr)
+        return self.model_name or ("le poste" if not self.port_open else "Yaesu")
+
+    @property
     def cat_label(self):
         """Libellé court de la liaison CAT pour l'interface."""
         if "ICOM" in self.protocol:
@@ -91,7 +103,7 @@ class _UnifiedRadioControllerBase:
 
     def apply_optimal_wefax_rx_profile(self, filter_idx: int = 1) -> bool:
         """
-        Configure automatiquement le récepteur (IC-705 / Yaesu) avec les réglages
+        Configure automatiquement le récepteur (Icom ou Yaesu) avec les réglages
         les plus optimaux pour la réception de cartes météo WEFAX :
         - Mode USB-D (Data : coupe le micro et route l'audio USB sans coloration)
         - Filtre FI optimal FIL1 (2.4 kHz : englobe 1500..2300 Hz et coupe le bruit hors-bande)
@@ -125,7 +137,7 @@ class _UnifiedRadioControllerBase:
                 self._civ_transaction(cmd)
                 time.sleep(0.02)
             self.log(
-                f"✅ [IC-705] Profil Optimal WEFAX actif : USB-D | {self.actual_filter_str} | AGC FAST | NR/notch OFF | NB conservé"
+                f"✅ [{self.rig_name}] Profil Optimal WEFAX actif : USB-D | {self.actual_filter_str} | AGC FAST | NR/notch OFF | NB conservé"
             )
             return True
 
@@ -231,6 +243,19 @@ class _UnifiedRadioControllerBase:
                     reply, addr = self._extract_civ_reply(raw, None)
                     if reply is not None and addr is not None:
                         return True, addr
+                    # 2.21.2 — adresse CI-V d'usine des autres Icom (IC-7300 0x94, IC-7610 0x98…) : lecture de la
+                    # fréquence seulement ; tous les postes ne répondent pas à l'adresse de diffusion 00
+                    for other in ICOM_PROBE_ADDRS:  # postes récents à port USB (0,6 s au plus)
+                        if other == civ_addr:
+                            continue
+                        temp.reset_input_buffer()
+                        temp.write(bytes([0xFE, 0xFE, other, 0xE0, 0x03, 0xFD]))
+                        temp.flush()
+                        time.sleep(0.08)
+                        reply, addr = self._extract_civ_reply(temp.read(64), other)
+                        if reply is not None:
+                            self.log(f"CAT_PROBE port={port_name} baud={baud} reply=frequency addr=0x{other:02X}")
+                            return True, other
                     self.log(f"CAT_PROBE port={port_name} baud={baud} no_matching_reply raw={raw.hex(' ')}")
                     return False, civ_addr
                 if "YAESU CAT ASCII" in protocol:
@@ -278,9 +303,9 @@ class _UnifiedRadioControllerBase:
                 self.handshake_ok = self.verify_radio_handshake()
                 if self.handshake_ok:
                     if "ICOM" in protocol:
-                        self.model_name = "IC-705 / Icom"
+                        self.model_name = icom_model_name(self.civ_addr)
                         self.log(
-                            f"✅ Liaison CAT vérifiée sur {port} ({baud} bps | CI-V 0x{self.civ_addr:02X})"
+                            f"✅ Liaison CAT vérifiée sur {port} ({baud} bps | {self.model_name}, CI-V 0x{self.civ_addr:02X})"
                         )
                     else:
                         self.log(
@@ -340,6 +365,16 @@ class _UnifiedRadioControllerBase:
             "readback": readback,
             "critical": critical,
         }
+
+    @staticmethod
+    def _civ_freq_hz(reply):
+        """Réponse CI-V 03 (ou 00) : [0x03, 5 octets BCD poids faible d'abord] -> Hz, ou None."""
+        if not reply or len(reply) < 6 or reply[0] not in (0x00, 0x03):
+            return None
+        data = reply[1:6]
+        if any((x & 15) > 9 or (x >> 4) > 9 for x in data):
+            return None
+        return int("".join(f"{x:02x}" for x in reversed(data)))
 
     def _ensure_rx_safe(self, cmd_bytes):
         if not self.tx_guard_enabled:
@@ -424,8 +459,8 @@ class _UnifiedRadioControllerBase:
         """Trame CAT 5 octets FT-817/857/897 (réception uniquement : fréquence, mode, lectures)."""
         if not self.port_open or not self.ser:
             return b""
-        if frame[4] in (0x08, 0x88, 0x0F, 0x8F, 0x2F) and self.tx_guard_enabled:  # PTT, marche/arrêt
-            self.log("⛔ Trame Yaesu d'émission bloquée par le garde-fou réception.")
+        if self.tx_guard_enabled and not legacy_is_safe(frame):  # 2.21.2 — liste blanche (radio/yaesu.py)
+            self.log(f"⛔ Trame Yaesu {bytes(frame).hex(' ')} bloquée par le garde-fou réception.")
             return b""
         with self.lock:
             try:
@@ -505,7 +540,13 @@ class _UnifiedRadioControllerBase:
             bcd = [int(s[8:10], 16), int(s[6:8], 16), int(s[4:6], 16), int(s[2:4], 16), int(s[0:2], 16)]
             rep = self._civ_transaction([0x05] + bcd)
             readback = self._civ_transaction([0x03], wait_s=0.12)
-            if readback is not None:
+            got = self._civ_freq_hz(readback)
+            if got is not None and abs(got - freq_hz) > 20:
+                # 2.21.2 — fréquence relue différente (poste en mémoire, VFO verrouillé…) : signalé, pas masqué
+                self._set_param_status("frequence", "écart", requested=carrier_freq_khz, readback=got, critical=True)
+                self.log(f"⚠️ [{self.rig_name}] QSY demandé {freq_hz / 1000:.2f} kHz, relu {got / 1000:.2f} kHz "
+                         "(poste en mode mémoire ou verrouillé ?)")
+            elif readback is not None:
                 self._set_param_status(
                     "frequence", "confirmé", requested=carrier_freq_khz, readback=readback, critical=True
                 )
@@ -517,9 +558,11 @@ class _UnifiedRadioControllerBase:
             self._civ_transaction([0x1A, 0x06, 0x01, fil_num])
             for _name, cmd in CIV_RX_PROFILE:
                 self._civ_transaction(cmd)
+            if got is not None and abs(got - freq_hz) > 20:
+                return False
             if rep is not None:
                 self.log(
-                    f"✅ [IC-705] QSY confirmé : {self.active_station_id} {carrier_freq_khz:.1f} kHz "
+                    f"✅ [{self.rig_name}] QSY confirmé : {self.active_station_id} {carrier_freq_khz:.1f} kHz "
                     f"(USB-D {self.actual_dial_khz:.2f} kHz | {self.actual_filter_str} | AGC FAST)"
                 )
                 return True
@@ -568,7 +611,7 @@ class _UnifiedRadioControllerBase:
         if "ICOM" in self.protocol:
             self._civ_transaction([0x06, 0x01, fil_idx])
             self._civ_transaction([0x1A, 0x06, 0x01, fil_idx])
-            self.log(f"✅ [IC-705] Filtre FI configuré sur {self.actual_filter_str} en mode USB-D.")
+            self.log(f"✅ [{self.rig_name}] Filtre FI configuré sur {self.actual_filter_str} en mode USB-D.")
 
     def set_preamp(self, level: int) -> int:
         level = max(0, min(2, int(level)))
@@ -589,11 +632,11 @@ class _UnifiedRadioControllerBase:
             if rep_read and len(rep_read) >= 3 and rep_read[0] == 0x16 and rep_read[1] == 0x02:
                 self.actual_preamp = int(rep_read[2])
                 self.log(
-                    f"🔄 [Contre-Réaction IC-705] P.AMP demandé={level} -> État matériel lu={self.actual_preamp}"
+                    f"🔄 [{self.rig_name}] P.AMP demandé={level} -> État matériel lu={self.actual_preamp}"
                 )
             elif rep_set == [0xFB]:
                 self.actual_preamp = level
-                self.log(f"✅ [ACK IC-705] P.AMP={level} confirmé")
+                self.log(f"✅ [{self.rig_name}] P.AMP={level} confirmé")
             return self.actual_preamp
 
         elif "YAESU CAT ASCII" in self.protocol:
@@ -732,7 +775,7 @@ class _UnifiedRadioControllerBase:
                 self.actual_att = rep_read[1] > 0
                 if self.actual_att:
                     self.actual_preamp = 0
-                self.log(f"🔄 [Contre-Réaction IC-705] ATT={'ON' if self.actual_att else 'OFF'} confirmé")
+                self.log(f"🔄 [{self.rig_name}] ATT={'ON' if self.actual_att else 'OFF'} confirmé")
             elif rep_set == [0xFB]:
                 self.actual_att = enable
                 if enable:

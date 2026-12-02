@@ -91,7 +91,7 @@ class WinlinkDialog(QDialog):
         row.addStretch(1)
         v.addLayout(row)
         self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["Passerelle", "Affichage IC-705", "Bande", "Distance · azimut", "Liaison prévue", "Mode"])
+        self.table.setHorizontalHeaderLabels(["Passerelle", "Affichage du poste", "Bande", "Distance · azimut", "Liaison prévue", "Mode"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -184,7 +184,7 @@ class WinlinkDialog(QDialog):
             else:
                 self.t_steps.setPlainText(
                     "Le bouton « Connexion à Winlink » va :\n"
-                    f"  • régler l'IC-705 sur {gw['dial_khz']:.1f} kHz USB-D ({gw['call']}) ;\n"
+                    f"  • régler le poste sur {gw['dial_khz']:.1f} kHz USB-D ({gw['call']}) ;\n"
                     "  • mettre la réception météo en pause et libérer le port CI-V et la carte son ;\n"
                     "  • ouvrir Winlink Express s'il est fermé, et copier l'indicatif de la passerelle ;\n"
                     "  • vous afficher ici, pas à pas, quoi faire dans Winlink Express.\n\n"
@@ -197,12 +197,12 @@ class WinlinkDialog(QDialog):
             "  1. En haut, liste « Open Session » : choisir « Vara HF Winlink », puis « Open Session ».\n"
             f"  2. Fenêtre VARA HF Winlink › « Channel Selection » : double-cliquer {gw['call']}\n"
             "     (ou coller l'indicatif déjà copié — Ctrl+V — dans la case de la passerelle).\n"
-            f"  3. Vérifier que l'IC-705 affiche {gw['dial_khz']:.1f} kHz. Écouter 30 s : fréquence libre ?\n"
+            f"  3. Vérifier que le poste affiche {gw['dial_khz']:.1f} kHz. Écouter 30 s : fréquence libre ?\n"
             "  4. « Start » : VARA appelle la passerelle ; les messages s'échangent tout seuls.\n"
-            "  5. Après « Disconnected », FERMER la fenêtre VARA HF Winlink (elle tient le port de l'IC-705).\n"
+            "  5. Après « Disconnected », FERMER la fenêtre VARA HF Winlink (elle tient le port du poste).\n"
             "  6. Ici : étape 3.\n\n"
-            "Pendant l'émission, l'indicateur Po de l'IC-705 doit monter. S'il reste à zéro : SET › Connectors › "
-            "MOD Input › DATA MOD = USB, et USB MOD Level ≈ 50 %."
+            "Pendant l'émission, l'indicateur Po du poste doit monter. S'il reste à zéro : entrée de modulation DATA sur "
+            "USB (IC-705 / IC-7300 : SET › Connectors › MOD Input › DATA MOD = USB, USB MOD Level ≈ 50 %)."
         )
 
     # ---------------------------------------------------------------- actions

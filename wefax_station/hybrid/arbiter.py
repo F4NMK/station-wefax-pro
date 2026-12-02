@@ -516,6 +516,35 @@ class HybridModeArbiter:
             pass
         self.app.rx_sample_accumulator = np.zeros(0, dtype=np.float32)
 
+    def _bulletins_mode_step(self, now, mono):
+        """2.21.2 — mode « Bulletins seulement » : la fréquence suit le programme des bulletins, comme en mode
+        HYBRIDE (choix AUTOMATIQUE de la meilleure fréquence du programme), sans les cartes. Auparavant le poste
+        restait sur la dernière station écoutée et l'écran annonçait « écoute choisie par l'opérateur » (F4NMK,
+        02/12 : NAVTEX 518 kHz gardé en mode Bulletins)."""
+        if self.manual_hold_active(mono) or self.active_pipeline != "RTTY":
+            return
+        cur = self.current_item
+        text_active = (mono - self.rtty_last_text_mono) < 30.0
+        if cur is not None and (now < cur.end + timedelta(minutes=1) or text_active):
+            return  # créneau en cours (bulletin ou écoute choisie par l'opérateur) : écoute jusqu'à la fin
+        if text_active:
+            return
+        self.scheduler.rtty_enabled = True
+        st = ScheduleState(now=now, pipeline="RTTY", chart_drawing=False, seconds_since_chart=float("inf"),
+                           rtty_text_active=False, rtty_service_s=0.0, rtty_no_signal_s=0.0, rtty_end_marker=False,
+                           done_keys=tuple(self.done_items), is_day=self._is_day(now))
+        nxt = self.scheduler.due_item(st, exclude=((cur.key,) if cur is not None else ()))
+        if nxt is None:
+            return  # entre deux bulletins : on reste à l'écoute de la dernière fréquence
+        if cur is not None:
+            self.done_items.add(cur.key)
+            try:
+                self._record_text_station_result(cur)
+            except Exception:
+                pass
+        self.app.log_event(f"🤖 AUTOMATISME [BULLETINS] {nxt.describe()} : choix automatique de la fréquence.")
+        self.start_rtty_item(nxt, "Mode Bulletins : bulletin suivant")
+
     def set_requested_mode(self, mode: str, user_initiated: bool = True):
         if mode not in self.MODES:
             return
@@ -526,7 +555,12 @@ class HybridModeArbiter:
         self.app.log_event(f"🎛️ Mode d'exploitation : {prev} -> {mode}")
 
         if mode == "BULLETINS":
+            self.current_item = None  # 2.21.2 — la fréquence suivra le programme des bulletins (automatique)
             self.switch_to_rtty_pipeline(reason="Mode BULLETINS RTTY sélectionné")
+            try:
+                self._bulletins_mode_step(datetime.now(timezone.utc), time.monotonic())
+            except Exception as exc:
+                self.app.log_event(f"Mode Bulletins : {exc!r}")
         elif mode == "WEFAX":
             self.switch_to_wefax_pipeline(reason="Mode CARTES WEFAX sélectionné")
         elif mode == "RELECTURE":
@@ -1214,6 +1248,7 @@ class HybridModeArbiter:
 
         if self.requested_mode == "BULLETINS":
             self.current_activity = "RECEPTION_RTTY"
+            self._bulletins_mode_step(now, mono)
             return
 
         if self.active_pipeline == "RTTY":
@@ -1398,7 +1433,15 @@ class HybridModeArbiter:
             cur = "Veille de propagation en cours"
         elif self.active_pipeline == "RTTY":
             st = self.active_rtty_station
-            what = self.current_item.label if self.current_item else "écoute choisie par l'opérateur"
+            it = self.current_item
+            if it is not None and it.program == "OPERATEUR":
+                what = "station choisie par l'opérateur"
+            elif it is not None:
+                what = f"{it.label} · choix automatique"
+            elif self.requested_mode == "BULLETINS":
+                what = "mode Bulletins : en attente du bulletin suivant (fréquence choisie automatiquement)"
+            else:
+                what = "écoute en cours"
             cur = f"RTTY {st['id']} {st['freq']:.1f} kHz · {what}"
         else:
             lines = int(getattr(self.app, "rx_current_line", 0))

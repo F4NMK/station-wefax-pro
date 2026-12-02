@@ -103,7 +103,7 @@ class SettingsDialog(QDialog):
         s = self.station
         page = QWidget()
         lay = QVBoxLayout(page)
-        box = QGroupBox("🔌 Poste HF (IC-705 / Yaesu) et entrée audio USB")
+        box = QGroupBox("🔌 Poste HF (Icom / Yaesu) et entrée audio USB")
         g = QGridLayout(box)
         g.addWidget(button("▶ AUTO-CONNEXION (CAT + USB-D + audio)", s._run_auto_detect_cat_and_audio, "#1d4ed8"), 0, 0, 1, 3)
         self.b_cat = toggle("Liaison CAT", s.radio.port_open, s._toggle_manual_cat)
@@ -139,7 +139,7 @@ class SettingsDialog(QDialog):
         self._fill_audio()
         self.c_audio.activated.connect(lambda _i: self._audio_chosen())
         g.addWidget(self.c_audio, 4, 1, 1, 2)
-        g.addWidget(button("🎙️ Auto IC-705", lambda: (s._auto_connect_ic705_audio(), self._fill_audio())), 4, 3)
+        g.addWidget(button("🎙️ Audio du poste", lambda: (s._auto_connect_ic705_audio(), self._fill_audio())), 4, 3)
         lay.addWidget(box)
 
         box = QGroupBox("🛡️ Étage RF et filtre FI (USB-D, AGC FAST)")

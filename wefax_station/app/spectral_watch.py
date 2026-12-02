@@ -82,8 +82,8 @@ class SpectralWatchMixin:
                     )
                 else:
                     why = (
-                        "aucune donnée de spectre reçue (vérifier sur l'IC-705 : SET › Connectors › CI-V : "
-                        "« CI-V USB Port » et la sortie des données de l'écran)"
+                        "aucune donnée de spectre reçue (le poste n'a pas d'écran de spectre en CI-V, ou sa sortie est coupée ; IC-705 / IC-7300 : "
+                        "SET › Connectors › CI-V, « CI-V USB Port » et sortie des données de l'écran)"
                     )
                 self.log_event(f"🔭 Veille spectrale arrêtée après {SPECTRAL_MAX_FAILS} essais : {why}. La réception n'est pas affectée.")
             return

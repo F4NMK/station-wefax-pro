@@ -152,7 +152,7 @@ class TeleprinterPanelMixin:
         ).pack()
         tk.Label(
             win,
-            text="Cartes météo WEFAX · bulletins RTTY DWD · NAVTEX\npilotage de l'Icom IC-705 par CI-V",
+            text="Cartes météo WEFAX · bulletins RTTY DWD · NAVTEX\npilotage des postes Icom (CI-V) et Yaesu (CAT)",
             bg="#0b1220",
             fg="#cbd5e1",
             font=("Segoe UI", 10),

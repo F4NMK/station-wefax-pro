@@ -248,9 +248,13 @@ class OperatorProfileMixin:
             rf = cfg.get("radio_hf", {})
             if rf:
                 cat = {}
-                if rf.get("protocol") in UnifiedRadioController.PROTOCOLS:
-                    cat["protocol"] = rf["protocol"]
-                    self.radio.protocol = rf["protocol"]
+                proto = rf.get("protocol")
+                if proto and proto not in UnifiedRadioController.PROTOCOLS:
+                    # 2.21.2 — libellé d'une version antérieure (« ICOM CI-V (IC-705 / IC-7300) ») : même famille
+                    proto = next((p for p in UnifiedRadioController.PROTOCOLS if p.split(" (")[0] == proto.split(" (")[0]), None)
+                if proto in UnifiedRadioController.PROTOCOLS:
+                    cat["protocol"] = proto
+                    self.radio.protocol = proto
                 if rf.get("port"):
                     cat["port"] = rf["port"]
                 if rf.get("baud"):

@@ -110,14 +110,14 @@ def diagnose(info, cat_port=None):
                 "BLOQUANT",
                 "VARA HF n'a pas de carte son choisie (entrée ou sortie vide) : il ne peut ni écouter ni émettre.",
                 "Dans VARA HF : Settings › Soundcard. Entrée « Microphone (USB Audio CODEC) », sortie "
-                "« Haut-parleurs (USB Audio CODEC) » — ce sont l'entrée et la sortie USB de l'IC-705.",
+                "« Haut-parleurs (USB Audio CODEC) » — ce sont l'entrée et la sortie USB du poste.",
             )
         )
     elif "USB" not in (sin + sout).upper() and "CODEC" not in (sin + sout).upper():
         out.append(
             (
                 "ATTENTION",
-                f"Carte son de VARA : « {sin} » / « {sout} » — ce n'est pas l'audio USB de l'IC-705.",
+                f"Carte son de VARA : « {sin} » / « {sout} » — ce n'est pas l'audio USB du poste.",
                 "Choisir « USB Audio CODEC » en entrée et en sortie.",
             )
         )
@@ -131,17 +131,17 @@ def diagnose(info, cat_port=None):
         out.append(
             (
                 "ATTENTION",
-                f"Commande d'émission de VARA sur {cport} à {baud} bauds, alors que l'IC-705 est relié sur {cat_port}.",
-                f"Dans VARA HF : Settings › PTT. Choisir CAT, Icom, port {cat_port}, adresse A4, même vitesse "
-                "que dans Station WEFAX. Ou plus simple : PTT « VOX » avec le réglage USB SEND de l'IC-705.",
+                f"Commande d'émission de VARA sur {cport} à {baud} bauds, alors que le poste est relié sur {cat_port}.",
+                f"Dans VARA HF : Settings › PTT. Choisir CAT, Icom, port {cat_port}, adresse CI-V du poste (IC-705 : A4, IC-7300 : 94), même vitesse "
+                "que dans Station WEFAX. Ou plus simple : PTT « VOX » avec le réglage USB SEND du poste.",
             )
         )
     elif via and not icom and "ICOM" not in ini.get("PTT", "Rig", fallback="").upper():
         out.append(
             (
                 "ATTENTION",
-                "Adresse CI-V de l'IC-705 non renseignée dans VARA.",
-                "Settings › PTT : adresse Icom A4.",
+                "Adresse CI-V du poste non renseignée dans VARA.",
+                "Settings › PTT : adresse CI-V du poste (IC-705 : A4, IC-7300 : 94, IC-7610 : 98).",
             )
         )
     else:
@@ -161,7 +161,7 @@ def diagnose(info, cat_port=None):
                 (
                     "ATTENTION",
                     "Le journal de VARA signale une carte son absente au démarrage.",
-                    "Brancher l'IC-705 (USB) AVANT de lancer VARA, puis vérifier Settings › Soundcard.",
+                    "Brancher le poste (USB) AVANT de lancer VARA, puis vérifier Settings › Soundcard.",
                 )
             )
     except OSError:

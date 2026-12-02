@@ -1,6 +1,6 @@
 # Station WEFAX Pro 2.11.x
 
-Décodeur WEFAX 120 RPM piloté en CI-V (IC-705), réception RTTY/NAVTEX, archives et bulletin.
+Décodeur WEFAX 120 RPM piloté par CAT (Icom CI-V : IC-705, IC-7300, IC-7610, IC-9700… ; Yaesu), réception RTTY/NAVTEX, archives et bulletin.
 Cette version est **modulaire** : il n'y a plus de fragments à réassembler ni de script de construction.
 On lance directement le programme.
 
@@ -66,7 +66,7 @@ s'abrègent ou passent à la ligne, les longs messages défilent.
 
 * **F9** (ou le bouton « ▴ Tableau de bord ») replie le tableau de bord pour agrandir la carte.
 * **F11** bascule en plein écran, **Échap** en sort. Les mêmes commandes sont dans le menu **Affichage**.
-* Au démarrage, si l'IC-705 est éteint, l'application patiente et réessaie toutes les 15 s, puis lance
+* Au démarrage, si le poste est éteint, l'application patiente et réessaie toutes les 15 s, puis lance
   le scan des fréquences dès que la radio répond.
 
 ### Plan de réception, fréquences et bulletin (2.8)
@@ -83,7 +83,7 @@ s'abrègent ou passent à la ligne, les longs messages défilent.
 * **Lecture en clair** : fenêtre RTTY, bulletin et rapport ADRASEC commencent par « ce qu'il faut
   retenir » pour votre position (Réglages › Plan de réception) : concerné ou non, niveau 🟢🟡🟠🔴,
   heures de Paris, vent en km/h et état de la mer en mots ; le texte original est en annexe.
-* **Radios** : Icom IC-705 / IC-7300 (CI-V) et Yaesu (CAT ASCII : FT-991A, FT-891, FT-710, FTDX10,
+* **Radios** : Icom IC-705, IC-7300, IC-7610, IC-9700, IC-905… (CI-V, adresse trouvée seule) et Yaesu (CAT ASCII : FT-991A, FT-891, FT-710, FTDX10,
   FTDX101… ; CAT 5 octets : FT-817/818/857/897). « AUTO » essaie Icom puis Yaesu. Sur Yaesu, régler une
   fois dans le menu du poste la source audio DATA vers l'USB (FT-817/857/897 : DIG MODE = USER-U).
 

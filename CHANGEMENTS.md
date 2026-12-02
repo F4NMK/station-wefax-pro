@@ -1,3 +1,34 @@
+# Version 2.21.2 (02/12/2026) — mode Bulletins automatique, postes Icom et Yaesu, aides non centrées sur l'IC-705
+
+Demandes de F4NMK (02/12, 23:27).
+
+**Mode « Bulletins seulement »** : le poste restait sur la dernière station écoutée et l'écran affichait
+« écoute choisie par l'opérateur » alors que personne n'avait choisi (relu sur le PC de F4NMK : NAVTEX 518 kHz
+gardé). La fréquence suit désormais le programme des bulletins, avec le même choix automatique qu'en mode
+HYBRIDE. Libellés : « choix automatique » pour un bulletin du programme, « station choisie par l'opérateur »
+seulement après un choix dans le tableau des stations ; journal : « Créneau NAVTEX en cours (choix automatique) ».
+
+**Postes Icom** : l'adresse CI-V d'usine des Icom récents est essayée seule (IC-7300 94, IC-7610 98, IC-9700 A2,
+IC-905 AC, IC-7100 88, IC-7851 8E, IC-7600 7A) : plus besoin de la saisir. Le modèle reconnu est nommé dans le
+journal (« [IC-7300] QSY confirmé ») au lieu de « [IC-705] » pour tout Icom. La fréquence relue après un QSY est
+comparée à la demande : un écart (poste en mode mémoire, verrouillé) est signalé au lieu d'être annoncé confirmé.
+Un réglage de protocole enregistré par une version antérieure est repris.
+
+**Postes Yaesu** : garde-fou en liste blanche — seules les commandes de réception utilisées partent vers le poste
+(fréquence, mode, CAG, NR, notch, préampli, atténuateur, S-mètre, identifiant). VOX, break-in, écriture de menu
+et, sur FT-817/857/897, écriture d'EEPROM sont refusés en plus de l'émission. FT-450D reconnu (ID 0244).
+
+**Textes** : réglages, assistant Winlink, diagnostic VARA, messages du journal et à-propos parlent « du poste »
+et non plus de l'IC-705 (exemples Icom et Yaesu donnés côte à côte). Aide « Postes compatibles et liaison
+CAT / CI-V » réécrite (modèles, réglages par marque, ce que le programme règle, réception sans CAT, ce qui a été
+essayé en réel ou sur simulateur) ; Démarrage et Winlink revus ; guide : autres Icom, liste blanche, réception
+sans CAT ; README.
+
+Essais : IC-7300 et IC-7610 simulés (adresse trouvée, QSY, USB-D, aucune commande d'émission), écart de
+fréquence relue, liste blanche Yaesu. Seul l'IC-705 a été essayé sur un vrai poste.
+
+Audit du traitement du signal et de l'ergonomie : rapport séparé (axes d'amélioration et feuille de route).
+
 # Version 2.21.1 (02/12/2026) — façade retouchée, journal et téléscripteur côte à côte, interface au démarrage
 
 Demandes de F4NMK (02/12, 20:29).

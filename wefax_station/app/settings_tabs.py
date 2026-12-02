@@ -14,7 +14,7 @@ class SettingsTabsMixin:
     def _build_tab_radio(self, parent):
         f_cat = tk.LabelFrame(
             parent,
-            text=" 🔌 Transceiver HF & Entrée Audio USB (IC-705 / Yaesu) ",
+            text=" 🔌 Poste HF (Icom / Yaesu) & entrée audio USB ",
             bg="#0f172a",
             fg="#38bdf8",
             font=("Segoe UI", 8, "bold"),
@@ -28,7 +28,7 @@ class SettingsTabsMixin:
 
         btn_autodetect = tk.Button(
             r_auto,
-            text="▶ AUTO-CONNEXION IC-705 / YAESU (CAT + USB-D + Audio)",
+            text="▶ AUTO-CONNEXION ICOM / YAESU (CAT + USB-D + Audio)",
             command=self._run_auto_detect_cat_and_audio,
             bg="#1d4ed8",
             fg="#ffffff",
@@ -106,7 +106,7 @@ class SettingsTabsMixin:
 
         btn_aud_auto = tk.Button(
             r_aud,
-            text="🎙️ Auto IC-705",
+            text="🎙️ Audio du poste",
             command=self._auto_connect_ic705_audio,
             bg="#0284c7",
             fg="#ffffff",
@@ -118,7 +118,7 @@ class SettingsTabsMixin:
 
         f_rf = tk.LabelFrame(
             parent,
-            text=" 🛡️ Étage RF, Filtre FI IC-705 (USB-D / AGC FAST) & Contre-Réaction ",
+            text=" 🛡️ Étage RF, filtre FI (USB-D / AGC FAST) & contre-réaction ",
             bg="#0f172a",
             fg="#38bdf8",
             font=("Segoe UI", 8, "bold"),
@@ -143,7 +143,7 @@ class SettingsTabsMixin:
 
         self.grp_if_filter = SegmentedRadioGroup(
             f_rf,
-            group_title="FILTRE FI IC-705 EN MODE USB-D (AGC FAST + NB ON + NR OFF)",
+            group_title="FILTRE FI EN MODE USB-D (AGC FAST + NB ON + NR OFF)",
             options=[
                 (1, "FIL1 (Large 3.0k)", "Filtre large"),
                 (2, "FIL2 (Optimal WEFAX 2.4k)", "Optimal pour 1500..2300 Hz à 120 RPM"),

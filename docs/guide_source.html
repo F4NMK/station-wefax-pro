@@ -102,7 +102,7 @@
 <tr><td>Programmes des émetteurs</td><td>Intégrés au logiciel d'après les documents officiels (DWD, NOAA). Ils peuvent changer : comparez-les avec <i>Bulletins › Programmes : sources officielles</i>. Le logiciel note aussi le <i>programme observé</i> (cartes attendues et jamais vues).</td></tr>
 <tr><td>Propagation</td><td>Les fréquences de jour (13 882,5 kHz DWD, 11 086,5 kHz Northwood) ne passent pas la nuit ; la nuit : 3 855 et 7 880 kHz (DWD), 2 618,5, 4 610 et 8 040 kHz (Northwood). Sans propagation, rien n'est reçu, même avec un bon S-mètre.</td></tr>
 <tr><td>NAVTEX</td><td>518 et 490 kHz demandent une antenne adaptée aux ondes moyennes ; une antenne HF courte peut ne rien recevoir. Les stations texte muettes sont mises en sommeil automatiquement.</td></tr>
-<tr><td>Postes</td><td><span class="tag real">testé en réel</span> IC-705 (station F4NMK). <span class="tag sim">testé sur simulateur seulement</span> IC-7300 et Yaesu : programmés d'après les manuels, à vérifier sur votre poste.</td></tr>
+<tr><td>Postes</td><td><span class="tag real">testé en réel</span> IC-705 (station F4NMK). <span class="tag sim">testé sur simulateur seulement</span> autres Icom (IC-7300, IC-7610, IC-9700…) et Yaesu : programmés d'après les manuels, à vérifier sur votre poste.</td></tr>
 <tr><td>Système</td><td>Windows 10/11, Python 3.13 64 bits. Les essais ont été faits avec Python 3.13 ; d'autres versions peuvent ne pas avoir toutes les bibliothèques.</td></tr>
 <tr><td>Archives</td><td>7 jours et 1 500 Mo par défaut ; au-delà, les plus anciennes sont purgées (exportez-les avant si besoin).</td></tr>
 </table>
@@ -138,21 +138,23 @@
 <p>La fenêtre prend l'aspect de la façade d'un transceiver : afficheur ambré à segments avec la QRG en MHz (<code>3.855.00</code>), annonciateurs du poste (mode, filtre, AGC, P.AMP, ATT, CAT), voyants RX / TX — <b>TX reste toujours éteint</b>, le logiciel n'émet jamais —, S-mètre à barreaux S1…S9 +20 +40 +60, bande, QTH (locator), heure en Z, indicatif (« SWL » s'il n'est pas renseigné), logo de l'opérateur ou de son ADRASEC (fichier chargé dans Réglages › Opérateur), et une chute d'eau (waterfall) du spectre audio, dans l'afficheur sur un grand écran. Le vocabulaire suit le trafic : QRG, QRV, copie, TRX, SHACK. La présentation Standard reste celle par défaut ; le fonctionnement est identique.</p></div>
 <figure><img src="{{img:qt_radioamateur}}" alt="Présentation radioamateur"><figcaption>Version Qt, présentation « Radioamateur » : façade de transceiver, carte DWD reçue, panneau de droite (données de démonstration, sans poste branché).</figcaption></figure>
 
-<h2 id="fr-icom">4. Raccorder un Icom (IC-705, IC-7300)</h2>
+<h2 id="fr-icom">4. Raccorder un Icom (IC-705, IC-7300, IC-7610, IC-9700…)</h2>
 <figure>{{svg:icom_fr}}<figcaption>Un seul câble USB transporte la commande CI-V et l'audio de réception.</figcaption></figure>
 <h3>IC-705 <span class="tag real">testé en réel</span></h3>
 <ol>
   <li>Installez le pilote USB Icom ; Windows crée « IC-705 Serial Port A (CI-V) » (port COM) et une carte son « USB Audio CODEC ».</li>
   <li>Sur le poste : <code>SET › Connectors › USB AF/IF Output</code> : <b>Output Select = AF</b>, <b>AF Output Level ≈ 50 %</b> (valeur d'usine), <b>AF SQL = OFF (Open)</b>.</li>
   <li><code>SET › Connectors › CI-V</code> : <b>CI-V Address = A4</b> (valeur d'usine), <b>CI-V USB Echo Back = OFF</b>.</li>
-  <li>Le logiciel trouve seul le port et la vitesse (19 200 bauds chez F4NMK, COM14) et applique le profil de réception : <b>USB-D, FIL1, AGC FAST, NR et notch coupés</b>, fréquence de cadran décalée de −1,9 kHz.</li>
+  <li>Le logiciel trouve seul le port et la vitesse (19 200 bauds par exemple) et applique le profil de réception : <b>USB-D, FIL1, AGC FAST, NR et notch coupés</b>, fréquence de cadran décalée de −1,9 kHz.</li>
   <li>Entrée audio dans le logiciel : « Microphone (USB Audio CODEC) », 44 100 Hz.</li>
 </ol>
 <h3>IC-7300 <span class="tag sim">simulateur seulement</span></h3>
 <ul>
   <li><code>SET › Connectors</code> : <b>ACC/USB Output Select = AF</b>, <b>ACC/USB AF Output Level ≈ 50 %</b>, <b>CI-V USB Port = Unlink from [REMOTE]</b>, <b>CI-V USB Baud Rate = 19200</b> (ou Auto), <b>CI-V Address = 94</b> (valeur d'usine).</li>
-  <li>Dans <i>Réglages › Radio</i>, saisissez <b>94</b> dans le champ CI-V : la détection automatique interroge l'adresse indiquée (A4 par défaut).</li>
+  <li>Rien à saisir : depuis la 2.21.2, la détection automatique essaie aussi les adresses d'usine des Icom récents (IC-7300 94, IC-7610 98, IC-9700 A2, IC-905 AC, IC-7100 88, IC-7851 8E, IC-7600 7A). Une adresse modifiée sur le poste se saisit dans le champ CI-V de <i>Réglages › Radio</i>.</li>
 </ul>
+<h3>Autres Icom <span class="tag sim">simulateur seulement</span></h3>
+<p>IC-7610, IC-9700, IC-905, IC-7100, IC-7851, IC-7600 et autres postes CI-V : mêmes commandes de réception. Réglages du poste : sortie audio USB (ou ACC) = AF, niveau ≈ 50 %, <b>CI-V USB Port = Unlink from [REMOTE]</b>. Le modèle reconnu (d'après l'adresse CI-V) s'affiche dans le journal. Les postes les plus anciens n'ont pas de mode DATA en CI-V : ils restent en USB, ce qui suffit en réception si l'audio arrive par l'USB ou la prise arrière. Veille spectrale par l'écran du poste : modèles qui transmettent leur spectre en CI-V seulement (IC-705, IC-7300, IC-7610, IC-9700, IC-905).</p>
 <figure><img src="{{img:radio}}" alt="Réglages radio"><figcaption>Réglages › Radio : connexion, préampli, filtre, choix des émetteurs.</figcaption></figure>
 
 <h2 id="fr-yaesu">5. Raccorder un Yaesu <span class="tag sim">simulateur seulement</span></h2>
@@ -163,7 +165,8 @@
 <tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Câble CAT série + interface audio</td><td>Idem ; le nom exact du menu DATA dépend du modèle.</td></tr>
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>Câble CAT (protocole à trames de 5 octets) + interface audio externe (le poste n'a pas de carte son)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
-<p>Le logiciel envoie seulement : fréquence, mode DATA-USB, AGC FAST, réducteur de bruit et notch coupés, préampli / atténuateur, lecture du S-mètre. Les commandes d'émission sont bloquées.</p>
+<p>Le logiciel envoie seulement : fréquence, mode DATA-USB, AGC FAST, réducteur de bruit et notch coupés, préampli / atténuateur, lecture du S-mètre et de l'identifiant du poste. Depuis la 2.21.2, c'est une <b>liste blanche</b> : toute autre commande (émission, VOX, break-in, accord d'antenne, écriture de menu, écriture d'EEPROM sur FT-817) est refusée avant d'atteindre le poste.</p>
+<p><b>Sans liaison CAT</b> (autre marque, récepteur SDR) : la réception reste possible en accordant le poste à la main en USB, 1,9 kHz sous la fréquence affichée ; les changements de fréquence automatiques sont alors impossibles.</p>
 
 <h2 id="fr-usage">6. Les fonctions, par ordre d'importance</h2>
 <h3><span class="rank">1</span>Démarrer en auto</h3>
@@ -266,7 +269,7 @@
 <tr><td>Transmitter schedules</td><td>Built in from the official documents (DWD, NOAA). They may change: compare them with <i>Bulletins › Schedules: official sources</i>. The software also keeps an <i>observed schedule</i> (charts expected but never seen).</td></tr>
 <tr><td>Propagation</td><td>Day frequencies (13 882.5 kHz DWD, 11 086.5 kHz Northwood) do not work at night; at night: 3 855 and 7 880 kHz (DWD), 2 618.5, 4 610 and 8 040 kHz (Northwood). Without propagation nothing is received, even with a good S-meter reading.</td></tr>
 <tr><td>NAVTEX</td><td>518 and 490 kHz need a medium-wave capable antenna; a short HF antenna may receive nothing. Silent text stations are put to sleep automatically.</td></tr>
-<tr><td>Radios</td><td><span class="tag real">tested on air</span> IC-705 (F4NMK station). <span class="tag sim">simulator only</span> IC-7300 and Yaesu: written from the manuals, to be checked on your radio.</td></tr>
+<tr><td>Radios</td><td><span class="tag real">tested on air</span> IC-705 (F4NMK station). <span class="tag sim">simulator only</span> other Icom (IC-7300, IC-7610, IC-9700…) and Yaesu: written from the manuals, to be checked on your radio.</td></tr>
 <tr><td>System</td><td>Windows 10/11, Python 3.13 64-bit. Testing was done with Python 3.13; other versions may lack some libraries.</td></tr>
 <tr><td>Archives</td><td>7 days and 1 500 MB by default; older files are purged (export them first if needed).</td></tr>
 </table>
@@ -300,21 +303,23 @@
 <p>The window looks like a transceiver front panel: amber segment display with the QRG in MHz (<code>3.855.00</code>), radio annunciators (mode, filter, AGC, P.AMP, ATT, CAT), RX / TX LEDs — <b>TX always stays dark</b>, the software never transmits —, bar S-meter S1…S9 +20 +40 +60, band, QTH (locator), time in Z, callsign (“SWL” when none is set), the operator's or their ADRASEC's logo (file loaded in Réglages › Opérateur), and an audio waterfall, inside the display on a large screen. Wording follows on-air practice: QRG, QRV, copy, TRX, SHACK. The Standard presentation stays the default; behaviour is identical.</p></div>
 <figure><img src="{{img:qt_radioamateur}}" alt="Radio amateur presentation"><figcaption>Qt version, “Radio amateur” presentation: transceiver front panel, received DWD chart, right panel (demonstration data, no radio connected).</figcaption></figure>
 
-<h2 id="en-icom">4. Connecting an Icom (IC-705, IC-7300)</h2>
+<h2 id="en-icom">4. Connecting an Icom (IC-705, IC-7300, IC-7610, IC-9700…)</h2>
 <figure>{{svg:icom_en}}<figcaption>A single USB cable carries CI-V control and receive audio.</figcaption></figure>
 <h3>IC-705 <span class="tag real">tested on air</span></h3>
 <ol>
   <li>Install the Icom USB driver; Windows creates "IC-705 Serial Port A (CI-V)" (COM port) and a "USB Audio CODEC" sound card.</li>
   <li>On the radio: <code>SET › Connectors › USB AF/IF Output</code>: <b>Output Select = AF</b>, <b>AF Output Level ≈ 50 %</b> (factory value), <b>AF SQL = OFF (Open)</b>.</li>
   <li><code>SET › Connectors › CI-V</code>: <b>CI-V Address = A4</b> (factory value), <b>CI-V USB Echo Back = OFF</b>.</li>
-  <li>The software finds the port and speed by itself (19 200 baud at F4NMK, COM14) and applies the receive profile: <b>USB-D, FIL1, AGC FAST, NR and notch off</b>, dial offset −1.9 kHz.</li>
+  <li>The software finds the port and speed by itself (19 200 baud for example) and applies the receive profile: <b>USB-D, FIL1, AGC FAST, NR and notch off</b>, dial offset −1.9 kHz.</li>
   <li>Audio input in the software: "Microphone (USB Audio CODEC)", 44 100 Hz.</li>
 </ol>
 <h3>IC-7300 <span class="tag sim">simulator only</span></h3>
 <ul>
   <li><code>SET › Connectors</code>: <b>ACC/USB Output Select = AF</b>, <b>ACC/USB AF Output Level ≈ 50 %</b>, <b>CI-V USB Port = Unlink from [REMOTE]</b>, <b>CI-V USB Baud Rate = 19200</b> (or Auto), <b>CI-V Address = 94</b> (factory value).</li>
-  <li>In <i>Réglages › Radio</i>, type <b>94</b> in the CI-V field: auto-detection queries the address shown there (A4 by default).</li>
+  <li>Nothing to type: since 2.21.2, auto-detection also tries the factory addresses of recent Icoms (IC-7300 94, IC-7610 98, IC-9700 A2, IC-905 AC, IC-7100 88, IC-7851 8E, IC-7600 7A). An address changed on the radio goes in the CI-V field of <i>Réglages › Radio</i>.</li>
 </ul>
+<h3>Other Icom radios <span class="tag sim">simulator only</span></h3>
+<p>IC-7610, IC-9700, IC-905, IC-7100, IC-7851, IC-7600 and other CI-V radios: same receive commands. Radio settings: USB (or ACC) audio output = AF, level ≈ 50 %, <b>CI-V USB Port = Unlink from [REMOTE]</b>. The model recognised (from the CI-V address) is shown in the log. The oldest radios have no CI-V DATA mode: they stay in USB, which is enough for reception if audio comes through USB or the rear socket. Spectrum watch through the radio's scope: only radios that send their spectrum over CI-V (IC-705, IC-7300, IC-7610, IC-9700, IC-905).</p>
 <figure><img src="{{img:radio}}" alt="Radio settings"><figcaption>Settings › Radio: connection, preamp, filter, transmitter selection.</figcaption></figure>
 
 <h2 id="en-yaesu">5. Connecting a Yaesu <span class="tag sim">simulator only</span></h2>
@@ -325,7 +330,8 @@
 <tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Serial CAT cable + audio interface</td><td>Same; the exact name of the DATA menu depends on the model.</td></tr>
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>CAT cable (5-byte frame protocol) + external audio interface (no built-in sound card)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
-<p>The software only sends: frequency, DATA-USB mode, AGC FAST, noise reduction and notch off, preamp / attenuator, S-meter reading. Transmit commands are blocked.</p>
+<p>The software only sends: frequency, DATA-USB mode, AGC FAST, noise reduction and notch off, preamp / attenuator, S-meter and radio ID reading. Since 2.21.2 this is an <b>allow-list</b>: any other command (transmit, VOX, break-in, tuner, menu write, FT-817 EEPROM write) is refused before reaching the radio.</p>
+<p><b>Without CAT</b> (other brand, SDR receiver): reception still works by tuning the radio by hand in USB, 1.9 kHz below the displayed frequency; automatic frequency changes are then impossible.</p>
 
 <h2 id="en-usage">6. Features, by order of importance</h2>
 <h3><span class="rank">1</span>Auto start (Démarrer en auto)</h3>

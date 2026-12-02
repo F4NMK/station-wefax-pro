@@ -2,7 +2,7 @@
 
 2.8.7 — Station WEFAX ne remplace pas Winlink Express : elle prépare le poste, indique la meilleure
 passerelle à l'heure voulue, rédige la demande Saildocs, puis lit les fichiers reçus et les ajoute au
-dossier météo. Pendant la session, l'application libère le port CI-V et la carte son de l'IC-705
+dossier météo. Pendant la session, l'application libère le port CI-V et la carte son du poste
 (sinon VARA ne peut pas commander l'émission), puis reprend la réception d'un clic.
 Station WEFAX PRO n'émet jamais : c'est VARA HF qui émet.
 
@@ -26,12 +26,13 @@ radioamateur ; elle transmet vos messages vers Internet et vous remet ceux qui v
 la passerelle n'a pas besoin d'être proche : entre 300 et 1 000 km, c'est même l'idéal.
 
 UNE FOIS POUR TOUTES
-   • Brancher l'IC-705 en USB AVANT de lancer VARA HF.
-   • IC-705 : SET › Connectors › MOD Input › DATA MOD = USB ; USB MOD Level ≈ 50 %.
+   • Brancher le poste en USB AVANT de lancer VARA HF.
+   • Entrée de modulation DATA du poste sur USB, niveau USB ≈ 50 % (IC-705 / IC-7300 : SET › Connectors ›
+     MOD Input › DATA MOD = USB, USB MOD Level ; Yaesu FT-991A / FT-710 / FTDX10 : menu DATA, entrée USB).
    • VARA HF › Settings › Soundcard : entrée « Microphone (USB Audio CODEC) », sortie
      « Haut-parleurs (USB Audio CODEC) ».
-   • Winlink Express › session « Vara HF Winlink » › Settings › Radio Setup : modèle IC-705 s'il est
-     proposé, adresse CI-V A4, port série du poste (celui de Station WEFAX, COM14 chez F4NMK), mode
+   • Winlink Express › session « Vara HF Winlink » › Settings › Radio Setup : votre modèle de poste,
+     son adresse CI-V s'il est Icom (IC-705 : A4, IC-7300 : 94), le port série du poste (celui de Station WEFAX), mode
      USB-D (données), commande d'émission (PTT) par CAT plutôt que par VOX.
    • Niveau d'émission : bouton « Tune » de VARA, ALC du poste au seuil (indication nulle ou très
      faible). Si le Drive de VARA doit descendre très bas (ex. -25 dB) pour éviter l'ALC, c'est en
@@ -346,4 +347,4 @@ class WinlinkLinkMixin:
         else:
             msg = ("Aucun nouveau GRIB. Une réponse Saildocs arrive souvent quelques minutes après la demande : elle sera "
                    "récupérée à la prochaine session (ou vérifiée automatiquement toutes les 10 min).")
-        return msg + "\n▶️ Réception météo reprise : reconnexion de l'IC-705 en cours."
+        return msg + "\n▶️ Réception météo reprise : reconnexion du poste en cours."
