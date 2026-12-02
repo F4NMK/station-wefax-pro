@@ -49,7 +49,7 @@ PRESENTATIONS = {
     "standard": {
         "freq_unit": "kHz", "utc": "UTC", "bargraphs": {}, "journal": "Journal CAT / audio / scan",
         "connect": "🔌 Connexion + scan", "rx_on": "[ON] 🟢 Réception WEFAX", "rx_off": "[OFF] ⚪ Réception WEFAX",
-        "last": "🗺 Dernière carte", "programme": "▶", "next": "Ensuite :",
+        "last": "🗺 Dernière carte", "programme": "▶", "next": "Ensuite :", "weather": "🌦 Bulletin météo",
         "connect_short": "🔌 Connexion", "rx_on_short": "🟢 Réception", "rx_off_short": "⚪ Réception",
         "spectrum": "SPECTRE BF", "telemetry": "TÉLÉMÉTRIE",
     },
@@ -58,7 +58,7 @@ PRESENTATIONS = {
         "bargraphs": {"RF brut": "S-mètre", "Bande / réf.": "S/N bande", "Pic / réf.": "Porteuse",
                       "Qualité WEFAX": "Copie WEFAX", "Qualité RTTY": "Copie RTTY"},
         "journal": "Journal CAT / CI-V", "connect": "🔌 CAT + QSY auto", "rx_on": "[ON] 🟢 RX WEFAX",
-        "rx_off": "[OFF] ⚪ RX WEFAX", "last": "🗺 Dernier fax", "programme": "QRV ▶", "next": "Puis :",
+        "rx_off": "[OFF] ⚪ RX WEFAX", "last": "🗺 Dernier fax", "programme": "QRV ▶", "next": "Puis :", "weather": "🌦 Bulletin WX",
         "connect_short": "🔌 CAT", "rx_on_short": "🟢 RX", "rx_off_short": "⚪ RX",
         "spectrum": "SPECTRE AF", "telemetry": "MESURES",
     },
@@ -89,6 +89,52 @@ LCD = "#ffb000"
 BIG_DIGITS = "font-family: 'Consolas', 'DejaVu Sans Mono', monospace; font-size: 28pt; font-weight: bold;"
 
 
+class SignalMeter(QWidget):
+    """2.20.4 — S-mètre à barreaux du bandeau standard : S1…S9 en cyan, au-delà de S9 en ambre (lecture CI-V brute
+    0-241 de l'IC-705 : S9 = 120). Gris quand la liaison CAT est coupée."""
+
+    SEGMENTS = 30
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.raw = None
+        self.cat = False
+        self.setMinimumHeight(40)
+        self.setToolTip("S-mètre lu sur le poste (CI-V) : S1 à S9, puis +20 / +40 / +60 dB")
+
+    def set_level(self, raw, cat=True):
+        if (raw, cat) != (self.raw, self.cat):
+            self.raw, self.cat = raw, bool(cat)
+            self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        w, h = self.width(), self.height()
+        scale_h = int(h * 0.38)
+        p.setFont(QFont("Segoe UI", 7, QFont.Bold))
+        for frac, txt in ((1 / 9, "1"), (3 / 9, "3"), (5 / 9, "5"), (7 / 9, "7"), (1.0, "9")):
+            x = int(w * 0.5 * frac)
+            p.setPen(QColor("#7dd3fc"))
+            p.drawText(QRect(x - 12, 0, 24, scale_h), Qt.AlignCenter, txt)
+        for frac, txt in ((1 / 3, "+20"), (2 / 3, "+40"), (1.0, "+60")):
+            x = int(w * (0.5 + 0.5 * frac))
+            p.setPen(QColor("#fbbf24"))
+            p.drawText(QRect(x - 30, 0, 30, scale_h), Qt.AlignRight | Qt.AlignVCenter, txt)
+        ratio = None if self.raw is None else max(0.0, min(1.0, float(self.raw) / 241.0))
+        lit = 0 if ratio is None else int(round(ratio * self.SEGMENTS))
+        step = w / self.SEGMENTS
+        y0, bh = scale_h + 2, h - scale_h - 4
+        for i in range(self.SEGMENTS):
+            hot = i >= self.SEGMENTS // 2
+            if i < lit:
+                color = QColor("#fbbf24" if hot else "#22d3ee") if self.cat else QColor("#64748b")
+            else:
+                color = QColor("#1e293b")
+            p.fillRect(QRectF(i * step + 1, y0, step - 2.5, bh), color)
+        p.end()
+
+
 class VfoHeader(QFrame):
     """Bandeau du poste : service, fréquence, station, crans, puces cliquables, grande heure UTC, S-mètre."""
 
@@ -97,6 +143,7 @@ class VfoHeader(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setStyleSheet("QFrame { background: #070b14; } QWidget#vfostd { background: #070b14; } "
+                           "QWidget#sigbox { background: #0b1626; border: 1px solid #1e293b; border-radius: 6px; } "
                            "QLabel { background: transparent; }")
         self.setFrameShape(QFrame.NoFrame)
         # 2.19.0 — deux façades : « standard » (self.std) et « radioamateur » (self.ham, façade de transceiver)
@@ -110,9 +157,10 @@ class VfoHeader(QFrame):
         self.ham.hide()
         outer.addWidget(self.ham)
         lay = QHBoxLayout(self.std)
-        lay.setContentsMargins(10, 6, 10, 6)
-        lay.setSpacing(14)
-
+        lay.setContentsMargins(12, 6, 12, 6)
+        lay.setSpacing(18)
+        # 2.20.4 — bandeau standard en quatre blocs qui occupent toute la largeur (F4NMK, 02/12 : place perdue à
+        # gauche de l'heure, fréquence et heure trop petites) : FRÉQUENCE | STATION et PROGRAMME | SIGNAL | HEURE.
         left = QVBoxLayout()
         left.setSpacing(0)
         self.lbl_service = QLabel("WEFAX")
@@ -128,59 +176,73 @@ class VfoHeader(QFrame):
         self.lbl_freq = QLabel("----.--")
         self.lbl_freq.setStyleSheet(f"color:{LCD}; {BIG_DIGITS}")
         f_row = QHBoxLayout()
+        f_row.setSpacing(4)
         f_row.addWidget(self.lbl_freq)
         self.lbl_khz = QLabel("kHz")
-        self.lbl_khz.setStyleSheet("color:#c9a66b; font-weight:bold; font-size:11pt;")
+        self.lbl_khz.setStyleSheet("color:#c9a66b; font-weight:bold; font-size:12pt; padding-bottom:6px;")
         f_row.addWidget(self.lbl_khz, 0, Qt.AlignBottom)
         f_row.addStretch(1)
         left.addLayout(f_row)
+        self.radio_chips = QLabel("")
+        self.radio_chips.setStyleSheet("color:#94a3b8; font-size:8pt;")
+        left.addWidget(self.radio_chips)
         lay.addLayout(left, 0)
 
         mid = QVBoxLayout()
-        mid.setSpacing(4)
+        mid.setSpacing(3)
         name_row = QHBoxLayout()
         self.lbl_station = QLabel("—")
-        self.lbl_station.setStyleSheet("color:#fef3c7; font-size:18pt; font-weight:bold;")
+        self.lbl_station.setStyleSheet("color:#fef3c7; font-size:20pt; font-weight:bold;")
         self.lbl_name = QLabel("")
         self.lbl_name.setStyleSheet("color:#94a3b8; font-size:10pt;")
+        self.lbl_name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         name_row.addWidget(self.lbl_station)
-        name_row.addWidget(self.lbl_name, 1)
+        name_row.addWidget(self.lbl_name, 1, Qt.AlignBottom)
         mid.addLayout(name_row)
-        chips = QHBoxLayout()
-        chips.setSpacing(4)
-        self.radio_chips = QLabel("")
-        self.radio_chips.setObjectName("badge")
-        chips.addWidget(self.radio_chips)
-        chips.addStretch(1)
-        mid.addLayout(chips)
         # 2.18.0 — programme dans le bandeau : ce qui est en cours et ce qui vient (cartes et bulletins)
         self.lbl_now = QLabel("")
-        self.lbl_now.setStyleSheet("color:#a7f3d0; font-size:9pt; font-weight:bold;")
+        self.lbl_now.setStyleSheet("color:#a7f3d0; font-size:10pt; font-weight:bold;")
         self.lbl_next = QLabel("")
-        self.lbl_next.setStyleSheet("color:#94a3b8; font-size:8pt;")
+        self.lbl_next.setStyleSheet("color:#94a3b8; font-size:9pt;")
         for w in (self.lbl_now, self.lbl_next):
             w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             mid.addWidget(w)
+        mid.addStretch(1)
         lay.addLayout(mid, 1)
 
-        right = QHBoxLayout()
-        clock_box = QVBoxLayout()
-        self.lbl_utc = QLabel("UTC")
-        self.lbl_utc.setStyleSheet("color:#7dd3fc; font-size:9pt; font-weight:bold;")
-        clock_box.addWidget(self.lbl_utc)
-        self.lbl_clock = QLabel("--:--:--")
-        self.lbl_clock.setStyleSheet(f"color:#7dd3fc; {BIG_DIGITS}")
-        clock_box.addWidget(self.lbl_clock)
-        right.addLayout(clock_box)
-        meter = QVBoxLayout()
+        sig = QVBoxLayout()
+        sig.setSpacing(2)
+        self.signal_meter = SignalMeter()
+        sig.addWidget(self.signal_meter)
+        sig_row = QHBoxLayout()
         self.lbl_smeter = QLabel("S —")
         self.lbl_smeter.setStyleSheet("color:#e2e8f0; font-weight:bold; font-size:11pt;")
         self.lbl_quality = QLabel("")
         self.lbl_quality.setStyleSheet("color:#86efac; font-size:9pt;")
-        meter.addWidget(self.lbl_smeter, 0, Qt.AlignRight)
-        meter.addWidget(self.lbl_quality, 0, Qt.AlignRight)
-        right.addLayout(meter)
-        lay.addLayout(right, 0)
+        sig_row.addWidget(self.lbl_smeter)
+        sig_row.addStretch(1)
+        sig_row.addWidget(self.lbl_quality)
+        sig.addLayout(sig_row)
+        sig.addStretch(1)
+        sig.setContentsMargins(10, 6, 10, 4)
+        self.sig_box = QWidget()
+        self.sig_box.setObjectName("sigbox")
+        self.sig_box.setLayout(sig)
+        self.sig_box.setFixedWidth(300)
+        lay.addWidget(self.sig_box, 0)
+
+        clock_box = QVBoxLayout()
+        clock_box.setSpacing(0)
+        self.lbl_utc = QLabel("UTC")
+        self.lbl_utc.setStyleSheet("color:#7dd3fc; font-size:9pt; font-weight:bold;")
+        clock_box.addWidget(self.lbl_utc, 0, Qt.AlignRight)
+        self.lbl_clock = QLabel("--:--:--")
+        self.lbl_clock.setStyleSheet(f"color:#7dd3fc; {BIG_DIGITS}")
+        clock_box.addWidget(self.lbl_clock, 0, Qt.AlignRight)
+        self.lbl_date = QLabel("")
+        self.lbl_date.setStyleSheet("color:#64748b; font-size:9pt;")
+        clock_box.addWidget(self.lbl_date, 0, Qt.AlignRight)
+        lay.addLayout(clock_box, 0)
 
     presentation = "standard"
     qth = None  # (lat, lon) pour le locator de la présentation « radioamateur »
@@ -211,6 +273,8 @@ class VfoHeader(QFrame):
     def tick_clock(self, now=None):
         now = now or datetime.now(timezone.utc)
         self.lbl_clock.setText(now.strftime("%H:%M:%S"))
+        jours = ("lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim.")
+        self.lbl_date.setText(f"{jours[now.weekday()]} {now:%d/%m/%Y}")
         if self.ham.isVisible():
             self.ham.tick(now)
 
@@ -219,15 +283,21 @@ class VfoHeader(QFrame):
 
     def resizeEvent(self, event):
         """2.19.0 — écran étroit : chiffres et nom de station plus petits, nom complet masqué (bulle d'aide)."""
-        compact = self.width() < 1180
-        if compact != self.compact:
+        w = self.width()
+        tier = 0 if w < 1180 else (1 if w < 1560 else 2)  # 2.20.4 — trois tailles : étroit, moyen, grand écran
+        if tier != getattr(self, "_tier", None):
+            self._tier = tier
+            compact = tier == 0
             self.compact = compact
-            size = 20 if compact else 28
+            size = (20, 30, 38)[tier]
             self.digits_css = BIG_DIGITS.replace("28pt", f"{size}pt")
             self.lbl_clock.setStyleSheet(f"color:#7dd3fc; {self.digits_css}")
-            self.lbl_station.setStyleSheet(f"color:#fef3c7; font-size:{14 if compact else 18}pt; font-weight:bold;")
+            self.lbl_station.setStyleSheet(f"color:#fef3c7; font-size:{(14, 18, 22)[tier]}pt; font-weight:bold;")
             self.lbl_name.setVisible(not compact)
             self.lbl_detail.setVisible(not compact)
+            self.signal_meter.setVisible(not compact)
+            self.sig_box.setFixedWidth((150, 250, 320)[tier])
+            self.lbl_date.setVisible(not compact)
             if getattr(self, "_last_state", None):
                 self.update_state(self._last_state)
         super().resizeEvent(event)
@@ -260,8 +330,9 @@ class VfoHeader(QFrame):
             parts.insert(0, band_name(st["freq_khz"]))
             if self.qth:
                 parts.append("QTH " + maidenhead(*self.qth))
-        self.radio_chips.setText("   ".join(p for p in parts if p))
+        self.radio_chips.setText("  ·  ".join(p for p in parts if p))
         self.lbl_smeter.setText((st.get("s_label") or "S —") if st.get("s_raw") is not None else "S n/d")
+        self.signal_meter.set_level(st.get("s_raw"), st.get("cat"))
         self.lbl_quality.setText(st.get("quality", ""))
 
 
@@ -493,12 +564,14 @@ class WaterfallWidget(QWidget):
 
     SPAN_HZ = 3000.0
     RANGE_DB = 35.0
+    COLS, ROWS = 480, 150  # 2.20.4 — résolution interne fixe : la même chute d'eau sert au panneau et à l'afficheur
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumHeight(110)
         self.rows = None
         self.markers = ()
+        self.listeners = []  # 2.20.4 — afficheur LCD de la façade (chute d'eau intégrée sur grand écran)
         self._last_id = None
         self._floor = None
         # palette : noir → bleu nuit → bleu → ambre → blanc chaud
@@ -527,7 +600,7 @@ class WaterfallWidget(QWidget):
         if freqs is None or psd is None or len(freqs) < 8 or id(psd) == self._last_id:
             return
         self._last_id = id(psd)
-        w, h = max(8, self.width()), max(8, self.height() - 12)
+        w, h = self.COLS, self.ROWS
         psd = np.asarray(psd, dtype=float)
         vals = np.interp(np.linspace(0.0, self.SPAN_HZ, w), freqs, psd)
         floor = float(np.percentile(psd, 10))
@@ -538,16 +611,25 @@ class WaterfallWidget(QWidget):
             self.rows = np.zeros((h, w, 3), dtype=np.uint8)
         self.rows[1:] = self.rows[:-1]
         self.rows[0] = row
-        self.update()
+        if self.isVisible():
+            self.update()
+        for cb in self.listeners:
+            cb()
+
+    def qimage(self, max_rows=None):
+        """Image des lignes les plus récentes (None tant qu'aucune ligne n'est arrivée)."""
+        if self.rows is None:
+            return None
+        a = np.ascontiguousarray(self.rows[: max_rows or self.ROWS])
+        return QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QImage.Format_RGB888).copy()
 
     def paintEvent(self, _event):
         p = QPainter(self)
         w, h = self.width(), self.height()
         p.fillRect(self.rect(), QColor("#000000"))
         top = 12
-        if self.rows is not None:
-            a = np.ascontiguousarray(self.rows)
-            img = QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QImage.Format_RGB888)
+        img = self.qimage()
+        if img is not None:
             p.drawImage(QRect(0, top, w, h - top), img)
         else:
             p.setPen(QColor("#7f888f"))

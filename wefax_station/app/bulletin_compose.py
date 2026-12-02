@@ -15,7 +15,7 @@ from pathlib import Path
 
 from wefax_station.core.bulletin_text import build_bulletin
 from wefax_station.weather.plain_language import clean_raw
-from wefax_station.weather.rtty_parse import gale_warnings, parse_point_forecasts
+from wefax_station.weather.rtty_parse import gale_warnings_near, parse_point_forecasts
 
 # champs du formulaire « Observations locales » repris dans la partie C du bulletin
 OBSERVATION_FIELDS = (
@@ -161,8 +161,11 @@ class BulletinComposeMixin:
                 f"  ▸ {d['start']:%d/%m %H:%M} UTC — {d['station']} ({(d['freq'] or 0):.1f} kHz) — réception "
                 f"{'fiable' if (d['rel'] or 0) >= 70 else 'à vérifier'} ({d['rel'] if d['rel'] is not None else '?'} %)"
             )
-            for w in gale_warnings(self.doc_text(d), translate=True):
+            near_w, far_n = gale_warnings_near(self.doc_text(d), (az["lat"], az["lon"]), az["radius"], translate=True)
+            for w in near_w:
                 L.append(f"    ⚠ {w}")
+            if far_n:
+                L.append(f"    ({far_n} avis pour des zones hors de votre rayon, non repris)")
         L += ["", "C. OBSERVATIONS, ÉVOLUTION ET COMPLÉMENTS DE L'OPÉRATEUR", ""]
         cards = []
         for p in Path(self.archive_dir).glob("*.json"):

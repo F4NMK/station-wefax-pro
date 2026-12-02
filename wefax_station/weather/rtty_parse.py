@@ -207,3 +207,49 @@ def gale_warnings(text, translate=False):
 
         hits = [translate_prose(h) for h in hits]
     return hits[:12]
+
+# 2.20.4 — avis LOINTAINS. Bulletin DDK9 du 02/12 10:14 UTC : « NEAR-GALE-FORCE … ARE BLOWING FROM THE AEGEAN
+# SEA … », « SEVERE THUNDERSTORMS … IN THE LIBYAN SEA », « PLEASE PAY ATTENTION TO LOCAL WARNINGS ». Ces trois
+# lignes passaient pour des avis de coup de vent : le niveau du secteur de F4NMK (Le Cannet, rayon 500 km) montait
+# à ORANGE alors que la prévision y donnait force 0 à 2 (« EN BREF : pas de danger particulier »). Un avis n'est
+# retenu pour le secteur que s'il nomme une zone dans le rayon (sur sa ligne ou les deux suivantes), ou, sans
+# zone nommée, s'il s'agit d'un avis explicite (GALE / STORM WARNING, STURMWARNUNG, COUP DE VENT…).
+FAR_PLACES = {
+    "LIBYAN": (33.5, 20.0), "CYPRUS": (35.0, 33.0), "EGYPT": (31.0, 30.0), "LEVANT": (33.5, 34.0),
+    "BLACK SEA": (43.0, 34.0), "MARMARA": (40.7, 28.0), "NORTH SEA": (56.0, 3.0), "BALTIC": (57.0, 19.0),
+    "GERMAN BIGHT": (54.2, 7.5), "SKAGERRAK": (58.0, 9.0), "KATTEGAT": (56.8, 11.5), "CHANNEL": (50.0, -2.0),
+    "IRISH SEA": (53.5, -5.0), "MALTA": (35.9, 14.4), "SICILY": (37.5, 14.0), "TUNISIA": (37.0, 10.5),
+    "GULF OF SIRTE": (31.5, 18.5), "SIDRA": (31.5, 18.5), "ROSTOCK": (54.2, 12.1), "OSTSEE": (57.0, 19.0),
+    "NORDSEE": (56.0, 3.0), "DEUTSCHE BUCHT": (54.2, 7.5),
+}
+EXPLICIT_WARNINGS = ("GALE WARNING", "STORM WARNING", "STURMWARNUNG", "STARKWINDWARNUNG", "COUP DE VENT",
+                     "TEMPETE", "AVIS DE GRAND FRAIS", "BEAUFORT 8", "BF 8")
+
+
+def gale_warnings_near(text, qth, radius_km, translate=False):
+    """(avis pour le secteur, nombre d'avis écartés car lointains ou sans zone)."""
+    from wefax_station.weather.plain_language import AREA_POINTS, distance_km
+
+    places = {k: (v[0], v[1]) for k, v in AREA_POINTS.items()}
+    places.update(FAR_PLACES)
+    hits = gale_warnings(text)
+    up = [ln.strip() for ln in (text or "").upper().split("\n")]
+    near, far = [], 0
+    for h in hits:
+        i = next((k for k, ln in enumerate(up) if ln == h), None)
+        ctx = " ".join(up[i : i + 3]) if i is not None else h
+        named = [p for p in places if re.search(r"(?<![A-Z])" + re.escape(p) + r"(?![A-Z])", ctx)]
+        if named:
+            ok = any(distance_km(qth, places[p]) <= radius_km for p in named)
+        else:
+            ok = any(k in h for k in EXPLICIT_WARNINGS)
+        if ok:
+            near.append(h)
+        else:
+            far += 1
+    if translate:
+        from wefax_station.weather.marine_translate import translate_prose
+
+        near = [translate_prose(h) for h in near]
+    return near, far
+

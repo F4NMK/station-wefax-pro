@@ -4737,6 +4737,30 @@ def test_2200(app, root):
           and k4 is None and k5 is None, f"{k1} {k2} {k3} {k4} {k5}")
 
 
+def test_2204(app, root):
+    """2.20.4 — avis de coup de vent lointains écartés du secteur, lecture mise en forme du bulletin."""
+    print("2.20.4 — avis lointains, lecture du bulletin")
+    from wefax_station.qt.bulletin_view import bulletin_html, gauge_level, nice_heading
+    from wefax_station.weather.rtty_parse import gale_warnings_near
+
+    ddk9 = ("AT THE EDGE OF A LOW-PRESSURE SYSTEM NEAR CYPRUS, STRONG TO\nNEAR-GALE-FORCE NORTHERLY TO NORTHWESTERLY "
+            "WINDS ARE BLOWING\nFROM\nTHA AEGEAN SEA ACROSS CRETE TO THE EGYPTIAN COAST.\nSEVERE THUNDERSTORMS ARE "
+            "POSSIBLE IN PLACES IN THE LIBYAN SEA\nAND\nAROUND CYPRUS.\nPLEASE PAY ATTENTION TO LOCAL WARNINGS.\n")
+    near, far = gale_warnings_near(ddk9, (43.58, 7.02), 500)
+    near2, _f = gale_warnings_near("GALE WARNING LIGURIAN SEA: NE 8\n", (43.58, 7.02), 500)
+    check("Avis de coup de vent : mer Égée / Libye / « local warnings » écartés à Le Cannet, mer Ligure gardée",
+          near == [] and far == 3 and len(near2) == 1, f"secteur {near} · écartés {far} · Ligure {near2}")
+    txt = ("BULLETIN MÉTÉO MARINE — 02/12/2026 17:00 UTC — F4NMK\nZone d'analyse : essai\n" + "=" * 72 + "\n\n"
+           "CE QU'IL FAUT RETENIR\n\n■■■□ 3/4 EN BREF — LE CANNET : DANGER POUR LES PETITES UNITÉS\n"
+           "   Grand frais.\n\n • Mer Ligure (LIGURIAN SEA, 112 km) — force 7.\n    mer. 2 ■■■□ · jeu. 3 ■□□□\n"
+           "\nA. CARTES WEFAX REÇUES\n  • 02/12 16:09 UTC — DDK6 — 39 % lisible\nLECTURE : jauge ■□□□ 1/4\n")
+    h = bulletin_html(txt)
+    check("Lecture du bulletin : bandeau du niveau, jauges colorées, intertitres, pourcentages colorés",
+          "#f97316" in h and "DANGER POUR LES PETITES UNITÉS" in h and "A. Cartes WEFAX reçues" in h
+          and "#ef4444;'>39 %" in h and gauge_level("■■□□ 2/4") == 2 and nice_heading("D. QUALITÉ") == "D. Qualité",
+          f"{len(h)} caractères HTML")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4844,6 +4868,7 @@ def main():
             test_2180,
             test_2190,
             test_2200,
+            test_2204,
             test_scan,
             test_ui,
         )

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QTabWidget,
+    QTextBrowser,
     QTableWidget,
     QTableWidgetItem,
     QAbstractItemView,
@@ -481,60 +482,105 @@ class TeleprinterDialog(QDialog):
         self.station.notify_info("Indices de qualité et choix de la fréquence", WeatherReliabilityEstimator.HELP_TEXT_FR)
 
 
-DESK_COLUMNS = ("✓", "Heure UTC", "Type", "Station", "kHz", "Fiabilité", "État", "Contenu")
+DESK_COLUMNS = ("Inclus", "Heure UTC", "Type", "Station", "kHz", "Fiabilité", "État", "Contenu")
 
 
 class BulletinDeskDialog(QDialog):
-    """« Météo & bulletin » : réceptions 24 h, bulletin compilé, statistiques."""
+    """« Bulletin météo » (2.20.4, refonte) : lecture mise en forme, texte à envoyer, réceptions, statistiques.
+
+    F4NMK (02/12) : texte trop dense, effort pour le comprendre. L'onglet Lecture met le même texte en page
+    (bandeau du niveau du jour, jauges colorées, fiches par zone) ; l'onglet Texte à envoyer garde le texte brut,
+    modifiable, celui que l'on enregistre, copie, envoie par Winlink ou met dans le rapport ADRASEC.
+    """
 
     def __init__(self, station, parent=None):
         super().__init__(parent)
         self.station = station
         self.included = set()
         self.docs = {}
-        self.setWindowTitle("Météo & bulletin — réceptions, analyse, rédaction")
-        self.resize(1200, 780)
+        self.order = []
+        self.mode = getattr(parent, "presentation", "standard")
+        self.setWindowTitle("Bulletin météo — lecture, texte à envoyer, réceptions")
+        self.resize(1180, 820)
         lay = QVBoxLayout(self)
+        lay.setSpacing(8)
+        # en-tête : titre, résumé de la compilation, niveau du jour
+        head = QHBoxLayout()
+        titles = QVBoxLayout()
+        t = QLabel("Bulletin météo")
+        t.setStyleSheet("font-size:16pt; font-weight:bold;")
+        self.l_sub = QLabel("")
+        self.l_sub.setStyleSheet("color:#94a3b8;")
+        titles.addWidget(t)
+        titles.addWidget(self.l_sub)
+        head.addLayout(titles, 1)
+        self.l_level = QLabel("")
+        self.l_level.setStyleSheet("font-size:12pt; font-weight:bold; padding:6px 12px; border-radius:6px;")
+        head.addWidget(self.l_level, 0, Qt.AlignVCenter)
+        lay.addLayout(head)
+        acts = FlowLayout()
+        b_comp = button("⟳ Recompiler", self.compile)
+        b_comp.setToolTip("Refaire le bulletin avec les réceptions cochées (onglet Réceptions)")
+        b_copy = button("📋 Copier", self.copy)
+        b_copy.setToolTip("Copier le texte à envoyer dans le presse-papiers")
+        b_save = button("💾 Enregistrer…", self.save)
+        b_save.setToolTip("Enregistrer le texte dans le dossier des bulletins du jour")
+        b_rep = button("📋 " + station.report_label(), self.report)
+        b_rep.setToolTip("Générer le rapport en un clic")
+        b_wl = button("📡 Envoyer par Winlink…", self.send_winlink)
+        b_wl.setToolTip("Copie le texte et ouvre Winlink : dans Winlink Express, nouveau message puis Ctrl+V")
+        for b in (b_comp, b_copy, b_save, b_rep, b_wl):
+            acts.addWidget(b)
+        lay.addLayout(acts)
         self.tabs = QTabWidget()
-        # 1. réceptions
+        # 1. lecture
+        self.view = QTextBrowser()
+        self.view.setOpenExternalLinks(False)
+        self.view.setStyleSheet("QTextBrowser { padding:10px 16px; }")
+        self.tabs.addTab(self.view, "Lecture")
+        # 2. texte à envoyer (modifiable : la lecture suit)
+        self.text = QPlainTextEdit()
+        self.text.setStyleSheet("font-family:Consolas, 'DejaVu Sans Mono', monospace; font-size:10pt;")
+        self._render_timer = QTimer(self)
+        self._render_timer.setSingleShot(True)
+        self._render_timer.timeout.connect(self.render)
+        self.text.textChanged.connect(lambda: self._render_timer.start(600))
         page = QWidget()
         pl = QVBoxLayout(page)
-        pl.addWidget(note("Réceptions des dernières 24 h. Cochez ce qui entre dans le bulletin ; double-clic : ouvrir."))
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.addWidget(note("Texte enregistré, copié, envoyé par Winlink ou mis dans le rapport. Vous pouvez le compléter : "
+                          "la lecture suit vos modifications."))
+        pl.addWidget(self.text, 1)
+        self.tabs.addTab(page, "Texte à envoyer")
+        # 3. réceptions
+        page = QWidget()
+        pl = QVBoxLayout(page)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.addWidget(note("Réceptions des dernières 24 h. Cochez ce qui entre dans le bulletin, puis « Recompiler ». "
+                          "Double-clic : ouvrir la carte ou le bulletin."))
         self.table = QTableWidget(0, len(DESK_COLUMNS))
         self.table.setHorizontalHeaderLabels(DESK_COLUMNS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
+        self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(len(DESK_COLUMNS) - 1, QHeaderView.Stretch)
-        self.table.cellClicked.connect(self._clicked)
+        self.table.itemChanged.connect(self._item_changed)
         self.table.cellDoubleClicked.connect(lambda r, _c: self.open_row(r))
         pl.addWidget(self.table, 1)
         bar = QHBoxLayout()
-        bar.addWidget(button("⟳ Actualiser", self.refresh))
-        bar.addWidget(button("📝 Établir le bulletin avec la sélection ▸", lambda: (self.compile(), self.tabs.setCurrentIndex(1)), "#1d4ed8"))
+        bar.addWidget(button("⟳ Actualiser la liste", self.refresh))
+        b_go = button("📝 Recompiler avec la sélection", lambda: (self.compile(), self.tabs.setCurrentIndex(0)))
+        bar.addWidget(b_go)
         bar.addStretch(1)
         pl.addLayout(bar)
-        self.tabs.addTab(page, "1 · Réceptions 24 h")
-        # 2. bulletin
-        page = QWidget()
-        pl = QVBoxLayout(page)
-        self.text = QPlainTextEdit()
-        self.text.setStyleSheet("font-family:Consolas, 'DejaVu Sans Mono', monospace; font-size:10pt; color:#e2e8f0;")
-        pl.addWidget(self.text, 1)
-        bar = QHBoxLayout()
-        bar.addWidget(button("⟳ Recompiler", self.compile))
-        bar.addWidget(button("📋 Copier", self.copy))
-        bar.addWidget(button("💾 Enregistrer…", self.save, "#047857"))
-        bar.addWidget(button("📋 " + station.report_label() + " (1 clic)", self.report))
-        bar.addStretch(1)
-        pl.addLayout(bar)
-        self.tabs.addTab(page, "2 · Bulletin")
-        # 3. statistiques
+        self.tabs.addTab(page, "Réceptions (24 h)")
+        # 4. statistiques
         self.stats = QPlainTextEdit()
         self.stats.setReadOnly(True)
         self.stats.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.tabs.addTab(self.stats, "3 · Statistiques")
+        self.tabs.addTab(self.stats, "Statistiques")
         lay.addWidget(self.tabs, 1)
         bar = QHBoxLayout()
         bar.addStretch(1)
@@ -550,27 +596,40 @@ class BulletinDeskDialog(QDialog):
         self.order = [d["id"] for d in docs]
         if first:
             self.included |= s.default_included(docs)
+        self.table.blockSignals(True)
         self.table.setRowCount(len(docs))
         for r, d in enumerate(docs):
             vals = (
-                "☑" if d["id"] in self.included else "☐", d["start"].strftime("%d/%m %H:%M"), d["kind"], d["station"],
+                "", d["start"].strftime("%d/%m %H:%M"), d["kind"], d["station"],
                 f"{d['freq']:.1f}" if d["freq"] else "", f"{d['rel']} % {d['grade']}" if d["rel"] is not None else "—",
                 d["status"], s.doc_info(d),
             )
             for c, v in enumerate(vals):
-                self.table.setItem(r, c, QTableWidgetItem(str(v)))
+                it = QTableWidgetItem(str(v))
+                if c == 0:
+                    it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                    it.setCheckState(Qt.Checked if d["id"] in self.included else Qt.Unchecked)
+                if c == 5 and d["rel"] is not None:
+                    it.setForeground(QColor("#22c55e" if d["rel"] >= 70 else ("#eab308" if d["rel"] >= 40 else "#ef4444")))
+                self.table.setItem(r, c, it)
+        self.table.blockSignals(False)
         self.table.resizeColumnsToContents()
         self.stats.setPlainText(s.desk_stats_text(docs))
 
-    def _clicked(self, row, col):
+    def _item_changed(self, item):
+        if item.column() != 0 or not 0 <= item.row() < len(self.order):
+            return
+        doc_id = self.order[item.row()]
+        if item.checkState() == Qt.Checked:
+            self.included.add(doc_id)
+        else:
+            self.included.discard(doc_id)
+
+    def _clicked(self, row, col):  # compatibilité : bascule l'inclusion d'une ligne
         if col != 0 or not 0 <= row < len(self.order):
             return
-        doc_id = self.order[row]
-        if doc_id in self.included:
-            self.included.discard(doc_id)
-        else:
-            self.included.add(doc_id)
-        self.table.item(row, 0).setText("☑" if doc_id in self.included else "☐")
+        it = self.table.item(row, 0)
+        it.setCheckState(Qt.Unchecked if it.checkState() == Qt.Checked else Qt.Checked)
 
     def open_row(self, row):
         if not 0 <= row < len(self.order):
@@ -589,7 +648,31 @@ class BulletinDeskDialog(QDialog):
     def compile(self):
         docs = [d for d in self.docs.values() if d["id"] in self.included]
         obs = dict(self.station.__dict__.get("_qt_obs") or {})
+        self.text.blockSignals(True)
         self.text.setPlainText(self.station.compose_desk_bulletin(docs, obs))
+        self.text.blockSignals(False)
+        n_txt = sum(1 for d in docs if d["kind"] != "Carte WEFAX")
+        self.l_sub.setText(f"Compilé à {datetime.now(timezone.utc):%H:%M} UTC · {n_txt} bulletin(s) texte · "
+                           f"{len(docs) - n_txt} carte(s) · onglet Réceptions pour changer la sélection")
+        self.render()
+
+    def render(self):
+        from wefax_station.qt.bulletin_view import LEVEL_COLORS, LEVEL_WORDS, bulletin_html, gauge_level
+
+        text = self.text.toPlainText()
+        bar = self.view.verticalScrollBar().value()
+        self.view.setHtml(bulletin_html(text, self.mode))
+        self.view.verticalScrollBar().setValue(bar)
+        line = next((ln for ln in text.split("\n") if "EN BREF" in ln), "")
+        lvl = gauge_level(line)
+        if lvl:
+            self.l_level.setText(f"Niveau du jour  {lvl}/4 · {LEVEL_WORDS[lvl]}")
+            self.l_level.setStyleSheet(f"font-size:12pt; font-weight:bold; padding:6px 12px; border-radius:6px; "
+                                       f"color:#0b1120; background:{LEVEL_COLORS[lvl]};")
+        else:
+            self.l_level.setText("Pas de prévision pour votre secteur")
+            self.l_level.setStyleSheet("font-size:11pt; padding:6px 12px; border-radius:6px; color:#94a3b8; "
+                                       "border:1px solid #334155;")
 
     def copy(self):
         QGuiApplication.clipboard().setText(self.text.toPlainText())
@@ -602,6 +685,14 @@ class BulletinDeskDialog(QDialog):
         if path:
             return s.save_bulletin_file(path, self.text.toPlainText())
         return False
+
+    def send_winlink(self):
+        """Le texte part par une liaison texte : on le copie et on ouvre la fenêtre Winlink."""
+        self.copy()
+        self.station.show_status("Bulletin copié : dans Winlink Express, nouveau message, puis Ctrl+V dans le corps.")
+        par = self.parent()
+        if par is not None and hasattr(par, "open_winlink"):
+            par.open_winlink()
 
     def report(self):
         s = self.station

@@ -326,7 +326,7 @@ class HybridModeArbiter:
 
         Appelée sans argument depuis l'interface ; depuis un fil de travail, lui passer nowcast_inputs()."""
         from wefax_station.weather import nowcast as _nc
-        from wefax_station.weather.rtty_parse import gale_warnings as _gales
+        from wefax_station.weather.rtty_parse import gale_warnings_near as _gales
 
         now = now or datetime.now(timezone.utc)
         dossier = dossier if dossier is not None else self.build_dossier()
@@ -341,7 +341,7 @@ class HybridModeArbiter:
         gales = []
         for d in dossier.get("used", []):
             if (now - d["time"]).total_seconds() <= 12 * 3600:
-                gales += _gales(d["body"], translate=True)
+                gales += _gales(d["body"], qth, radius, translate=True)[0]  # 2.20.4 — secteur seulement
         return _nc.build_nowcast(
             now=now,
             qth=qth,

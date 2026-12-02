@@ -427,7 +427,7 @@ def exercise_all(st, win, app):
         # 2.20.0 — chute d'eau, logo, téléscripteur du bas, bandeau de consultation
         import numpy as np
 
-        expect(win.waterfall.isVisibleTo(win), "chute d'eau affichée en radioamateur")
+        expect(win.waterfall.isVisibleTo(win) != win.vfo.ham.lcd.inline_wf, "chute d'eau : panneau ou afficheur")
         fr = np.linspace(0, 4000, 256)
         for i in range(5):
             win.waterfall.push({"freqs": fr, "psd_db": -80 + 30 * np.exp(-((fr - 1900) / 50) ** 2) + i, "markers": ()})
@@ -442,6 +442,15 @@ def exercise_all(st, win, app):
         expect("GALE WARNING" in win.txt_teleprinter.toPlainText(), "téléscripteur du bas")
         st.refresh_teleprinter_panel()
         expect(win.txt_teleprinter.lbl_state.text() != "", "en-tête du téléscripteur")
+        # 2.21.0 — bouton Bulletin météo, lecture mise en forme, S-mètre du bandeau standard
+        win.btn_weather.click()
+        app.processEvents()
+        dk = win.dialogs.get("desk")
+        expect(dk is not None and "BULLETIN" in dk.view.toHtml().upper() and dk.l_level.text() != "",
+               "bulletin météo depuis l'écran d'accueil")
+        dk.close()
+        st._refresh_vfo_now()
+        expect(hasattr(win.vfo, "signal_meter") and win.vfo.lbl_date is not None, "bandeau standard : S-mètre et date")
         win.show_consult("essai")
         shown = win.consult_bar.isVisibleTo(win)
         win.show_consult(None)

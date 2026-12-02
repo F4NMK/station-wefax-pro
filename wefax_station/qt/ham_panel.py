@@ -185,10 +185,14 @@ class LcdPanel(QWidget):
     """Afficheur principal : annonciateurs, QRG à segments, S-mètre à barreaux, station, ligne d'état."""
 
     METER_SEGMENTS = 30
+    INLINE_WF_MIN_W = 980  # 2.20.4 — largeur utile de l'afficheur à partir de laquelle la chute d'eau y est intégrée
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.state = {}
+        self.waterfall = None  # WaterfallWidget dont l'afficheur reprend les lignes (grand écran)
+        self.inline_wf = False
+        self.on_inline_change = None
         self.locator = ""
         self.setMinimumSize(430, 104)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
@@ -283,10 +287,20 @@ class LcdPanel(QWidget):
         mx = x0 + w - meter_w
         sid = str(st.get("station", "") or "—")
         name = str(st.get("name", "") or "")
+        inline = wide and self.waterfall is not None and w >= self.INLINE_WF_MIN_W
+        if inline != self.inline_wf:
+            self.inline_wf = inline
+            if self.on_inline_change is not None:
+                self.on_inline_change(inline)
         if wide:
             self._paint_meter(p, QRectF(mx, mid_y + mid_h * 0.14, meter_w, mid_h * 0.72))
             sx = x0 + used + unit_w + pad * 2
             sw = mx - sx - pad * 2
+            if inline:  # 2.20.4 — chute d'eau entre la station et le S-mètre (place perdue sur grand écran)
+                st_w = min(sw * 0.42, max(170.0, w * 0.15))
+                self._paint_waterfall(p, QRectF(sx + st_w + pad, y0 + top_h + h * 0.03, sw - st_w - pad,
+                                                mid_h + h * 0.06))
+                sw = st_w
             p.setFont(_font(mid_h * 0.44, True))
             p.setPen(AMBER)
             p.drawText(QRectF(sx, mid_y, sw, mid_h * 0.6), Qt.AlignBottom | Qt.AlignLeft, _elide(p, sid, sw))
@@ -321,6 +335,32 @@ class LcdPanel(QWidget):
         p.setPen(AMBER)
         p.drawText(QRectF(x0 + w - qw, bot_y, qw, bot_h), Qt.AlignVCenter | Qt.AlignRight, quality)
         p.end()
+
+    def _paint_waterfall(self, p, r):
+        """Chute d'eau audio 0-3 kHz dans l'afficheur, ligne la plus récente en haut, repères du mode."""
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#050403"))
+        p.drawRoundedRect(r, 3, 3)
+        inner = r.adjusted(2, 2, -2, -2)
+        img = self.waterfall.qimage(max_rows=int(min(self.waterfall.ROWS, max(30, inner.height() * 1.5))))
+        if img is not None:
+            p.drawImage(inner, img)
+        else:
+            p.setFont(_font(inner.height() * 0.16))
+            p.setPen(AMBER_DIM)
+            p.drawText(inner, Qt.AlignCenter, "chute d'eau : en attente de l'audio du poste")
+        p.setFont(_font(max(8.0, inner.height() * 0.13), True))
+        span = getattr(self.waterfall, "SPAN_HZ", 3000.0)
+        for hz, label, _c in getattr(self.waterfall, "markers", ()) or ():
+            x = inner.left() + inner.width() * hz / span
+            p.setPen(QPen(QColor(255, 178, 56, 150), 1, Qt.DashLine))
+            p.drawLine(QPointF(x, inner.top()), QPointF(x, inner.bottom()))
+            if label:
+                p.setPen(AMBER_TEXT)
+                p.drawText(QRectF(x + 2, inner.top(), 60, inner.height() * 0.2), Qt.AlignLeft | Qt.AlignTop, label)
+        p.setPen(QPen(QColor(255, 178, 56, 60), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 3, 3)
 
     def _paint_meter(self, p, r):
         """S-mètre à barreaux : S1…S9 sur la première moitié (raw 0-120 de l'IC-705), +20…+60 dB au-delà."""

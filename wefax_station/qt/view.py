@@ -314,7 +314,7 @@ class QtViewMixin:
             w.bargraphs.set_rows(self.quality_rows())
             st = self.spectrum_state()
             w.spectrum.set_state(st)
-            if w.waterfall.isVisible():
+            if getattr(w, "presentation", "") == "radioamateur":  # panneau ou afficheur de la façade
                 w.waterfall.push(st)
             header = st["header"]
             from wefax_station.qt.widgets import PRESENTATIONS

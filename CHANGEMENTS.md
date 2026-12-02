@@ -1,3 +1,33 @@
+# Version 2.21.0 (02/12/2026) — bandeaux pleine largeur, bouton et fenêtre « Bulletin météo » repensés
+
+Demandes de F4NMK (02/12, 18:04).
+
+**Présentation radioamateur** : sur grand écran, la chute d'eau passe dans l'afficheur, entre la station et le
+S-mètre (la place était vide) ; sur un écran plus étroit, elle reste sous le spectre, dans le panneau de droite.
+
+**Présentation standard** : bandeau en quatre blocs sur toute la largeur — FRÉQUENCE (chiffres de 20 à 38 pt
+selon l'écran, réglages du poste en dessous), STATION et PROGRAMME, SIGNAL (nouveau S-mètre à barreaux
+S1…S9 +20 +40 +60, fiabilité), HEURE UTC (même taille que la fréquence) avec la date.
+
+**Bouton « 🌦 Bulletin météo »** dans la barre des deux présentations (« Bulletin WX » en radioamateur).
+
+**Fenêtre Bulletin météo** (texte jugé trop dense) :
+* en-tête : niveau du jour en couleur (vert, jaune, orange, rouge), heure de compilation, nombre de sources ;
+* onglet **Lecture** : le texte mis en page — bandeau « En bref » coloré, fiches par zone (nom en gras, barre de
+  couleur du niveau, jauges colorées par jour), intertitres, part lisible des bulletins colorée, légende des
+  quatre niveaux ; rien n'est retiré ni inventé ;
+* onglet **Texte à envoyer** : le texte simple, modifiable, que l'on enregistre, copie, envoie ou met au rapport
+  (la lecture suit les modifications) ;
+* **Envoyer par Winlink** : copie le texte et ouvre la fenêtre Winlink (nouveau message, Ctrl+V) ;
+* réceptions avec de vraies cases à cocher, fiabilité colorée.
+
+**Rédaction : avis lointains** — le bulletin DDK9 de 10:14 UTC (mer Égée, mer de Libye, « local warnings »)
+faisait passer le niveau 3-6 h du secteur de Le Cannet à ORANGE alors que la prévision y donnait force 0 à 2 et
+« pas de danger particulier » : deux niveaux contradictoires dans le même bulletin. Un avis de coup de vent ne
+compte désormais que s'il nomme une zone dans le rayon (ou s'il s'agit d'un avis explicite sans zone) ; les
+autres sont comptés à part (« 3 avis pour des zones hors de votre rayon, non repris »). Les phrases anglaises
+mal traduites de ces avis (« sont BLOWING ») disparaissent du même coup.
+
 # Version 2.20.3 (02/12/2026) — restauration réglée ligne par ligne (évanouissement en cours de carte)
 
 F4NMK (14:37) : « la qualité de l'image reçue semble parfaite au départ, puis se dégrade, puis revient nette ».

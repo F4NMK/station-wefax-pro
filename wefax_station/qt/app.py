@@ -135,8 +135,12 @@ class StationWindow(QMainWindow):
         self.btn_replay = QPushButton("▶ Rejouer un WAV…")
         self.btn_history = QPushButton("🗂 Historique")
         self.btn_last = QPushButton("🗺 Dernière carte")
+        # 2.20.4 — accès direct au bulletin météo (F4NMK, 02/12 : il n'y avait pas de bouton sur l'écran d'accueil)
+        self.btn_weather = QPushButton("🌦 Bulletin météo")
+        self.btn_weather.setToolTip("Bulletin météo : synthèse des cartes et bulletins reçus, à lire, enregistrer ou "
+                                    "envoyer par Winlink")
         for b in (self.btn_connect, self.btn_rx, self.btn_auto, self.btn_rec, self.btn_replay, self.btn_history,
-                  self.btn_last, self.btn_archives):
+                  self.btn_last, self.btn_archives, self.btn_weather):
             bar.addWidget(b)
         bar.addStretch(1)
         # 2.20.0 — zoom de la carte dans la barre (avant : sur une ligne à lui, au-dessus de la carte)
@@ -159,9 +163,9 @@ class StationWindow(QMainWindow):
         self.bar_compact = False
         self.bar_full_text = {}
         self.bar_short_text = {self.btn_rec: "⏺ REC", self.btn_replay: "▶ WAV", self.btn_history: "🗂",
-                               self.btn_last: "🗺", self.btn_archives: "📂"}
+                               self.btn_last: "🗺", self.btn_archives: "📂", self.btn_weather: "🌦 Météo"}
         for b in (self.btn_connect, self.btn_rx, self.btn_auto, self.btn_rec, self.btn_replay, self.btn_history,
-                  self.btn_last, self.btn_archives):
+                  self.btn_last, self.btn_archives, self.btn_weather):
             self.bar_full_text[b] = b.text()
         self.bar_tips = {b: b.toolTip() for b in self.bar_full_text}
 
@@ -284,6 +288,11 @@ class StationWindow(QMainWindow):
         self.btn_replay.clicked.connect(self._replay_dialog)
         self.btn_history.clicked.connect(self._history_dialog)
         self.btn_last.clicked.connect(lambda: station.consult_last_chart())
+        self.btn_weather.clicked.connect(self.open_bulletin_desk)
+        # 2.20.4 — la chute d'eau s'affiche dans l'afficheur de la façade quand il est assez large
+        self.vfo.ham.lcd.waterfall = self.waterfall
+        self.waterfall.listeners.append(self.vfo.ham.lcd.update)
+        self.vfo.ham.lcd.on_inline_change = lambda _on: self._place_waterfall()
         self.btn_live.clicked.connect(lambda: station.show_live_view())
         self.txt_teleprinter.btn_window.clicked.connect(self.open_teleprinter)
         self.txt_teleprinter.btn_save.clicked.connect(self._tele_save)
@@ -364,7 +373,7 @@ class StationWindow(QMainWindow):
         # 2.19.0 — thème de toute la fenêtre : « standard » marine ou façade de transceiver (radioamateur)
         theme = THEMES[mode]
         self.chart.theme = self.spectrum.theme = self.bargraphs.theme = theme
-        self.waterfall.setVisible(mode == "radioamateur")
+        self._place_waterfall()
         self.txt_teleprinter.set_theme(mode)
         qapp = QApplication.instance()
         if qapp is not None:
@@ -373,6 +382,7 @@ class StationWindow(QMainWindow):
         self.dock_journal.setWindowTitle(p["journal"])
         self.set_bar_text(self.btn_connect, p["connect"])
         self.set_bar_text(self.btn_last, p["last"])
+        self.set_bar_text(self.btn_weather, p["weather"])
         for w in (self.chart, self.spectrum, self.bargraphs):
             w.update()
         if hasattr(self, "quick"):
@@ -385,6 +395,11 @@ class StationWindow(QMainWindow):
             self.station._refresh_vfo_now()
             if save:
                 self.save_ui_prefs()
+
+    def _place_waterfall(self):
+        """Chute d'eau : dans l'afficheur de la façade si elle y tient (grand écran), sinon sous le spectre."""
+        ham = self.presentation == "radioamateur"
+        self.waterfall.setVisible(ham and not self.vfo.ham.lcd.inline_wf)
 
     def show_consult(self, text):
         """Bandeau de consultation (archive, carte Internet) au-dessus de la carte ; None le retire."""
