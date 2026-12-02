@@ -306,19 +306,19 @@ class StationWindow(QMainWindow):
             prefs = json.loads(self.ui_prefs_path().read_text(encoding="utf-8"))
         except (OSError, ValueError, AttributeError):
             prefs = {}
+        # 2.20.1 — une disposition enregistrée avant la 2.20.0 n'est pas reprise (seules la taille et la place de la
+        # fenêtre le sont) : le téléscripteur reste en onglet à côté du journal, tel que construit. Le 02/12, chez
+        # F4NMK (Windows, PySide6 6.12.1), regrouper à nouveau les deux panneaux après restoreState() arrêtait
+        # Qt net (« Fatal Python error: Aborted » dans tabifyDockWidget) : on ne le fait plus jamais après coup.
+        state_ok = prefs.get("layout") == 2 and bool(prefs.get("state"))
         try:
             if prefs.get("geometry"):
                 self.restoreGeometry(base64.b64decode(prefs["geometry"]))
-            if prefs.get("state"):
+            if state_ok:
                 self.restoreState(base64.b64decode(prefs["state"]))
         except Exception:
             pass
-        if not prefs.get("state"):  # 1re fois : journal bas et compact, la carte garde la place
-            self.resizeDocks([self.dock_journal], [140], Qt.Vertical)
-        if prefs.get("layout") != 2 and not self.dock_journal.isFloating():
-            # 2.20.0 — 1er démarrage : téléscripteur en onglet à côté du journal (avant : colonne de droite)
-            self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_teleprinter)
-            self.tabifyDockWidget(self.dock_journal, self.dock_teleprinter)
+        if not state_ok:  # 1re fois : journal bas et compact, la carte garde la place
             self.resizeDocks([self.dock_journal], [170], Qt.Vertical)
         # 2.19.0 — le téléscripteur ne reste pas ouvert et vide au démarrage : il s'ouvre avec un bulletin
         arb = getattr(self.station, "hybrid_arbiter", None)

@@ -1,3 +1,11 @@
+# Version 2.20.2 (02/12/2026) — correctif : l'interface Qt 2.20 ne s'ouvrait pas sur Windows
+
+Trace relevée chez F4NMK grâce au lanceur 2.20.1 (Python 3.13.13, PySide6 6.12.1) : « Fatal Python error:
+Aborted » dans `load_ui_prefs`, sur le regroupement du téléscripteur avec le journal (`tabifyDockWidget`) fait
+une seconde fois, après la reprise de la disposition enregistrée par la 2.19. Qt s'arrêtait net, sans message
+Python. Correctif : les deux panneaux ne sont regroupés qu'une fois, à la construction de la fenêtre ; une
+disposition enregistrée avant la 2.20 n'est plus reprise (la taille et la place de la fenêtre, si).
+
 # Version 2.20.1 (02/12/2026) — diagnostic de démarrage de l'interface Qt
 
 F4NMK (14:19) : la 2.20.0 ne s'ouvre pas, sans message d'erreur. Le journal s'arrête juste après le chargement de
