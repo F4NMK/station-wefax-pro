@@ -150,7 +150,9 @@ l'opérateur (`_toggle_auto_rf_loop`, `_toggle_auto_rf_gain`, `_toggle_rx_decodi
 `dialogs.py` (stations, texte, géométrie, aide, à propos, sources officielles), `settings.py` (Réglages en 4
 onglets), `bulletins.py` (téléscripteur et bulletins reçus, Météo & bulletin), `winlink.py` (assistant),
 `history.py` (historique), `quick_panel.py` (commandes rapides de l'écran principal, 2.18.0), `ham_panel.py`
-(façade de transceiver et thème `STYLE_HAM` de la présentation « radioamateur », 2.19.0). Toute boîte de
+(façade de transceiver et thème `STYLE_HAM` de la présentation « radioamateur », 2.19.0 ; logo et chute d'eau
+`WaterfallWidget` en 2.20.0), `tele_panel.py` (téléscripteur en onglet à côté du journal, 2.20.0 ; le logo de la
+façade vient de `face_logo()`, logique de `operator_profile.py`). Toute boîte de
 dialogue est ramenée à l'écran (`fit_to_screen`, filtre d'évènements `ScreenFitter`) ; un long message
 (`notify_*`) s'ouvre dans une fenêtre à défilement et seule sa première ligne va au journal. Menus dans
 `StationWindow.build_menus()` (dont Affichage : panneaux, zoom, présentation « standard » ou « radioamateur »),

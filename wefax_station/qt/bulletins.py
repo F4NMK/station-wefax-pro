@@ -12,7 +12,7 @@ hybrid/arbiter.py et app/bulletin_compose.py.
 from datetime import datetime, timedelta, timezone
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QTextCursor
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QSizePolicy,
     QSplitter,
     QTabWidget,
     QTableWidget,
@@ -71,30 +72,48 @@ class TeleprinterDialog(QDialog):
         self.setWindowTitle("Téléscripteur — bulletins RTTY / NAVTEX")
         self.resize(1240, 780)
         lay = QVBoxLayout(self)
+        lay.setSpacing(6)
+        # 2.20.0 — refonte : une bande « récepteur » sobre (voyant coloré, pas tout le fond), le choix de
+        # l'émetteur et le programme sur une ligne, les commandes au-dessus du texte qu'elles concernent, les
+        # mesures techniques en bas en petit.
+        strip = QWidget()
+        strip.setObjectName("rxstrip")
+        sl0 = QHBoxLayout(strip)
+        sl0.setContentsMargins(10, 6, 10, 6)
+        self.l_led = QLabel("●")
+        self.l_led.setStyleSheet("font-size:15pt;")
+        sl0.addWidget(self.l_led)
+        self.l_status = QLabel("")
+        self.l_status.setWordWrap(True)
+        sl0.addWidget(self.l_status, 1)
+        self.strip = strip
+        lay.addWidget(strip)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Émetteur :"))
+        row.addWidget(QLabel("Émetteur"))
         self.c_station = QComboBox()
         self.c_station.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.c_station.setMinimumContentsLength(30)
+        self.c_station.setToolTip("Choisir un émetteur : le poste s'y accorde pour 15 min d'écoute")
         self.c_station.activated.connect(self._station_chosen)
         row.addWidget(self.c_station, 1)
-        row.addWidget(button("🔍 Chercher la meilleure fréquence", station.start_rtty_scan, "#1d4ed8"))
-        row.addWidget(button("🗺️ Revenir aux cartes WEFAX", self.back_to_charts, "#059669"))
+        b_scan = button("🔍 Meilleure fréquence", station.start_rtty_scan)
+        b_scan.setToolTip("Mesurer les émetteurs du programme et s'accorder sur le meilleur")
+        b_back = button("🗺️ Retour aux cartes", self.back_to_charts)
+        b_back.setToolTip("Quitter le téléscripteur : le poste revient aux cartes WEFAX")
+        row.addWidget(b_scan)
+        row.addWidget(b_back)
         lay.addLayout(row)
-        self.l_status = QLabel("")
-        self.l_status.setWordWrap(True)
-        self.l_status.setStyleSheet("background:#174f68; color:#fff; font-weight:bold; padding:6px;")
-        lay.addWidget(self.l_status)
-        self.l_sched = note("", "#bae6fd")
+        self.l_sched = note("", "#94a3b8")
         lay.addWidget(self.l_sched)
         self.l_tech = note("")
         self.l_tech.setStyleSheet("color:#94a3b8; font-family:Consolas, monospace; font-size:8pt;")
-        lay.addWidget(self.l_tech)
         split = QSplitter(Qt.Horizontal)
         side = QWidget()
         sl = QVBoxLayout(side)
         sl.setContentsMargins(0, 0, 0, 0)
-        sl.addWidget(QLabel("📚 BULLETINS REÇUS"))
+        t_list = QLabel("Bulletins reçus")
+        t_list.setStyleSheet("font-weight:bold;")
+        sl.addWidget(t_list)
         fr = QHBoxLayout()
         self.c_period = QComboBox()
         self.c_period.addItems([p[0] for p in PERIODS])
@@ -125,38 +144,62 @@ class TeleprinterDialog(QDialog):
         hr = QHBoxLayout()
         self.l_view = QLabel("")
         self.l_view.setStyleSheet("color:#4ade80; font-weight:bold;")
+        self.l_view.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         hr.addWidget(self.l_view, 1)
-        self.b_live = button("● Revenir au direct", self.show_live, "#065f46")
+        self.b_live = button("● Revenir au direct", self.show_live)
         self.b_live.hide()
         hr.addWidget(self.b_live)
         ml.addLayout(hr)
+        bar = FlowLayout()  # 2.19.0 — les boutons passent à la ligne sur un petit écran
+        self.b_save = button("💾 Archiver", self.save_now)
+        self.b_save.setToolTip("Archiver tout de suite le texte reçu (sinon : automatiquement au NNNN)")
+        self.b_clear = button("🧹 Effacer", self.clear_live)
+        self.b_clear.setToolTip("Effacer le texte en direct (les bulletins archivés ne sont pas touchés)")
+        actions = [(self.b_save, None), (self.b_clear, None),
+                   (button("🌐 Retraduire", self.translate_now), "Refaire la lecture en français"),
+                   (button("📄 Fichier", self.open_file), "Ouvrir le fichier du bulletin affiché"),
+                   (button("📂 Dossier", self.open_dir), "Dossier des bulletins du jour"),
+                   (button("📋 " + station.report_label(), self.report), "Générer le rapport en un clic"),
+                   (button("?", self.reliability_help), "Indices de qualité et choix de la fréquence")]
+        for b, tip in actions:
+            b.setObjectName("chip")
+            if tip:
+                b.setToolTip(tip)
+            bar.addWidget(b)
+        ml.addLayout(bar)
         texts = QSplitter(Qt.Horizontal)
         self.t_orig = QPlainTextEdit()
         self.t_orig.setReadOnly(True)
+        mono = QFont("Consolas")
+        mono.setStyleHint(QFont.Monospace)
+        mono.setPointSize(10)
+        self.t_orig.setFont(mono)
+        self.t_orig.setStyleSheet("QPlainTextEdit { background:#06120a; color:#8ef5a6; }"
+                                  if getattr(parent, "presentation", "") == "radioamateur" else "")
+        from wefax_station.qt.tele_panel import TELE_THEMES, TeleHighlighter
+
+        self._hl = TeleHighlighter(self.t_orig.document(), TELE_THEMES.get(getattr(parent, "presentation", ""),
+                                                                           TELE_THEMES["standard"]))
         self.t_trad = QPlainTextEdit()
         self.t_trad.setReadOnly(True)
-        self.t_trad.setStyleSheet("color:#e2e8f0;")
-        for title, w in (("TEXTE REÇU", self.t_orig), ("LECTURE EN FRANÇAIS", self.t_trad)):
+        ham = getattr(parent, "presentation", "") == "radioamateur"
+        self.t_trad.setStyleSheet("QPlainTextEdit { font-family:'Segoe UI', 'Noto Sans', sans-serif; font-size:10pt; "
+                                  + ("" if ham else "color:#e2e8f0; ") + "}")
+        for title, w in (("Texte reçu (machine)", self.t_orig), ("Lecture en français", self.t_trad)):
             box = QWidget()
             bl = QVBoxLayout(box)
             bl.setContentsMargins(0, 0, 0, 0)
-            bl.addWidget(QLabel(title))
+            t = QLabel(title)
+            t.setStyleSheet("font-weight:bold;")
+            bl.addWidget(t)
             bl.addWidget(w, 1)
             texts.addWidget(box)
         ml.addWidget(texts, 1)
-        bar = FlowLayout()  # 2.19.0 — les boutons passent à la ligne sur un petit écran
-        self.b_save = button("💾 Archiver le bulletin", self.save_now)
-        self.b_clear = button("🧹 Effacer le direct", self.clear_live)
-        for b in (self.b_save, self.b_clear, button("🌐 Retraduire", self.translate_now),
-                  button("📄 Ouvrir le fichier", self.open_file), button("📂 Dossier des bulletins", self.open_dir),
-                  button("📋 " + station.report_label() + " (1 clic)", self.report),
-                  button("? Indices de qualité", self.reliability_help)):
-            bar.addWidget(b)
-        ml.addLayout(bar)
         split.addWidget(main)
         side.setMinimumWidth(330)  # 2.17.1 — heure, station et contenu lisibles (colonne trop étroite chez F4NMK)
-        split.setSizes([400, 840])
+        split.setSizes([360, 880])
         lay.addWidget(split, 1)
+        lay.addWidget(self.l_tech)
         self.sync_station_combo()
         self.refresh_archive()
         self.show_live()
@@ -209,9 +252,9 @@ class TeleprinterDialog(QDialog):
             cur_line, later = a.plan_summary(n=3)
             why = getattr(a, "last_decision", "")
             if a.current_item is not None and a.active_pipeline == "RTTY":
-                self.l_sched.setText(f"🟢 Bulletin en cours : {a.current_item.describe()}   ·   Ensuite : {later}")
+                self.l_sched.setText(f"En cours : {a.current_item.describe()}   ·   Ensuite : {later}")
             else:
-                self.l_sched.setText(f"📅 {cur_line}   ·   Prochains bulletins : {later}" + (f"\n🤖 Automatisme : {why}" if why else ""))
+                self.l_sched.setText(f"{cur_line}   ·   Prochains bulletins : {later}" + (f"\nAutomatisme : {why}" if why else ""))
             st = scanning_station or a.active_rtty_station
             m = a.rtty.last_metrics
             rel = WeatherReliabilityEstimator.compute_rtty_reliability(a.rtty, a.rtty_raw_buffer)
@@ -232,7 +275,10 @@ class TeleprinterDialog(QDialog):
                 txt, bg = (f"🗺️ POSTE EN VEILLE CARTES WEFAX ({r.active_station_id} · {r.actual_freq_khz:.1f} kHz) — "
                            "bascule automatique au prochain bulletin choisi dans le plan de réception.", "#065f46")
             self.l_status.setText(txt)
-            self.l_status.setStyleSheet(f"background:{bg}; color:#fff; font-weight:bold; padding:6px;")
+            self.l_status.setStyleSheet("font-weight:bold;")
+            self.l_led.setStyleSheet(f"font-size:15pt; color:{bg};")
+            self.strip.setStyleSheet(f"QWidget#rxstrip {{ border:1px solid #334155; border-left:6px solid {bg}; "
+                                     "border-radius:4px; }")
             self.l_tech.setText(
                 f"{m.get('protocol', 'RTTY')} ({st['baud']:.0f} Bd / {st['shift_hz']:.0f} Hz · {m.get('polarity_used', 'Auto')}) | "
                 f"Mark {m.get('f_mark_hz', 2125):.0f} Hz = {m.get('mark_snr_db', 0):+.1f} dB · "

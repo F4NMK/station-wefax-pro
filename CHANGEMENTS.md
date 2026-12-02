@@ -1,3 +1,44 @@
+# Version 2.20.0 (02/12/2026) — chute d'eau et logo sur la façade, téléscripteur repensé, « Contraste » fidèle
+
+Demandes de F4NMK (02/12, 13:39) après une matinée en 2.19.0.
+
+**Vérifié sur son PC (journaux et fichiers du 02/12, lecture seule)** : 2.19.0 en service depuis 06:41 UTC sans
+blocage de l'interface ; depuis minuit, 9 cartes DDH3, DDK3 et DDK6 reçues complètes et 8 bulletins RTTY
+archivés (DDH7 à 05:14, DDK9 de 08:59 à 11:59) ; plafond du préampli appliqué (P.AMP 1 puis 0 sur DDK3 à S9+20).
+NAVTEX 490 kHz : rien reçu, station mise en sommeil après 4 créneaux. La règle des bulletins de nuit (2.19.0)
+n'a pas encore tourné de nuit.
+
+**« Traits fins » dénaturait l'image — remplacé par « Contraste », doux sur une carte bien reçue**
+* Testé sur la carte DDK6 en cours de réception chez F4NMK (SNR 27 dB, bruit σ = 3,0) : l'option (fond papier,
+  accentuation, courbe de tons, nettoyage du fond) amincissait et pointillait les isobares, empâtait les
+  chiffres et hachait le quadrillage. Sur le banc HF à 30 dB elle ne gagnait rien (0,965 contre 0,971 sans).
+* Désormais, sous un bruit σ = 5 (signal propre) : fond seulement blanchi, sans accentuation ni nettoyage
+  (banc 30 dB : 0,967). Au-dessus (signal bruité), la chaîne complète reste appliquée : elle y est nettement
+  meilleure (10 dB : 0,926 contre 0,907 ; 0 dB : 0,840 contre 0,716). Hystérésis pour que l'aperçu en direct ne
+  change pas de rendu d'une bande à l'autre.
+* Bouton renommé « Contraste » (Réglages › Image : « Fond blanchi et contraste »), le nom « traits fins » ne
+  correspondait pas à ce que fait l'option.
+
+**Présentation radioamateur**
+* **Chute d'eau (waterfall)** sous le spectre audio : 0-3 000 Hz, environ 5 lignes par seconde, palette noir →
+  bleu → ambre → blanc, repères du mode (WEFAX 1500 / 1900 / blanc ; RTTY S / M).
+* **Logo** à côté de l'horloge (Réglages › Opérateur › Logo de la façade radioamateur) : Automatique = logo
+  personnel s'il est chargé, sinon ADRASEC pour un membre, sinon aucun ; ou Logo personnel / ADRASEC / Aucun.
+  Le logo de l'ADRASEC se charge depuis son fichier (« Charger le logo ADRASEC… », copié dans le profil) ; le
+  logiciel ne le fournit pas. Sans fichier, une plaque sérigraphiée « ADRASEC » le remplace.
+
+**Interface**
+* Boutons de zoom (🔍− 🔍+ ⤢) dans la barre de boutons : la ligne au-dessus de la carte disparaît, la carte
+  gagne sa hauteur. Le bandeau de consultation n'occupe de place que pendant une consultation.
+* **Téléscripteur de la fenêtre principale** : en onglet à côté du journal, en bas, sur toute la largeur (à
+  droite, il coupait les lignes tous les 11 caractères). En-tête : voyant (décodage / porteuse FSK / attente /
+  veille), émetteur, protocole, caractères, fiabilité, Mark / Space ; commandes Fenêtre complète, Archiver,
+  Effacer. Texte en police machine : ZCZC / NNNN en ambre, avis de coup de vent et de tempête en rouge, RYRY et
+  CQ grisés ; vert phosphore en présentation radioamateur. Il passe devant au début d'un bulletin.
+* **Fenêtre Téléscripteur** repensée : bande d'état sobre (voyant coloré au lieu d'un fond plein), émetteur et
+  commandes sur une ligne, programme en gris, commandes du texte au-dessus du texte (boutons courts avec bulle),
+  texte reçu en police machine colorée à gauche, lecture en français à droite, mesures techniques en bas.
+
 # Version 2.19.0 (02/12/2026) — présentation radioamateur, écrans de toutes tailles, bulletins RTTY de nuit
 
 Demande de F4NMK (01/12, 23:42) : vérifier la 2.18.0 en service, rendre la présentation radioamateur plus

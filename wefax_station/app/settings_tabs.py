@@ -544,7 +544,7 @@ class SettingsTabsMixin:
         self.btn_fft2d.pack(fill="x", pady=1)
 
         self.btn_tensor = SwitchCheckButton(
-            f_rest, text="Préserver les traits fins", command=self._toggle_tensor_filter, initial=True
+            f_rest, text="Fond blanchi et contraste", command=self._toggle_tensor_filter, initial=True
         )
         self.btn_tensor.pack(fill="x", pady=1)
 

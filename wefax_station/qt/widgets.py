@@ -185,6 +185,7 @@ class VfoHeader(QFrame):
     presentation = "standard"
     qth = None  # (lat, lon) pour le locator de la présentation « radioamateur »
     callsign = ""  # indicatif de l'opérateur (plaque de la façade radioamateur)
+    face_logo = (None, None)  # 2.20.0 — (genre, image PIL) du logo de la façade radioamateur
     digits_css = BIG_DIGITS
     compact = False
 
@@ -237,7 +238,7 @@ class VfoHeader(QFrame):
         if self.presentation == "radioamateur":
             ham_st = dict(st)
             ham_st["band"] = band_name(st["freq_khz"])
-            self.ham.update_state(ham_st, self.locator(), self.callsign)
+            self.ham.update_state(ham_st, self.locator(), self.callsign, self.face_logo)
         self.lbl_service.setText(st.get("service", "WEFAX"))
         self.lbl_detail.setText(st.get("service_detail", ""))
         self.lbl_freq.setText(f"{st['freq_khz']:,.2f}".replace(",", " "))
@@ -480,6 +481,89 @@ class SpectrumWidget(QWidget):
             p.setPen(QColor("#ffffff"))
             p.setFont(QFont("Segoe UI", 7, QFont.Bold))
             p.drawText(QRect(4, 2, 86, 14), Qt.AlignCenter, badge)
+        p.end()
+
+
+class WaterfallWidget(QWidget):
+    """2.20.0 — chute d'eau (waterfall) du spectre audio 0-3 000 Hz, présentation « radioamateur ».
+
+    Une ligne par mise à jour du spectre (≈ 5 par seconde), la plus récente en haut. Niveau ramené chaque fois
+    entre le plancher de bruit (10e centile) et 35 dB au-dessus, lissés d'une ligne à l'autre pour que les
+    couleurs ne « pompent » pas. Repères du mode en haut (WEFAX 1500 / 1900 / blanc ; RTTY S / M)."""
+
+    SPAN_HZ = 3000.0
+    RANGE_DB = 35.0
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumHeight(110)
+        self.rows = None
+        self.markers = ()
+        self._last_id = None
+        self._floor = None
+        # palette : noir → bleu nuit → bleu → ambre → blanc chaud
+        stops = [(0.0, (0, 0, 0)), (0.3, (11, 26, 58)), (0.55, (31, 95, 191)), (0.8, (255, 178, 56)),
+                 (1.0, (255, 243, 214))]
+        lut = np.zeros((256, 3), dtype=np.uint8)
+        for i in range(256):
+            x = i / 255.0
+            for (x0, c0), (x1, c1) in zip(stops, stops[1:]):
+                if x0 <= x <= x1:
+                    t = (x - x0) / (x1 - x0)
+                    lut[i] = [int(c0[k] + (c1[k] - c0[k]) * t) for k in range(3)]
+                    break
+        self.lut = lut
+
+    def clear(self):
+        self.rows = None
+        self._floor = None
+        self.update()
+
+    def push(self, state):
+        """Ajoute une ligne si le spectre a changé (même dictionnaire que SpectrumWidget.set_state)."""
+        st = state or {}
+        freqs, psd = st.get("freqs"), st.get("psd_db")
+        self.markers = st.get("markers", ())
+        if freqs is None or psd is None or len(freqs) < 8 or id(psd) == self._last_id:
+            return
+        self._last_id = id(psd)
+        w, h = max(8, self.width()), max(8, self.height() - 12)
+        psd = np.asarray(psd, dtype=float)
+        vals = np.interp(np.linspace(0.0, self.SPAN_HZ, w), freqs, psd)
+        floor = float(np.percentile(psd, 10))
+        self._floor = floor if self._floor is None else 0.9 * self._floor + 0.1 * floor
+        idx = np.clip((vals - self._floor) / self.RANGE_DB * 255.0, 0, 255).astype(np.uint8)
+        row = self.lut[idx]
+        if self.rows is None or self.rows.shape[1] != w or self.rows.shape[0] != h:
+            self.rows = np.zeros((h, w, 3), dtype=np.uint8)
+        self.rows[1:] = self.rows[:-1]
+        self.rows[0] = row
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        w, h = self.width(), self.height()
+        p.fillRect(self.rect(), QColor("#000000"))
+        top = 12
+        if self.rows is not None:
+            a = np.ascontiguousarray(self.rows)
+            img = QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QImage.Format_RGB888)
+            p.drawImage(QRect(0, top, w, h - top), img)
+        else:
+            p.setPen(QColor("#7f888f"))
+            p.drawText(self.rect(), Qt.AlignCenter, "chute d'eau : en attente de l'audio du poste")
+        p.fillRect(0, 0, w, top, QColor("#0f1112"))
+        p.setFont(QFont("Consolas", 7))
+        for hz, label, color in self.markers or ():
+            x = int(w * hz / self.SPAN_HZ)
+            p.setPen(QColor(color))
+            p.drawLine(x, 0, x, top - 1)
+            if label:
+                p.drawText(x + 3, top - 2, label)
+        p.setPen(QColor("#7f888f"))
+        for khz in (1, 2):
+            x = int(w * khz * 1000 / self.SPAN_HZ)
+            p.drawLine(x, top - 3, x, top - 1)
         p.end()
 
 

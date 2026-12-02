@@ -4679,6 +4679,68 @@ def test_2190(app, root):
               line == "Indices de qualité (…)" and len(long1) <= 160 and long1.endswith("…"), line)
 
 
+def test_2200(app, root):
+    """2.20.0 — « Contraste » doux sur une carte bien reçue, logo de la façade radioamateur."""
+    print("2.20.0 — rendu doux d'une carte bien reçue, logo de la façade")
+    import numpy as np
+    from PIL import Image as _Im
+
+    from wefax_station.dsp import chart_restore as CR
+    from wefax_station.dsp.engine import WefaxSignalAndImageEngine as WefaxDSPEngine
+
+    rng = np.random.default_rng(7)
+    base = np.full((240, 600), 235, dtype=np.float32)
+    for y in range(20, 240, 24):
+        base[y : y + 2, :] = 60  # traits fins
+    clean = np.clip(base + rng.normal(0, 2.0, base.shape), 0, 255).astype(np.uint8)
+    noisy = np.clip(base + rng.normal(0, 16.0, base.shape), 0, 255).astype(np.uint8)
+    eng = WefaxDSPEngine.__new__(WefaxDSPEngine)
+    eng.gentle_mode = None
+    g_clean = eng.gentle_decision(clean)
+    g_noisy = eng.gentle_decision(noisy)
+    mid = np.clip(base + rng.normal(0, 6.0, base.shape), 0, 255).astype(np.uint8)
+    g_hyst = eng.gentle_decision(mid)  # σ mesuré 5,9 : reste « complet » (hystérésis)
+    eng.gentle_mode = True
+    g_hyst2 = eng.gentle_decision(mid)  # … et reste « doux » s'il l'était
+    check("Contraste : rendu doux sur signal propre, complet sur signal bruité, hystérésis entre les deux",
+          g_clean and not g_noisy and not g_hyst and g_hyst2,
+          f"propre={g_clean} bruité={g_noisy} intermédiaire={g_hyst}/{g_hyst2} (σ={eng.last_noise_sigma:.1f})")
+    soft = CR.restore_chart(clean, None, gentle=True)
+    hard = CR.restore_chart(clean, None, gentle=False)
+    line_soft = float(soft[20:22].mean())
+    line_hard = float(hard[20:22].mean())
+    paper = float(soft[100:110].mean())
+    check("Rendu doux : trait fin gardé, fond papier blanchi",
+          line_soft < 120 and paper > 245, f"trait doux {line_soft:.0f} · trait complet {line_hard:.0f} · papier {paper:.0f}")
+
+    saved = (app.custom_logo_pil, getattr(app, "face_logo_mode", "auto"), app.adrasec_var.get(),
+             getattr(app, "adrasec_logo_pil", None))
+    p = app._adrasec_logo_path()
+    existed = p.exists()
+    try:
+        app.custom_logo_pil = None
+        app.adrasec_logo_pil = None
+        app.face_logo_mode = "auto"
+        app.adrasec_var.set(True)
+        k1 = app.face_logo()[0] if existed else ("adrasec_text" if app.face_logo()[0] == "adrasec_text" else "?")
+        app.custom_logo_pil = _Im.new("RGBA", (64, 64), (200, 30, 30, 255))
+        k2 = app.face_logo()[0]
+        app.face_logo_mode = "adrasec"
+        k3 = app.face_logo()[0]
+        app.face_logo_mode = "none"
+        k4 = app.face_logo()[0]
+        app.adrasec_var.set(False)
+        app.custom_logo_pil = None
+        app.face_logo_mode = "auto"
+        k5 = app.face_logo()[0]
+    finally:
+        app.custom_logo_pil, app.face_logo_mode, _a, app.adrasec_logo_pil = saved
+        app.adrasec_var.set(_a)
+    check("Logo de la façade : personnel d'abord, ADRASEC pour un membre (plaque sans fichier), aucun sur demande",
+          k1 in ("adrasec", "adrasec_text") and k2 == "personal" and k3 in ("adrasec", "adrasec_text")
+          and k4 is None and k5 is None, f"{k1} {k2} {k3} {k4} {k5}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4785,6 +4847,7 @@ def main():
             test_2172,
             test_2180,
             test_2190,
+            test_2200,
             test_scan,
             test_ui,
         )

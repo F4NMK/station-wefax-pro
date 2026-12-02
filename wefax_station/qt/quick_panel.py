@@ -1,7 +1,7 @@
 """Panneau de commandes rapides de l'écran principal (2.18.0, demande de F4NMK).
 
 Les réglages les plus utiles, sans ouvrir de fenêtre : poste (préampli, atténuateur, filtre FI), image
-(restaurée / brute, lissage, traits fins, rotation, recalage) et station (mode de réception, Internet,
+(restaurée / brute, lissage, contraste, rotation, recalage) et station (mode de réception, Internet,
 enregistrement automatique, mise en veille). Chaque bouton appelle la logique commune ; l'état affiché est relu
 toutes les secondes (un automatisme peut changer un cran).
 """
@@ -73,7 +73,8 @@ class QuickPanel(QWidget):
         self.display.buttonClicked.connect(lambda b: (s.show_display_mode(b.property("value")), self.sync()))
         self.b_smooth = quick("Lissage", "Lissage conservateur (réparation des lignes abîmées, stries)",
                               lambda: (s.toggle_restoration("fft_notch_var"), self.sync()), True)
-        self.b_lines = quick("Traits fins", "Fond uniformisé et traits fins préservés",
+        self.b_lines = quick("Contraste", "Fond papier blanchi ; traits renforcés et fond nettoyé seulement si le signal "
+                             "est bruité (carte bien reçue : rendu doux, fidèle)",
                              lambda: (s.toggle_restoration("tensor_var"), self.sync()), True)
         g.addWidget(self.b_smooth, 0, 2)
         g.addWidget(self.b_lines, 0, 3)

@@ -52,7 +52,9 @@ from wefax_station.qt.widgets import (
     OptionChips,
     SpectrumWidget,
     VfoHeader,
+    WaterfallWidget,
 )
+from wefax_station.qt.tele_panel import TeleprinterPanel
 from wefax_station.version import SOFTWARE_BRAND
 
 
@@ -137,6 +139,16 @@ class StationWindow(QMainWindow):
                   self.btn_last, self.btn_archives):
             bar.addWidget(b)
         bar.addStretch(1)
+        # 2.20.0 — zoom de la carte dans la barre (avant : sur une ligne à lui, au-dessus de la carte)
+        self.btn_zoom_out = QPushButton("🔍−")
+        self.btn_zoom_in = QPushButton("🔍+")
+        self.btn_zoom_fit = QPushButton("⤢")
+        for b, tip in ((self.btn_zoom_out, "Zoom arrière (Ctrl+−)"), (self.btn_zoom_in, "Zoom avant (Ctrl++, ou molette)"),
+                       (self.btn_zoom_fit, "Carte entière dans la fenêtre (Ctrl+0, ou double-clic sur la carte)")):
+            b.setObjectName("chip")
+            b.setToolTip(tip)
+            bar.addWidget(b)
+        bar.addSpacing(6)
         self.lbl_daynight = QLabel("")
         self.lbl_net = QLabel("")
         self.lbl_snr = QLabel("SNR —")
@@ -153,26 +165,17 @@ class StationWindow(QMainWindow):
             self.bar_full_text[b] = b.text()
         self.bar_tips = {b: b.toolTip() for b in self.bar_full_text}
 
-        consult = QHBoxLayout()
+        self.consult_bar = QWidget()  # 2.20.0 — n'occupe de place qu'en consultation
+        consult = QHBoxLayout(self.consult_bar)
+        consult.setContentsMargins(0, 0, 0, 0)
         self.lbl_consult = QLabel("")
         self.lbl_consult.setStyleSheet("background:#7c2d12; color:#fed7aa; padding:3px 8px; font-weight:bold;")
         self.btn_live = QPushButton("📡 Retour au direct")
         self.btn_live.setStyleSheet("background:#0e7490; color:#fff; font-weight:bold;")
         consult.addWidget(self.lbl_consult, 1)
         consult.addWidget(self.btn_live)
-        consult.addStretch(0)
-        # 2.18.0 — zoom de la carte (aussi : molette, glisser, double-clic)
-        self.btn_zoom_out = QPushButton("🔍−")
-        self.btn_zoom_in = QPushButton("🔍+")
-        self.btn_zoom_fit = QPushButton("⤢ Carte entière")
-        for b, tip in ((self.btn_zoom_out, "Zoom arrière (Ctrl+−)"), (self.btn_zoom_in, "Zoom avant (Ctrl++, ou molette)"),
-                       (self.btn_zoom_fit, "Carte entière dans la fenêtre (Ctrl+0, ou double-clic sur la carte)")):
-            b.setObjectName("chip")
-            b.setToolTip(tip)
-            consult.addWidget(b)
-        self.lbl_consult.hide()
-        self.btn_live.hide()
-        lay.addLayout(consult)
+        self.consult_bar.hide()
+        lay.addWidget(self.consult_bar)
         wl = QHBoxLayout()  # 2.17.0 — bandeau de session Winlink (poste libéré pour VARA HF)
         self.lbl_winlink = QLabel("")
         self.lbl_winlink.setWordWrap(True)
@@ -198,6 +201,9 @@ class StationWindow(QMainWindow):
         side.addWidget(self.lbl_spectrum)
         self.spectrum = SpectrumWidget()
         side.addWidget(self.spectrum, 2)
+        self.waterfall = WaterfallWidget()  # 2.20.0 — chute d'eau, présentation « radioamateur »
+        self.waterfall.hide()
+        side.addWidget(self.waterfall, 3)
         tl = QLabel("TÉLÉMÉTRIE")
         tl.setObjectName("sidetitle")
         self.lbl_telemetry = tl
@@ -246,13 +252,15 @@ class StationWindow(QMainWindow):
         self.addDockWidget(Qt.BottomDockWidgetArea, dock)
         self.dock_journal = dock
 
-        self.txt_teleprinter = QPlainTextEdit()
-        self.txt_teleprinter.setReadOnly(True)
-        self.txt_teleprinter.setMaximumBlockCount(3000)
+        # 2.20.0 — téléscripteur en onglet à côté du journal, en bas : une ligne RTTY (69 caractères) y tient en
+        # entier ; à droite, il coupait le texte tous les 11 caractères (capture de F4NMK du 02/12).
+        self.txt_teleprinter = TeleprinterPanel()
         self.dock_teleprinter = QDockWidget("Téléscripteur RTTY / NAVTEX", self)
-        self.dock_teleprinter.setObjectName("teleprinter")
+        self.dock_teleprinter.setObjectName("teleprinter_bas")  # nouveau nom : l'ancienne place (à droite) est oubliée
         self.dock_teleprinter.setWidget(self.txt_teleprinter)
-        self.addDockWidget(Qt.RightDockWidgetArea, self.dock_teleprinter)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_teleprinter)
+        self.tabifyDockWidget(self.dock_journal, self.dock_teleprinter)
+        self.dock_journal.raise_()
         self.dock_teleprinter.hide()  # affiché au début d'un bulletin RTTY / NAVTEX (show_teleprinter)
         self.statusBar().addPermanentWidget(self.lbl_audio)
 
@@ -277,6 +285,9 @@ class StationWindow(QMainWindow):
         self.btn_history.clicked.connect(self._history_dialog)
         self.btn_last.clicked.connect(lambda: station.consult_last_chart())
         self.btn_live.clicked.connect(lambda: station.show_live_view())
+        self.txt_teleprinter.btn_window.clicked.connect(self.open_teleprinter)
+        self.txt_teleprinter.btn_save.clicked.connect(self._tele_save)
+        self.txt_teleprinter.btn_clear.clicked.connect(self._tele_clear)
         self.btn_winlink_end.clicked.connect(self._winlink_end_from_banner)
         self.build_menus()
 
@@ -304,6 +315,11 @@ class StationWindow(QMainWindow):
             pass
         if not prefs.get("state"):  # 1re fois : journal bas et compact, la carte garde la place
             self.resizeDocks([self.dock_journal], [140], Qt.Vertical)
+        if prefs.get("layout") != 2 and not self.dock_journal.isFloating():
+            # 2.20.0 — 1er démarrage : téléscripteur en onglet à côté du journal (avant : colonne de droite)
+            self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_teleprinter)
+            self.tabifyDockWidget(self.dock_journal, self.dock_teleprinter)
+            self.resizeDocks([self.dock_journal], [170], Qt.Vertical)
         # 2.19.0 — le téléscripteur ne reste pas ouvert et vide au démarrage : il s'ouvre avec un bulletin
         arb = getattr(self.station, "hybrid_arbiter", None)
         if arb is None or arb.active_pipeline != "RTTY":
@@ -323,6 +339,7 @@ class StationWindow(QMainWindow):
             p.write_text(json.dumps({
                 "presentation": self.presentation,
                 "panel": self.side_box.isVisible(),
+                "layout": 2,
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
             }, indent=1), encoding="utf-8")
@@ -347,6 +364,8 @@ class StationWindow(QMainWindow):
         # 2.19.0 — thème de toute la fenêtre : « standard » marine ou façade de transceiver (radioamateur)
         theme = THEMES[mode]
         self.chart.theme = self.spectrum.theme = self.bargraphs.theme = theme
+        self.waterfall.setVisible(mode == "radioamateur")
+        self.txt_teleprinter.set_theme(mode)
         qapp = QApplication.instance()
         if qapp is not None:
             qapp.setStyleSheet(STYLE_HAM if mode == "radioamateur" else STYLE)
@@ -366,6 +385,30 @@ class StationWindow(QMainWindow):
             self.station._refresh_vfo_now()
             if save:
                 self.save_ui_prefs()
+
+    def show_consult(self, text):
+        """Bandeau de consultation (archive, carte Internet) au-dessus de la carte ; None le retire."""
+        on = bool(text)
+        if on:
+            self.lbl_consult.setText(text)
+        self.lbl_consult.setVisible(on)
+        self.btn_live.setVisible(on)
+        self.consult_bar.setVisible(on)
+
+    def _tele_save(self):
+        arb = self.station.hybrid_arbiter
+        orig_p, _trad = arb.save_current_rtty_bulletin(trigger_reason="Archivage manuel opérateur", manual=True)
+        if orig_p:
+            self.station.log_event(f"💾 Bulletin archivé : {orig_p.name}")
+        else:
+            self.station.log_event("💾 Rien à archiver : aucun texte reçu depuis le dernier bulletin.")
+
+    def _tele_clear(self):
+        arb = self.station.hybrid_arbiter
+        arb.rtty_raw_buffer = ""
+        arb.rtty_segment = ""
+        arb.rtty.reset()
+        self.txt_teleprinter.clear()
 
     # ------------------------------------------------------------------ barre de boutons adaptée à la largeur
     def set_bar_text(self, btn, full):
@@ -387,9 +430,9 @@ class StationWindow(QMainWindow):
         for b, full in self.bar_full_text.items():
             if b.isVisibleTo(self) or b is not self.btn_auto:
                 total += b.fontMetrics().horizontalAdvance(full) + 34
-        for w in (self.lbl_daynight, self.lbl_net, self.lbl_snr):
+        for w in (self.lbl_daynight, self.lbl_net, self.lbl_snr, self.btn_zoom_out, self.btn_zoom_in, self.btn_zoom_fit):
             total += w.sizeHint().width()
-        return total
+        return total + 6
 
     def _apply_bar_texts(self):
         compact = self.bar_widget.width() > 0 and self._bar_needed_width() > self.bar_widget.width()

@@ -152,6 +152,46 @@ class OperatorProfileMixin:
         cfg = getattr(self, "config_path", None)
         return (Path(cfg).parent if cfg else Path(self.archive_dir)) / "logo_personnalise.png"
 
+    # ------------------------------------------------------------------ logo de la façade radioamateur (2.20.0)
+    FACE_LOGO_MODES = (("auto", "Automatique"), ("personal", "Logo personnel"), ("adrasec", "ADRASEC"), ("none", "Aucun"))
+
+    def _adrasec_logo_path(self):
+        return self._logo_path().parent / "logo_adrasec.png"
+
+    def load_adrasec_logo(self, path):
+        """Logo ADRASEC fourni par l'opérateur (fichier officiel de son association) : copié dans son profil."""
+        with Image.open(path) as im:
+            img = im.convert("RGBA").copy()
+        dest = self._adrasec_logo_path()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        img.save(dest)
+        self.adrasec_logo_pil = img
+        return dest
+
+    def face_logo(self):
+        """Logo affiché sur la façade radioamateur : (genre, image PIL ou None).
+        genre : "personal", "adrasec", "adrasec_text" (plaque sérigraphiée, aucun fichier) ou None.
+        Automatique : logo personnel s'il est chargé, sinon ADRASEC pour un membre, sinon rien."""
+        mode = str(getattr(self, "face_logo_mode", "auto") or "auto")
+        if mode == "none":
+            return None, None
+        personal = getattr(self, "custom_logo_pil", None)
+        member = bool(self.adrasec_var.get()) if hasattr(self, "adrasec_var") else False
+        if mode == "personal" or (mode == "auto" and personal is not None):
+            return ("personal", personal) if personal is not None else (None, None)
+        if mode == "adrasec" or (mode == "auto" and member):
+            img = getattr(self, "adrasec_logo_pil", None)
+            if img is None:
+                try:
+                    p = self._adrasec_logo_path()
+                    if p.exists():
+                        with Image.open(p) as im:
+                            img = self.adrasec_logo_pil = im.convert("RGBA").copy()
+                except Exception:
+                    img = None
+            return ("adrasec", img) if img is not None else ("adrasec_text", None)
+        return None, None
+
     def _draft_path(self):
         """2.11.0 — brouillon du bulletin dans <opérateur>/brouillons (plus dans le dossier des cartes du jour)."""
         op = getattr(self, "operator_root_dir", None)
@@ -192,6 +232,8 @@ class OperatorProfileMixin:
                 # profil créé avant la 2.8.5 (clé absente) : comportement ADRASEC conservé
                 self.adrasec_var.set(bool(cfg.get("adrasec_member", True)))
                 self.show_adrasec_mode()
+            self.face_logo_mode = str(cfg.get("face_logo", "auto"))
+            self.adrasec_logo_pil = None  # relu à la demande (face_logo), dans le profil de l'opérateur
 
             # 2.11.0 — logo rangé avec le profil : dans le dossier des cartes DU JOUR il était perdu le
             # lendemain (et chaque jour en recevait une copie)
@@ -308,6 +350,7 @@ class OperatorProfileMixin:
                 "winlink_copy": str(self.winlink_copy_var.get()) if hasattr(self, "winlink_copy_var") else "OFF",
                 "wefax_bandpass": bool(getattr(self, "wefax_bandpass_active", False)),
                 "adrasec_member": bool(self.adrasec_var.get()) if hasattr(self, "adrasec_var") else False,
+                "face_logo": str(getattr(self, "face_logo_mode", "auto")),
                 "radio_hf": {
                     "protocol": cat.get("protocol") or self.radio.protocol,
                     "port": cat.get("port", ""),

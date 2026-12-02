@@ -12,7 +12,7 @@ Le voyant TX reste toujours éteint : l'application ne fait que recevoir (garde-
 from datetime import datetime, timezone
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 # ------------------------------------------------------------------ palette de la façade
@@ -416,6 +416,75 @@ class ClockPanel(QWidget):
         p.end()
 
 
+def pil_to_qimage(img):
+    """Image PIL (RGBA) → QImage indépendante."""
+    import numpy as np
+
+    a = np.ascontiguousarray(np.asarray(img.convert("RGBA"), dtype=np.uint8))
+    h, w = a.shape[:2]
+    return QImage(a.data, w, h, 4 * w, QImage.Format_RGBA8888).copy()
+
+
+class LogoPlate(QWidget):
+    """2.20.0 — logo de l'opérateur (ou de son ADRASEC) encastré dans la façade, à côté de l'horloge.
+    Sans fichier de logo ADRASEC, une plaque sérigraphiée « ADRASEC » le remplace (le logo officiel de
+    l'association n'est pas reproduit : l'opérateur charge le sien dans Réglages › Opérateur)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.kind = None
+        self.qimg = None
+        self._key = None
+        self.setFixedWidth(118)
+        self.setMinimumHeight(96)
+        self.hide()
+
+    def set_logo(self, kind, pil_img):
+        key = (kind, id(pil_img))
+        if key == self._key:
+            return
+        self._key = key
+        self.kind = kind
+        self.qimg = pil_to_qimage(pil_img) if pil_img is not None else None
+        self.setVisible(kind is not None)
+        tips = {"personal": "Logo de l'opérateur (Réglages › Opérateur)",
+                "adrasec": "Logo ADRASEC (Réglages › Opérateur)",
+                "adrasec_text": "Membre ADRASEC — chargez le logo de votre association dans Réglages › Opérateur"}
+        self.setToolTip(tips.get(kind, ""))
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        side = min(self.width(), self.height()) - 2
+        r = QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side)
+        p.setPen(Qt.NoPen)
+        p.setBrush(BEZEL)
+        p.drawRoundedRect(r, 8, 8)
+        inner = r.adjusted(5, 5, -5, -5)
+        if self.qimg is not None and not self.qimg.isNull():
+            p.setBrush(QColor("#f4f1ea") if self.qimg.hasAlphaChannel() else BEZEL)
+            p.drawRoundedRect(inner, 5, 5)
+            img = self.qimg.scaled(int(inner.width()) - 6, int(inner.height()) - 6, Qt.KeepAspectRatio,
+                                   Qt.SmoothTransformation)
+            p.drawImage(QPointF(inner.center().x() - img.width() / 2, inner.center().y() - img.height() / 2), img)
+        elif self.kind == "adrasec_text":
+            grad = QLinearGradient(inner.topLeft(), inner.bottomLeft())
+            grad.setColorAt(0.0, QColor("#2a2f34"))
+            grad.setColorAt(1.0, QColor("#1c1f22"))
+            p.setBrush(grad)
+            p.drawRoundedRect(inner, 5, 5)
+            p.setPen(SILK)
+            p.setFont(_font(inner.height() * 0.2, True))
+            p.drawText(inner.adjusted(0, 0, 0, -inner.height() * 0.3), Qt.AlignCenter, "ADRASEC")
+            p.setPen(AMBER_TEXT)
+            p.setFont(_font(inner.height() * 0.095, True))
+            p.drawText(inner.adjusted(4, inner.height() * 0.45, -4, -inner.height() * 0.08), Qt.AlignCenter | Qt.TextWordWrap,
+                       "Radioamateurs\nSécurité civile")
+        p.end()
+
+
 class HamFacePanel(QWidget):
     """Bandeau complet de la présentation « radioamateur » : châssis, afficheur, horloge, programme en cours."""
 
@@ -436,6 +505,8 @@ class HamFacePanel(QWidget):
             w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             left.addWidget(w)
         lay.addLayout(left, 1)
+        self.logo = LogoPlate()
+        lay.addWidget(self.logo, 0)
         self.clock = ClockPanel()
         lay.addWidget(self.clock, 0)
 
@@ -456,9 +527,10 @@ class HamFacePanel(QWidget):
         self.lbl_now.setText(now_text)
         self.lbl_next.setText(next_text)
 
-    def update_state(self, st, locator="", callsign=""):
+    def update_state(self, st, locator="", callsign="", logo=(None, None)):
         self.lcd.set_state(st, locator)
         self.clock.set_operator(callsign, locator)
+        self.logo.set_logo(*logo)
 
     def tick(self, now):
         self.clock.set_time(now)

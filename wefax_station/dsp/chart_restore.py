@@ -215,11 +215,31 @@ def cancel_periodic_stripes(f, base_bins=STRIPE_BASE_BINS, win=STRIPE_WINDOW, th
     return np.fft.irfft(F, n=w, axis=1) + mean, found
 
 
-def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, denoise=True, clean=True):
-    """Restauration complète. img uint8 (H×W), conf uint8 0..255 ou float 0..1 (même taille) ou None."""
+# 2.19.0 — signal propre : rendu doux. F4NMK (02/12) : l'option « Traits fins » (fond papier + accentuation +
+# courbe de tons + nettoyage du fond) « dénature encore plus l'image ». Vérifié sur sa carte DDK6 de 12:3x UTC
+# (SNR 27 dB, bruit σ = 3,0) : isobares amincies et pointillées, chiffres empâtés, quadrillage haché. Sur le banc
+# HF à 30 dB (σ = 3,0) la chaîne complète fait 0,965 contre 0,967 pour le rendu doux ; dès 10 dB (σ = 6,7) la
+# chaîne complète reprend l'avantage (0,926 contre 0,907) et sous 6 dB elle est nettement meilleure. Sous
+# GENTLE_SIGMA, on ne fait donc que blanchir le fond papier, sans accentuation ni nettoyage.
+GENTLE_SIGMA = 5.0
+
+
+def soft_paper_tone(f, paper=200.0):
+    """Fond papier porté au blanc, gris et noirs inchangés (rendu doux d'une carte bien reçue)."""
+    out = f.copy()
+    p = out > paper
+    out[p] = np.clip(paper + (out[p] - paper) * (255.0 - paper) / (252.0 - paper), 0.0, 255.0)
+    return np.clip(out, 0.0, 255.0)
+
+
+def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, denoise=True, clean=True, gentle=None):
+    """Restauration complète. img uint8 (H×W), conf uint8 0..255 ou float 0..1 (même taille) ou None.
+    gentle : rendu doux (fond blanchi seulement) ; None = automatique selon le bruit mesuré (GENTLE_SIGMA)."""
     a = np.asarray(img, dtype=np.uint8)
     if a.size == 0:
         return a.copy()
+    if gentle is None:
+        gentle = bool(flatten) and noise_sigma(a) < GENTLE_SIGMA
     f = a.astype(np.float32)
     c = None
     if conf is not None:
@@ -241,12 +261,14 @@ def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, den
         f[impulse] = med[impulse]
     if denoise:
         f = denoise_nlm(f)
-    if flatten:
+    if flatten and gentle:
+        f = soft_paper_tone(flatten_paper(f))
+    elif flatten:
         f = flatten_paper(f)
         f = sharpen_anisotropic(f)
         f = tone_curve(f)
     out = np.clip(f, 0, 255).astype(np.uint8)
-    if clean and flatten:
+    if clean and flatten and not gentle:
         out = clean_background(out)
     if binarize:
         out = cv2.adaptiveThreshold(out, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 25, 10)

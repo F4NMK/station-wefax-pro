@@ -424,6 +424,28 @@ def exercise_all(st, win, app):
         expect("CAT" in names and any(n.startswith("AGC") for n in names), "annonciateurs")
         win.vfo.tick_clock()
         expect(win.vfo.ham.clock.now is not None, "horloge Z")
+        # 2.20.0 — chute d'eau, logo, téléscripteur du bas, bandeau de consultation
+        import numpy as np
+
+        expect(win.waterfall.isVisibleTo(win), "chute d'eau affichée en radioamateur")
+        fr = np.linspace(0, 4000, 256)
+        for i in range(5):
+            win.waterfall.push({"freqs": fr, "psd_db": -80 + 30 * np.exp(-((fr - 1900) / 50) ** 2) + i, "markers": ()})
+        expect(win.waterfall.rows is not None and win.waterfall.rows[0].max() > 0, "lignes de la chute d'eau")
+        saved_adr = st.adrasec_var.get()
+        st.adrasec_var.set(True)
+        st._refresh_vfo_now()
+        expect(win.vfo.ham.logo.isVisibleTo(win) and win.vfo.ham.logo.kind in ("adrasec", "adrasec_text", "personal"),
+               "logo de la façade")
+        st.adrasec_var.set(saved_adr)
+        win.txt_teleprinter.append("RYRYRYRYRY\nZCZC 001\nGALE WARNING\nNNNN\n")
+        expect("GALE WARNING" in win.txt_teleprinter.toPlainText(), "téléscripteur du bas")
+        st.refresh_teleprinter_panel()
+        expect(win.txt_teleprinter.lbl_state.text() != "", "en-tête du téléscripteur")
+        win.show_consult("essai")
+        shown = win.consult_bar.isVisibleTo(win)
+        win.show_consult(None)
+        expect(shown and not win.consult_bar.isVisibleTo(win), "bandeau de consultation")
         expect(win.vfo.ham.grab().width() > 0, "dessin de la façade")
         win.set_presentation("standard", save=False)
         expect(QApplication.instance().styleSheet() == STYLE and win.vfo.std.isVisibleTo(win), "retour au standard")

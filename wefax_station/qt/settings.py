@@ -308,7 +308,7 @@ class SettingsDialog(QDialog):
         )
         v.addWidget(self.b_bp)
         row = QHBoxLayout()
-        for label, var in (("Lissage conservateur", "fft_notch_var"), ("Préserver les traits fins", "tensor_var"),
+        for label, var in (("Lissage conservateur", "fft_notch_var"), ("Fond blanchi et contraste (renfort si bruité)", "tensor_var"),
                            ("Binarisation forte (avancé)", "adapt_bin_var")):
             row.addWidget(toggle(label, getattr(s, var).get(), lambda var=var: self._restoration(var)))
         v.addLayout(row)
@@ -364,6 +364,23 @@ class SettingsDialog(QDialog):
         row.addWidget(button("Logo de l'application", self._remove_logo))
         row.addStretch(1)
         form.addRow("Logo du cartouche", row)
+        # 2.20.0 — logo de la façade radioamateur (à côté de l'horloge)
+        row2 = QHBoxLayout()
+        self.c_face_logo = QComboBox()
+        modes = s.FACE_LOGO_MODES
+        self.c_face_logo.addItems([label for _k, label in modes])
+        cur = str(getattr(s, "face_logo_mode", "auto"))
+        self.c_face_logo.setCurrentIndex(next((i for i, (k, _l) in enumerate(modes) if k == cur), 0))
+        self.c_face_logo.setToolTip("Automatique : logo personnel s'il est chargé, sinon ADRASEC pour un membre, "
+                                    "sinon aucun logo")
+        self.c_face_logo.currentIndexChanged.connect(self._face_logo_changed)
+        row2.addWidget(self.c_face_logo)
+        b_adr = button("Charger le logo ADRASEC…", self._choose_adrasec_logo)
+        b_adr.setToolTip("Fichier du logo de votre ADRASEC (PNG ou JPG). Sans fichier, une plaque « ADRASEC » est "
+                         "affichée.")
+        row2.addWidget(b_adr)
+        row2.addStretch(1)
+        form.addRow("Logo de la façade radioamateur", row2)
         lay.addWidget(box)
 
         from wefax_station.weather.nowcast import (
@@ -426,6 +443,25 @@ class SettingsDialog(QDialog):
             s.refresh_image_view()
         except Exception as exc:
             s.notify_error("Logo", str(exc))
+
+    def _face_logo_changed(self, idx):
+        s = self.station
+        s.face_logo_mode = s.FACE_LOGO_MODES[idx][0]
+        self._save()
+        s._refresh_vfo_now()
+
+    def _choose_adrasec_logo(self, path=None):
+        s = self.station
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Logo ADRASEC", "", "Images (*.png *.jpg *.jpeg *.bmp)")
+        if not path:
+            return
+        try:
+            dest = s.load_adrasec_logo(path)
+            s.log_event(f"Logo ADRASEC enregistré dans le profil : {dest.name}")
+            s._refresh_vfo_now()
+        except Exception as exc:
+            s.notify_error("Logo ADRASEC", str(exc))
 
     def _remove_logo(self):
         s = self.station

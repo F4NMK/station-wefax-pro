@@ -217,6 +217,7 @@ class QtViewMixin:
             try:
                 st = self.vfo_state()
                 w.vfo.callsign = self.operator_callsign_var.get().strip().upper()
+                w.vfo.face_logo = self.face_logo()
                 arb = getattr(self, "hybrid_arbiter", None)
                 if arb is not None:
                     w.vfo.qth = tuple(arb.plan.get("qth", (43.58, 7.02)))
@@ -313,6 +314,8 @@ class QtViewMixin:
             w.bargraphs.set_rows(self.quality_rows())
             st = self.spectrum_state()
             w.spectrum.set_state(st)
+            if w.waterfall.isVisible():
+                w.waterfall.push(st)
             header = st["header"]
             from wefax_station.qt.widgets import PRESENTATIONS
 
@@ -387,8 +390,7 @@ class QtViewMixin:
             return
         name = getattr(self, "viewing_archived_file", None) if getattr(self, "pin_completed", False) else None
         if not name:
-            w.lbl_consult.hide()
-            w.btn_live.hide()
+            w.show_consult(None)
             return
         from pathlib import Path
 
@@ -397,9 +399,7 @@ class QtViewMixin:
         if self._live_chart_in_progress():
             left = self.CONSULT_IDLE_RETURN_S - int(idle or 0)
             txt += f" — carte en réception : retour au direct dans {max(0, left)} s"
-        w.lbl_consult.setText(txt)
-        w.lbl_consult.show()
-        w.btn_live.show()
+        w.show_consult(txt)
 
     def restore_displayed_chart(self):
         n = int(self.rx_current_line) or len(self.raw_wefax_img)
@@ -449,6 +449,15 @@ class QtViewMixin:
 
     # ------------------------------------------------------------------ bulletins et téléscripteur
     def refresh_bulletins_view(self, scanning_station=None, stations_changed=False):
+        import time as _t
+
+        try:
+            now = _t.monotonic()
+            if now - getattr(self, "_tele_head_t", 0.0) >= 1.0:  # une fois par seconde suffit
+                self._tele_head_t = now
+                self.refresh_teleprinter_panel()
+        except Exception as exc:
+            self._report_loop_error("téléscripteur", exc)
         d = self._qt_dialog("teleprinter")
         if d is not None:
             if stations_changed:
@@ -465,18 +474,41 @@ class QtViewMixin:
             d.append_live(str(text), bool(saved))
 
     def append_teleprinter(self, text):
-        self.window.txt_teleprinter.moveCursor(QTextCursor.End)
-        self.window.txt_teleprinter.insertPlainText(str(text))
-        self.window.txt_teleprinter.ensureCursorVisible()
+        self.window.txt_teleprinter.append(text)
 
     def show_teleprinter(self, on, station=None, item=None):
         dock = self.window.dock_teleprinter
         if not on:
+            self.refresh_teleprinter_panel()
             return
         st = station or {}
         proto = "NAVTEX SITOR-B" if "NAVTEX" in str(st.get("protocol", "")) else "RTTY ITA2"
         dock.setWindowTitle(f"Téléscripteur — {st.get('id', '?')} · {float(st.get('freq', 0.0)):.1f} kHz · {proto}")
         dock.show()
+        dock.raise_()  # 2.20.0 — onglet mis devant le journal au début du bulletin
+        self.refresh_teleprinter_panel()
+
+    def refresh_teleprinter_panel(self):
+        """En-tête du téléscripteur de la fenêtre principale : voyant, émetteur, caractères, fiabilité."""
+        from wefax_station.weather.reliability import WeatherReliabilityEstimator
+
+        arb = getattr(self, "hybrid_arbiter", None)
+        panel = getattr(self.window, "txt_teleprinter", None)
+        if arb is None or not hasattr(panel, "set_status"):
+            return
+        st = arb.active_rtty_station
+        m = arb.rtty.last_metrics or {}
+        if arb.active_pipeline != "RTTY":
+            panel.set_status("idle", "", "le téléscripteur s'ouvre au début du prochain bulletin")
+            return
+        state = "decode" if (m.get("signal_compatible") and m.get("bit_clock_locked")) else (
+            "fsk" if m.get("signal_compatible") else "squelch")
+        rel = WeatherReliabilityEstimator.compute_rtty_reliability(arb.rtty, arb.rtty_raw_buffer)
+        proto = m.get("protocol", "RTTY")
+        station = f"{st['id']} · {st['freq']:.1f} kHz · {proto} {st['baud']:.0f} Bd / {st['shift_hz']:.0f} Hz"
+        info = (f"{arb.rtty.accepted_chars} car. · {rel['badge_text']} · Mark {m.get('mark_snr_db', 0):+.0f} dB · "
+                f"Space {m.get('space_snr_db', 0):+.0f} dB")
+        panel.set_status(state, station, info)
 
     # ------------------------------------------------------------------ fenêtres secondaires (2.17.0)
     def show_sources_window(self, refresh=True):
