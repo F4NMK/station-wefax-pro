@@ -172,6 +172,18 @@ class MenusMixin:
             rescan.add_radiobutton(label=val, variable=self.qsy_policy, value=val)
         m.add_cascade(label="Nouveau scan quand le signal se perd ▶", menu=rescan)
         m.add_checkbutton(label="Empêcher la mise en veille de l'ordinateur", variable=self.prevent_sleep)
+        # 2.21.1 — interface ouverte au démarrage (launch.bat comme launchQt.bat)
+        from wefax_station import launcher as _launcher
+
+        self._ui_choice_var = tk.StringVar(master=self.root, value=_launcher.read_ui_choice() or "tk")
+        ui_m = self._menu(m)
+        for val, lab in (("qt", "Qt (moderne)"), ("tk", "Tkinter (historique)")):
+            ui_m.add_radiobutton(
+                label=lab, variable=self._ui_choice_var, value=val,
+                command=lambda v=val: (_launcher.write_ui_choice(v), self.log_event(
+                    f"Interface au démarrage : {'Qt' if v == 'qt' else 'Tkinter'} (prochain lancement)")),
+            )
+        m.add_cascade(label="Interface au démarrage ▶", menu=ui_m)
         if planner is not None:
             if not hasattr(self, "_net_var"):
                 self._net_var = tk.BooleanVar(master=self.root, value=True)

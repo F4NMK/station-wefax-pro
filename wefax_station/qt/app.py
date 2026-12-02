@@ -263,9 +263,9 @@ class StationWindow(QMainWindow):
         self.dock_teleprinter.setObjectName("teleprinter_bas")  # nouveau nom : l'ancienne place (à droite) est oubliée
         self.dock_teleprinter.setWidget(self.txt_teleprinter)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_teleprinter)
-        self.tabifyDockWidget(self.dock_journal, self.dock_teleprinter)
-        self.dock_journal.raise_()
-        self.dock_teleprinter.hide()  # affiché au début d'un bulletin RTTY / NAVTEX (show_teleprinter)
+        # 2.21.1 — journal et téléscripteur côte à côte (bandeau du bas coupé en deux colonnes) : leurs lignes sont
+        # courtes, la largeur suffit (F4NMK, 02/12). D'autres panneaux peuvent s'y glisser en onglet (glisser-déposer).
+        self.splitDockWidget(self.dock_journal, self.dock_teleprinter, Qt.Horizontal)
         self.statusBar().addPermanentWidget(self.lbl_audio)
 
         self._clock = QTimer(self)
@@ -319,7 +319,7 @@ class StationWindow(QMainWindow):
         # fenêtre le sont) : le téléscripteur reste en onglet à côté du journal, tel que construit. Le 02/12, chez
         # F4NMK (Windows, PySide6 6.12.1), regrouper à nouveau les deux panneaux après restoreState() arrêtait
         # Qt net (« Fatal Python error: Aborted » dans tabifyDockWidget) : on ne le fait plus jamais après coup.
-        state_ok = prefs.get("layout") == 2 and bool(prefs.get("state"))
+        state_ok = prefs.get("layout") == 3 and bool(prefs.get("state"))  # 3 : deux colonnes en bas (2.21.1)
         try:
             if prefs.get("geometry"):
                 self.restoreGeometry(base64.b64decode(prefs["geometry"]))
@@ -329,10 +329,7 @@ class StationWindow(QMainWindow):
             pass
         if not state_ok:  # 1re fois : journal bas et compact, la carte garde la place
             self.resizeDocks([self.dock_journal], [170], Qt.Vertical)
-        # 2.19.0 — le téléscripteur ne reste pas ouvert et vide au démarrage : il s'ouvre avec un bulletin
-        arb = getattr(self.station, "hybrid_arbiter", None)
-        if arb is None or arb.active_pipeline != "RTTY":
-            self.dock_teleprinter.hide()
+            self.resizeDocks([self.dock_journal, self.dock_teleprinter], [55, 45], Qt.Horizontal)
         fit_to_screen(self, 1.0, 1.0)
         self.side_box.setVisible(bool(prefs.get("panel", True)))
         self.set_presentation(prefs.get("presentation", "standard"), save=False)
@@ -348,7 +345,7 @@ class StationWindow(QMainWindow):
             p.write_text(json.dumps({
                 "presentation": self.presentation,
                 "panel": self.side_box.isVisible(),
-                "layout": 2,
+                "layout": 3,
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
             }, indent=1), encoding="utf-8")
@@ -395,6 +392,18 @@ class StationWindow(QMainWindow):
             self.station._refresh_vfo_now()
             if save:
                 self.save_ui_prefs()
+
+    def set_startup_ui(self, ui):
+        from wefax_station.launcher import write_ui_choice
+
+        try:
+            p = write_ui_choice(ui)
+        except Exception as exc:
+            self.station.notify_error("Interface au démarrage", str(exc))
+            return
+        name = "Qt" if ui == "qt" else "Tkinter"
+        self.station.log_event(f"Interface au démarrage : {name} (launch.bat et launchQt.bat), enregistré dans {p.name}.")
+        self.station.show_status(f"Au prochain démarrage, l'interface {name} s'ouvrira (launch.bat comme launchQt.bat).")
 
     def _place_waterfall(self):
         """Chute d'eau : dans l'afficheur de la façade si elle y tient (grand écran), sinon sous le spectre."""
@@ -588,6 +597,21 @@ class StationWindow(QMainWindow):
             pres.addAction(a)
             self.presentation_actions[key] = a
         act(m, "layout_reset", "Rétablir la disposition par défaut", self.reset_layout)
+        # 2.21.1 — interface ouverte au démarrage (launch.bat comme launchQt.bat)
+        from wefax_station.launcher import read_ui_choice
+
+        ui_menu = m.addMenu("Interface au démarrage")
+        group = QActionGroup(self)
+        self.ui_actions = {}
+        cur = read_ui_choice() or "qt"
+        for key, label in (("qt", "Qt (moderne : présentations, chute d'eau, bulletin mis en page)"),
+                           ("tk", "Tkinter (historique)")):
+            a = QAction(label, self, checkable=True)
+            a.setChecked(key == cur)
+            a.triggered.connect(lambda _=False, k=key: self.set_startup_ui(k))
+            group.addAction(a)
+            ui_menu.addAction(a)
+            self.ui_actions[key] = a
 
         m = bar.addMenu("Bulletins")
         act(m, "teleprinter", "Téléscripteur RTTY / NAVTEX (direct et bulletins reçus)", self.open_teleprinter)
@@ -789,9 +813,11 @@ class StationWindow(QMainWindow):
         self.save_ui_prefs()
 
     def reset_layout(self):
-        self.dock_journal.show()
-        self.addDockWidget(Qt.BottomDockWidgetArea, self.dock_journal)
-        self.dock_journal.setFloating(False)
+        # 2.21.1 — pas de nouvel ajout de panneau en cours de route (Qt s'arrêtait net sous Windows le 02/12 en
+        # regroupant des panneaux après coup) : chacun revient à sa place amarrée.
+        for dock in (self.dock_journal, self.dock_teleprinter):
+            dock.show()
+            dock.setFloating(False)
         self.side_box.show()
         self.vfo.show()
         self.actions["view_panel"].setChecked(True)

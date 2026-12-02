@@ -1,3 +1,38 @@
+# Version 2.21.1 (02/12/2026) — façade retouchée, journal et téléscripteur côte à côte, interface au démarrage
+
+Demandes de F4NMK (02/12, 20:29).
+
+**Présentation radioamateur** :
+* horloge plus grande (chiffres agrandis, bloc élargi) ;
+* plaque d'indicatif gravée sous l'horloge, soulignée d'un filet ambré, locator à droite (« SWL » sans indicatif) ;
+* logo cadré entre l'afficheur et l'horloge, exactement à la hauteur de l'afficheur ;
+* S-mètre de l'afficheur plus compact sur grand écran (22 % de la largeur, 330 px au plus, au lieu de 33 % et
+  480 px) ; la chute d'eau prend la place libérée.
+
+**Présentation standard** : indicatif et locator dans un badge au-dessus de l'heure UTC, seulement s'ils sont saisis
+(Réglages › Opérateur).
+
+**Bandeau du bas** : journal et téléscripteur côte à côte, en deux colonnes (55 / 45), dans les deux présentations,
+au lieu de deux onglets. Un autre panneau du menu Affichage peut s'y ajouter en onglet par glisser-déposer. La
+disposition enregistrée par une version antérieure n'est pas reprise (seules la taille et la position de la
+fenêtre le sont) : la nouvelle s'applique d'elle-même.
+
+**Interface au démarrage** : menu Affichage › Interface au démarrage (Qt) ou Réglages › Interface au démarrage
+(Tkinter). Le choix est rangé dans configuration/interface_demarrage.json et vaut pour launch.bat comme pour
+launchQt.bat ; `--tk` / `--qt` force l'autre une fois ; sans PySide6, Tkinter s'ouvre. Sans choix enregistré,
+chaque lanceur garde son interface comme avant.
+
+**Bouton « ⏺ Auto » renommé « ⏺ WAV auto »** (commandes STATION / SHACK) avec une bulle claire : il enregistre le
+son de chaque carte en WAV (environ 60 Mo par carte) pour rejouer ou re-décoder ; il ne change rien à la qualité
+de l'image et reste désactivé par défaut pour ménager le disque.
+
+**RTTY : porteuse d'attente non archivée** — relu sur le PC de F4NMK : à 17:14 et 17:15 UTC, deux « bulletins »
+DDH7 (fiabilité affichée 72 %) ne contenaient que la boucle d'attente (RYRY, CQ DE DDK2 DDH7 DDK9, liste des
+fréquences) et des parasites. Un texte n'est plus archivé automatiquement s'il ne contient ni ZCZC / NNNN, ni
+tableau de prévision (heures « 03Z: », positions), ni au moins quatre mots du vocabulaire des bulletins (anglais
+ou allemand). L'archivage manuel n'est pas filtré. Vérifié sur 31 fichiers reçus chez F4NMK (20/11, 28/11, 02/12) :
+la boucle de 17:14 est écartée, les 30 autres (dont le bulletin de 18:22, en tableau seul) sont gardés.
+
 # Version 2.21.0 (02/12/2026) — bandeaux pleine largeur, bouton et fenêtre « Bulletin météo » repensés
 
 Demandes de F4NMK (02/12, 18:04).

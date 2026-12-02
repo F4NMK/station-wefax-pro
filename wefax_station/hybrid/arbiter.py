@@ -37,6 +37,7 @@ from wefax_station.hybrid.scheduler import (
     Decision,
     ReceptionScheduler,
     ScheduleState,
+    has_bulletin_content,
     service_ratio,
     strip_service,
 )
@@ -2067,6 +2068,11 @@ class HybridModeArbiter:
             raw_text = strip_service(raw_text)
         min_chars = 8 if manual else 45
         if not raw_text or len(raw_text.strip()) < min_chars:
+            return None, None
+        if not manual and not has_bulletin_content(raw_text):
+            # 2.21.1 — 02/12 17:14 et 17:15 UTC : la boucle d'attente de DDH7 (RYRY, « CQ CQ CQ DE DDK2 DDH7 DDK9
+            # FREQUENCIES… »), abîmée par le fading, a été archivée deux fois comme « bulletin » (fiabilité 72 %).
+            self.app.log_event("📠 Texte reçu sans contenu de bulletin (porteuse d'attente ou parasites) : non archivé.")
             return None, None
 
         self.last_archived_rtty_summary = raw_text.strip()[-600:]

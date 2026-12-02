@@ -785,3 +785,38 @@ def strip_service(text):
     while "\n\n\n" in out:
         out = out.replace("\n\n\n", "\n\n")
     return out.strip()
+
+_BULLETIN_WORDS = None
+_GERMAN_WORDS = (
+    "WIND", "WINDE", "SEE", "NORD", "OST", "SUED", "WEST", "STURM", "BOEN", "VORHERSAGE", "WETTERLAGE", "TIEF",
+    "HOCH", "ZUNEHMEND", "ABNEHMEND", "DIESIG", "SICHT", "MAESSIG", "SCHWACH", "STARK", "UMLAUFEND", "BIS",
+    "UND", "DER", "DIE", "DAS", "FUER", "WARNUNG", "KUESTE", "SEEGANG", "METER", "SPAETER", "ANFANGS",
+)
+
+
+def has_bulletin_content(text):
+    """2.21.1 — vrai s'il y a un vrai bulletin dans le texte : marqueur ZCZC / NNNN, ou au moins 4 mots du vocabulaire
+    des bulletins marins (anglais, allemand). La porteuse d'attente abîmée (« HRYRYYRZVYRYO KAIQ … FNN8#8+ KHZ ») n'en
+    contient pas."""
+    import re
+
+    global _BULLETIN_WORDS
+    up = (text or "").upper()
+    if "ZCZC" in up or "NNNN" in up:
+        return True
+    # tableaux de prévision par points (« FR  4. 12Z: NE-E 5-6 … », « (40.0N  30.0W) SST: 20 C ») : sans phrases
+    if len(re.findall(r"\d{2}Z\s*:", up)) >= 2 or re.search(r"\d+\.\dN\s+\d+\.\d[EW]", up):
+        return True
+    if _BULLETIN_WORDS is None:
+        from wefax_station.weather import marine_translate as mt
+
+        words = set(_GERMAN_WORDS)
+        for name in ("SEAS", "PHRASES", "PLACES", "SYNOPTIC", "_SMALL", "_DIR_ADJ", "_DIR_NOUN", "_FORCE_WORDS",
+                     "_DAYS_EN", "_PARTS"):
+            for key in getattr(mt, name, {}) or {}:
+                words.update(w for w in re.findall(r"[A-Z]{3,}", str(key).upper()))
+        words -= {"KHZ", "FREQUENCIES", "DDK", "DDH", "CQ"}
+        _BULLETIN_WORDS = words
+    found = [w for w in re.findall(r"[A-Z]{3,}", up) if w in _BULLETIN_WORDS]
+    return len(found) >= 4
+

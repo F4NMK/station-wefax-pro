@@ -96,7 +96,10 @@ class QuickPanel(QWidget):
         self.c_mode.activated.connect(lambda i: (s.set_reception_mode(self.c_mode.itemData(i)), self.sync()))
         g.addWidget(self.c_mode, 0, 0, 1, 4)
         self.b_net = quick("🌐 Internet", "Accès Internet (horaires officiels, cartes Web)", self._toggle_net, True)
-        self.b_rec = quick("⏺ Auto", "Enregistrer automatiquement chaque carte (START → fin)", self._toggle_autorec, True)
+        self.b_rec = quick("⏺ WAV auto",
+                           "Enregistre le son de chaque carte en fichier WAV (de START à la fin), environ 60 Mo par carte.\n"
+                           "Inutile pour la qualité de l'image : sert à rejouer ou re-décoder une carte plus tard, ou à un diagnostic.\n"
+                           "Désactivé par défaut pour ne pas remplir le disque.", self._toggle_autorec, True)
         self.b_sleep = quick("☕ Éveillé", "Empêcher la mise en veille de l'ordinateur", self._toggle_sleep, True)
         g.addWidget(self.b_net, 1, 0)
         g.addWidget(self.b_rec, 1, 1)

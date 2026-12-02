@@ -4761,6 +4761,44 @@ def test_2204(app, root):
           f"{len(h)} caractères HTML")
 
 
+def test_2211(app, root):
+    """2.21.1 — texte RTTY sans bulletin non archivé ; choix de l'interface au démarrage."""
+    print("2.21.1 — porteuse d'attente RTTY, interface au démarrage")
+    import tempfile
+
+    from wefax_station import launcher
+    from wefax_station.hybrid.scheduler import has_bulletin_content
+
+    idle = ("RYRYRYRYRYRYRYRY CQ CQ CQ DE DDK2 DDH7 DDK9 RYRYRYRY 147.3 KHZ 4583 KHZ 7646 KHZ 10100.8 KHZ\n"
+            "RYRYRY 3E,. -/ 4Q8 ,,, ..\n") * 3
+    table = ("FORECAST DDK9 0600 UTC\n03Z: 43.5N 007.0E 230/12 1014\n06Z: 43.5N 007.0E 240/15 1013\n"
+             "09Z: 43.5N 007.0E 250/18 1012\n")
+    check("RTTY : porteuse d'attente (RYRY, CQ, fréquences) refusée, bulletin en tableau et ZCZC…NNNN gardés",
+          not has_bulletin_content(idle) and has_bulletin_content(table)
+          and has_bulletin_content("ZCZC 636\nGALE WARNING AREA 56\nNNNN") and not has_bulletin_content(""))
+
+    orig = launcher.ui_choice_path
+    with tempfile.TemporaryDirectory() as d:
+        launcher.ui_choice_path = lambda: Path(d) / "configuration" / "interface_demarrage.json"
+        try:
+            before = (launcher.read_ui_choice(), launcher.wanted_ui("qt", []), launcher.wanted_ui("tk", []))
+            launcher.write_ui_choice("tk")
+            after_tk = (launcher.read_ui_choice(), launcher.wanted_ui("qt", []), launcher.wanted_ui("qt", ["--qt"]))
+            launcher.write_ui_choice("qt")
+            after_qt = (launcher.wanted_ui("tk", []), launcher.wanted_ui("qt", ["--tk"]))
+            try:
+                launcher.write_ui_choice("gtk")
+                bad = False
+            except ValueError:
+                bad = True
+        finally:
+            launcher.ui_choice_path = orig
+    qt = "qt" if launcher.qt_available() else "tk"
+    check("Interface au démarrage : sans choix chaque lanceur garde la sienne, le choix est suivi, --tk/--qt forcent",
+          before == (None, qt, "tk") and after_tk == ("tk", "tk", qt) and after_qt == (qt, "tk") and bad,
+          f"{before} {after_tk} {after_qt}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -4869,6 +4907,7 @@ def main():
             test_2190,
             test_2200,
             test_2204,
+            test_2211,
             test_scan,
             test_ui,
         )

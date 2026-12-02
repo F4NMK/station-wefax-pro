@@ -1,13 +1,152 @@
-"""Démarrage de l'application (création de la fenêtre Tk et boucle principale)."""
+"""Démarrage de l'application : interface Tkinter (historique) ou Qt (PySide6), au choix de l'opérateur.
 
-import tkinter as tk
+2.21.1 — le choix de l'interface ouverte par défaut (menu Affichage › Interface au démarrage, dans les deux
+interfaces) est rangé dans <données>/configuration/interface_demarrage.json. launch.bat et launchQt.bat ouvrent
+alors la même interface. Pour forcer l'autre une fois : python station_wefax_pro.py --tk  ou  --qt.
+Si PySide6 manque, l'interface Tkinter s'ouvre (l'application reste utilisable).
+"""
+
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+UI_CHOICES = ("qt", "tk")
+
+
+def ui_choice_path():
+    from wefax_station.storage.portable import default_portable_root
+
+    return default_portable_root() / "configuration" / "interface_demarrage.json"
+
+
+def read_ui_choice():
+    """« qt », « tk » ou None (aucun choix enregistré : chaque lanceur ouvre sa propre interface)."""
+    try:
+        ui = json.loads(ui_choice_path().read_text(encoding="utf-8")).get("ui")
+    except Exception:
+        return None
+    return ui if ui in UI_CHOICES else None
+
+
+def write_ui_choice(ui):
+    if ui not in UI_CHOICES:
+        raise ValueError(ui)
+    p = ui_choice_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"ui": ui}, ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+def qt_available():
+    try:
+        import PySide6  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
+def wanted_ui(default, argv=None):
+    """Interface à ouvrir pour un lanceur dont l'interface propre est `default`."""
+    argv = sys.argv if argv is None else argv
+    if "--tk" in argv:
+        return "tk"
+    if "--qt" in argv:
+        return "qt" if qt_available() else "tk"
+    ui = read_ui_choice() or default
+    if ui == "qt" and not qt_available():
+        return "tk"
+    return ui
 
 
 def main():
-    """Lance l'interface graphique."""
+    """Lanceur Tkinter (launch.bat) : ouvre l'interface choisie par défaut."""
+    if wanted_ui("tk") == "qt":
+        return run_qt()
+    return run_tk()
+
+
+def run_tk():
+    import tkinter as tk
+
     from wefax_station.app.main_window import StationWefaxApp
 
     root = tk.Tk()
     app = StationWefaxApp(root)
     root.mainloop()
     return app
+
+
+# ------------------------------------------------------------------ interface Qt, avec diagnostic de démarrage
+def _diagnostic_dir():
+    try:
+        from wefax_station.storage.portable import default_portable_root
+
+        d = Path(default_portable_root()) / "configuration" / "demarrage"
+    except Exception:
+        d = Path.cwd()
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        d = Path.cwd()
+    return d
+
+
+def _pause():
+    try:
+        input("Entrée pour fermer…")
+    except EOFError:
+        pass
+
+
+def run_qt():
+    import faulthandler
+    import traceback
+
+    diag = _diagnostic_dir()
+    stamp = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M:%S UTC")
+    crash = None
+    try:
+        crash = open(diag / "plantage_qt.txt", "w", encoding="utf-8")
+        crash.write(f"Démarrage de l'interface Qt le {stamp} (Python {sys.version.split()[0]})\n")
+        crash.flush()
+        faulthandler.enable(crash, all_threads=True)
+    except OSError:
+        faulthandler.enable()
+    try:
+        import PySide6
+        from PySide6.QtCore import qInstallMessageHandler
+    except ImportError as exc:
+        print(f"PySide6 n'est pas installé ou ne se charge pas ({exc}). Commande : python -m pip install PySide6")
+        _pause()
+        return 1
+    if crash is not None:
+        crash.write(f"PySide6 {PySide6.__version__}\n")
+        crash.flush()
+
+        def qt_messages(_mode, _ctx, msg):  # avertissements et erreurs de Qt, gardés pour le diagnostic
+            try:
+                crash.write(f"Qt : {msg}\n")
+                crash.flush()
+            except Exception:
+                pass
+
+        qInstallMessageHandler(qt_messages)
+    try:
+        from wefax_station.qt.app import main
+
+        rc = main()
+    except Exception:
+        tb = traceback.format_exc()
+        try:
+            (diag / "erreur_qt.txt").write_text(f"{stamp}\n{tb}", encoding="utf-8")
+        except OSError:
+            pass
+        print(tb)
+        print(f"\nErreur au démarrage de l'interface Qt — copie dans {diag / 'erreur_qt.txt'}")
+        _pause()
+        return 1
+    if crash is not None:
+        crash.write(f"Fin normale (code {rc})\n")
+        crash.flush()
+    return rc

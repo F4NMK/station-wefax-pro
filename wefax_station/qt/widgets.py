@@ -233,9 +233,23 @@ class VfoHeader(QFrame):
 
         clock_box = QVBoxLayout()
         clock_box.setSpacing(0)
+        # 2.21.1 — indicatif de l'opérateur mis en valeur au-dessus de l'heure (masqué sans indicatif)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        self.lbl_call = QLabel("")
+        self.lbl_call.setObjectName("callbadge")
+        self.lbl_call.setStyleSheet(
+            "QLabel#callbadge { color:#f1f5f9; background:#1e293b; border:1px solid #334155;"
+            " border-bottom:2px solid #f59e0b; border-radius:4px; padding:1px 8px;"
+            " font-size:11pt; font-weight:bold; letter-spacing:1px; }")
+        self.lbl_call.setToolTip("Indicatif de l'opérateur (Réglages › Opérateur)")
+        self.lbl_call.hide()
+        top.addWidget(self.lbl_call, 0, Qt.AlignVCenter)
+        top.addStretch(1)
         self.lbl_utc = QLabel("UTC")
         self.lbl_utc.setStyleSheet("color:#7dd3fc; font-size:9pt; font-weight:bold;")
-        clock_box.addWidget(self.lbl_utc, 0, Qt.AlignRight)
+        top.addWidget(self.lbl_utc, 0, Qt.AlignRight | Qt.AlignVCenter)
+        clock_box.addLayout(top)
         self.lbl_clock = QLabel("--:--:--")
         self.lbl_clock.setStyleSheet(f"color:#7dd3fc; {BIG_DIGITS}")
         clock_box.addWidget(self.lbl_clock, 0, Qt.AlignRight)
@@ -305,6 +319,10 @@ class VfoHeader(QFrame):
     def update_state(self, st):
         self._last_state = st
         self.lbl_station.setToolTip(st.get("name", ""))
+        call = (self.callsign or "").strip().upper()
+        loc = self.locator()
+        self.lbl_call.setText(f"{call}  <span style='color:#fbbf24; font-weight:normal;'>{loc}</span>" if loc else call)
+        self.lbl_call.setVisible(bool(call))
         if self.presentation == "radioamateur":
             ham_st = dict(st)
             ham_st["band"] = band_name(st["freq_khz"])

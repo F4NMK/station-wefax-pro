@@ -51,6 +51,10 @@ python station_wefax_pro_qt.py
 
 **Ne pas lancer les deux versions en même temps** : elles se disputeraient le poste et l'entrée audio.
 
+Interface ouverte par défaut (2.21.1) : menu **Affichage › Interface au démarrage** (Qt) ou **Réglages ›
+Interface au démarrage** (Tkinter). Le choix vaut pour les deux lanceurs (launch.bat et launchQt.bat) ;
+`--tk` ou `--qt` force l'autre une fois. Sans PySide6, la version Tkinter s'ouvre.
+
 Écran Qt (2.18 – 2.19) : menu **Affichage** (journal, téléscripteur, panneau de droite F8, zoom, présentation),
 zoom à la molette sur la carte, puces d'automatismes et commandes rapides dans le panneau de droite. Présentation
 **« Radioamateur »** : façade de transceiver (afficheur ambré à segments, QRG en MHz, S-mètre à barreaux,

@@ -456,6 +456,21 @@ def exercise_all(st, win, app):
         win.show_consult(None)
         expect(shown and not win.consult_bar.isVisibleTo(win), "bandeau de consultation")
         expect(win.vfo.ham.grab().width() > 0, "dessin de la façade")
+        # 2.21.1 — logo à la hauteur de l'afficheur ; journal et téléscripteur côte à côte ; indicatif mis en valeur
+        expect(abs(win.vfo.ham.logo.height() - win.vfo.ham.lcd.height()) <= 2, "logo cadré sur l'afficheur")
+        dj, dt = win.dock_journal, win.dock_teleprinter
+        expect(dj.isVisible() and dt.isVisible() and not dt.isFloating()
+               and abs(dj.y() - dt.y()) <= 4 and dt.x() > dj.x() + dj.width() // 2, "bandeau du bas en deux colonnes")
+        saved_call = win.vfo.callsign
+        win.vfo.callsign = "F4XYZ"
+        st._refresh_vfo_now()
+        win.vfo.callsign = "F4XYZ"
+        win.vfo.update_state(win.vfo._last_state)
+        badge = not win.vfo.lbl_call.isHidden() and "F4XYZ" in win.vfo.lbl_call.text()
+        win.vfo.callsign = ""
+        win.vfo.update_state(win.vfo._last_state)
+        expect(badge and win.vfo.lbl_call.isHidden(), "indicatif affiché seulement s'il est saisi")
+        win.vfo.callsign = saved_call
         win.set_presentation("standard", save=False)
         expect(QApplication.instance().styleSheet() == STYLE and win.vfo.std.isVisibleTo(win), "retour au standard")
         # barre de boutons : abrégée sur fenêtre étroite, complète sinon

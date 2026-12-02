@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 # ------------------------------------------------------------------ palette de la façade
 AMBER = QColor("#ffb238")  # segments allumés
@@ -273,7 +273,8 @@ class LcdPanel(QWidget):
         mid_y = y0 + top_h + h * 0.07
         mid_h = h * 0.55
         wide = w >= 860
-        meter_w = min(480.0, max(160.0, w * 0.33)) if wide else max(150.0, w * 0.40)
+        # 2.21.1 — S-mètre plus discret sur grand écran (F4NMK : « trop proéminent »), la chute d'eau prend la place
+        meter_w = min(330.0, max(150.0, w * 0.22)) if wide else max(150.0, w * 0.40)
         freq_max = w * 0.40 if wide else w - meter_w - pad * 1.5
         p.setFont(_font(mid_h * 0.2, True))
         unit_w = QFontMetricsF(p.font()).horizontalAdvance("MHz") + 6
@@ -293,7 +294,7 @@ class LcdPanel(QWidget):
             if self.on_inline_change is not None:
                 self.on_inline_change(inline)
         if wide:
-            self._paint_meter(p, QRectF(mx, mid_y + mid_h * 0.14, meter_w, mid_h * 0.72))
+            self._paint_meter(p, QRectF(mx, mid_y + mid_h * 0.2, meter_w, mid_h * 0.6))
             sx = x0 + used + unit_w + pad * 2
             sw = mx - sx - pad * 2
             if inline:  # 2.20.4 — chute d'eau entre la station et le S-mètre (place perdue sur grand écran)
@@ -406,14 +407,14 @@ class ClockPanel(QWidget):
         self.callsign = ""
         self.locator = ""
         self.setMinimumSize(170, 104)
-        self.setMaximumWidth(260)
+        self.setMaximumWidth(320)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.setToolTip("Heure UTC (Z), indicatif de l'opérateur et locator Maidenhead de la station")
 
     def sizeHint(self):
         from PySide6.QtCore import QSize
 
-        return QSize(210, 134)
+        return QSize(270, 170)
 
     def set_time(self, now):
         self.now = now
@@ -428,30 +429,44 @@ class ClockPanel(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        lcd = QRectF(r.left(), r.top(), r.width(), r.height() * 0.58)
+        lcd = QRectF(r.left(), r.top(), r.width(), r.height() * 0.6)
         g = _glass(p, lcd, 6)
         text = (self.now or datetime.now(timezone.utc)).strftime("%H:%M:%S")
-        pad = g.height() * 0.16
-        zw = g.height() * 0.32
+        pad = g.height() * 0.11  # 2.21.1 — chiffres plus grands
+        zw = g.height() * 0.24
         dh = min(g.height() - 2 * pad, (g.width() - 2 * pad - zw) / seven_width(text, 1.0))
         used = draw_seven(p, text, g.left() + pad, g.top() + (g.height() - dh) / 2, dh, AMBER, GHOST)
         p.setFont(_font(dh * 0.42, True))
         p.setPen(AMBER_TEXT)
         p.drawText(QRectF(g.left() + pad + used, g.top() + (g.height() - dh) / 2, zw + 4, dh), Qt.AlignBottom | Qt.AlignLeft, "Z")
-        # plaque de l'opérateur, sérigraphiée sur le châssis
-        plate = QRectF(r.left(), lcd.bottom() + 4, r.width(), r.bottom() - lcd.bottom() - 4)
+        # 2.21.1 — plaque d'indicatif gravée (un radioamateur est fier de son indicatif), sans éclipser l'afficheur
+        plate = QRectF(r.left(), lcd.bottom() + 6, r.width(), r.bottom() - lcd.bottom() - 6)
         call = self.callsign or "SWL"  # sans indicatif : écouteur (short-wave listener)
-        p.setFont(_font(plate.height() * 0.5, True))
-        p.setPen(SILK)
-        cw = QFontMetricsF(p.font()).horizontalAdvance(call) + 8
-        p.drawText(QRectF(plate.left() + 2, plate.top(), cw, plate.height() * 0.62), Qt.AlignVCenter | Qt.AlignLeft, call)
-        p.setFont(_font(plate.height() * 0.3, True))
+        band = QRectF(plate.left(), plate.top(), plate.width(), plate.height() * 0.66)
+        grad = QLinearGradient(band.topLeft(), band.bottomLeft())
+        grad.setColorAt(0.0, QColor("#3a4046"))
+        grad.setColorAt(1.0, QColor("#24282c"))
+        p.setPen(QPen(QColor(0, 0, 0, 160), 1))
+        p.setBrush(grad)
+        p.drawRoundedRect(band, 5, 5)
+        p.setPen(QPen(QColor(255, 255, 255, 30), 1))  # arête éclairée
+        p.drawLine(QPointF(band.left() + 5, band.top() + 1), QPointF(band.right() - 5, band.top() + 1))
+        p.setPen(QPen(AMBER, 2))  # filet ambré sous l'indicatif
+        p.drawLine(QPointF(band.left() + 8, band.bottom() - 3), QPointF(band.left() + band.width() * 0.45, band.bottom() - 3))
+        p.setFont(_font(band.height() * 0.62, True))
+        cw = QFontMetricsF(p.font()).horizontalAdvance(call) + 12
+        txt_r = QRectF(band.left() + 8, band.top(), cw, band.height() - 4)
+        p.setPen(QColor(0, 0, 0, 170))  # gravure : ombre portée d'un pixel
+        p.drawText(txt_r.translated(1, 1), Qt.AlignVCenter | Qt.AlignLeft, call)
+        p.setPen(QColor("#eef2f5"))
+        p.drawText(txt_r, Qt.AlignVCenter | Qt.AlignLeft, call)
+        p.setFont(_font(band.height() * 0.34, True))
         p.setPen(AMBER_TEXT)
-        p.drawText(QRectF(plate.left() + cw, plate.top(), plate.width() - cw, plate.height() * 0.62),
+        p.drawText(QRectF(band.left() + cw, band.top(), band.width() - cw - 8, band.height() - 4),
                    Qt.AlignVCenter | Qt.AlignRight, self.locator)
-        p.setFont(_font(plate.height() * 0.24, True))
+        p.setFont(_font(plate.height() * 0.17, True))
         p.setPen(SILK_DIM)
-        p.drawText(QRectF(plate.left() + 2, plate.top() + plate.height() * 0.6, plate.width(), plate.height() * 0.4),
+        p.drawText(QRectF(plate.left() + 2, band.bottom() + 2, plate.width(), plate.bottom() - band.bottom() - 2),
                    Qt.AlignVCenter | Qt.AlignLeft, "RX ONLY · CI-V")
         p.end()
 
@@ -530,25 +545,32 @@ class HamFacePanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        lay = QHBoxLayout(self)
+        # 2.21.1 — grille : le logo a exactement la hauteur de l'afficheur et se cale entre lui et l'horloge ;
+        # l'horloge et la plaque d'indicatif occupent toute la hauteur à droite.
+        lay = QGridLayout(self)
         lay.setContentsMargins(10, 8, 10, 6)
-        lay.setSpacing(12)
-        left = QVBoxLayout()
-        left.setSpacing(3)
+        lay.setHorizontalSpacing(14)
+        lay.setVerticalSpacing(3)
         self.lcd = LcdPanel()
-        left.addWidget(self.lcd, 1)
+        lay.addWidget(self.lcd, 0, 0)
         self.lbl_now = QLabel("")
         self.lbl_now.setStyleSheet("color:#ffd28a; font-size:9pt; font-weight:bold; background:transparent;")
         self.lbl_next = QLabel("")
         self.lbl_next.setStyleSheet("color:#aab3ba; font-size:8pt; background:transparent;")
-        for w in (self.lbl_now, self.lbl_next):
+        for row, w in ((1, self.lbl_now), (2, self.lbl_next)):
             w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-            left.addWidget(w)
-        lay.addLayout(left, 1)
+            lay.addWidget(w, row, 0, 1, 2)
         self.logo = LogoPlate()
-        lay.addWidget(self.logo, 0)
+        lay.addWidget(self.logo, 0, 1)
         self.clock = ClockPanel()
-        lay.addWidget(self.clock, 0)
+        lay.addWidget(self.clock, 0, 2, 3, 1)
+        lay.setColumnStretch(0, 1)
+
+    def resizeEvent(self, event):
+        side = max(90, self.lcd.height())
+        if self.logo.width() != side:
+            self.logo.setFixedWidth(side)
+        super().resizeEvent(event)
 
     def paintEvent(self, _event):
         p = QPainter(self)
