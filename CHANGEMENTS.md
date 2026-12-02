@@ -1,3 +1,14 @@
+# Version 2.20.1 (02/12/2026) — diagnostic de démarrage de l'interface Qt
+
+F4NMK (14:19) : la 2.20.0 ne s'ouvre pas, sans message d'erreur. Le journal s'arrête juste après le chargement de
+l'espace de l'opérateur, à chaque lancement (13:15, 13:16, 13:17, 13:18 UTC). Le même démarrage, avec ses
+réglages, sa disposition d'écran et son logo, s'ouvre normalement ici (Linux, PySide6 6.12.1) : la cause est
+propre à son PC. Le lanceur garde maintenant la trace :
+* erreur Python : écrite dans `<données>/configuration/demarrage/erreur_qt.txt`, et la fenêtre de commande
+  reste ouverte jusqu'à Entrée ;
+* plantage de Qt lui-même (aucun message Python) : pile d'appels et messages de Qt dans `plantage_qt.txt`, au
+  même endroit, avec les versions de Python et de PySide6.
+
 # Version 2.20.0 (02/12/2026) — chute d'eau et logo sur la façade, téléscripteur repensé, « Contraste » fidèle
 
 Demandes de F4NMK (02/12, 13:39) après une matinée en 2.19.0.
