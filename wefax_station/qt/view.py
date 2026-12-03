@@ -202,6 +202,11 @@ class QtViewMixin:
     def show_sector_outlook(self, nc):
         # 2.22.0 — la frise 0 → 12 h au point de l'opérateur, en une ligne, quand elle existe
         ol = getattr(getattr(self, "hybrid_arbiter", None), "last_outlook", None)
+        if (ol and ol.get("no_position")) or nc.get("no_position"):  # 2.22.1
+            self.window.lbl_outlook.setText("📍 Position non renseignée : Réglages › Plan de réception")
+            self.window.lbl_outlook.setToolTip("Sans votre position (ou la zone à couvrir), le temps « chez vous » "
+                                               "n'est pas calculé. Locator ou latitude / longitude, une seule fois.")
+            return
         if ol and any(c["cell"] for c in ol.get("cells", ())):
             from wefax_station.weather.outlook import dir_abbr, grade
 
@@ -239,8 +244,8 @@ class QtViewMixin:
                 w.vfo.callsign = self.operator_callsign_var.get().strip().upper()
                 w.vfo.face_logo = self.face_logo()
                 arb = getattr(self, "hybrid_arbiter", None)
-                if arb is not None:
-                    w.vfo.qth = tuple(arb.plan.get("qth", (43.58, 7.02)))
+                if arb is not None:  # 2.22.1 — pas de QTH affiché tant qu'il n'est pas renseigné
+                    w.vfo.qth = tuple(arb.plan["qth"]) if arb.plan.get("qth_set") else None
                 w.vfo.update_state(st)
                 w.chips.update_state(st)  # 2.18.0 — puces sous les bargraphes
                 if hasattr(w, "quick"):

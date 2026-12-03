@@ -48,7 +48,7 @@ class OutlookStrip(QWidget):
         self.update()
 
     def _tooltip(self):
-        if not self.ol:
+        if not self.ol or self.ol.get("no_position"):
             return ""
         n = self.ol.get("nearest")
         return ("Prévisions DWD reçues en RTTY, lues à votre position (interpolation dans le temps et entre les "
@@ -69,9 +69,13 @@ class OutlookStrip(QWidget):
             f = QFont(self.font())
             f.setPointSizeF(11)
             p.setFont(f)
-            p.drawText(r.adjusted(20, 10, -20, -10), Qt.AlignCenter | Qt.TextWordWrap,
-                       "Pas encore de prévision par points pour votre secteur.\n"
-                       "Elle apparaît dès qu'un bulletin du DWD (DDK9, DDH7) est reçu en RTTY.")
+            if (self.ol or {}).get("no_position"):  # 2.22.1
+                text = ("📍 Où êtes-vous ? La position de la station n'est pas renseignée.\n"
+                        "Réglages › Plan de réception : votre locator (ou latitude / longitude) et le rayon à couvrir.")
+            else:
+                text = ("Pas encore de prévision par points pour votre secteur.\n"
+                        "Elle apparaît dès qu'un bulletin du DWD (DDK9, DDH7) est reçu en RTTY.")
+            p.drawText(r.adjusted(20, 10, -20, -10), Qt.AlignCenter | Qt.TextWordWrap, text)
             p.end()
             return
         n = len(cells)

@@ -158,6 +158,7 @@ class StationCoreMixin:
         self.dragging_target = None
         self.qth_rel_pos = [0.585, 0.725]
         self.roi_rel_radius = 0.065
+        self.roi_placed = False  # 2.22.1 — vrai dès que l'opérateur a placé la case lui-même
         self.weather_roi_box = None
         self.roi_drag_start = None
 
@@ -535,6 +536,11 @@ class StationCoreMixin:
         self.last_nowcast = nc
         if getattr(self, "hybrid_arbiter", None) is not None:
             self.hybrid_arbiter.last_nowcast = nc
+        if nc.get("no_position") and not getattr(self, "_position_warned", False):  # 2.22.1 — dit une fois
+            from wefax_station.weather.position import UNSET_TEXT
+
+            self._position_warned = True
+            self.log_event("📍 " + UNSET_TEXT)
         self.show_sector_outlook(nc)
 
     def refresh_sector_outlook(self, force=False):

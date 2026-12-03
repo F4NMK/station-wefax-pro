@@ -332,6 +332,13 @@ class RequestDialog(QDialog):
             self.k_waves.isChecked(),
         )
         self.station._wl_req_line = self.line
+        if not self.line:  # 2.22.1 — pas de zone GRIB sans position
+            from wefax_station.weather.position import UNSET_TEXT
+
+            self.txt.setPlainText("Demande non préparée.\n\n" + UNSET_TEXT)
+            self.b_copy.setEnabled(False)
+            return
+        self.b_copy.setEnabled(True)
         L = [
             "Message à créer dans Winlink Express (Message › New Message)", "",
             f"À      : {self.saildocs.SAILDOCS_ADDRESS}", "Objet  : meteo", "Texte  :", "", f"    {self.line}", "",

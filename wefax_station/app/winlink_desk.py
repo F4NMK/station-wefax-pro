@@ -379,7 +379,7 @@ class WinlinkDeskMixin:
         self.winlink_session_end()
         new = getattr(self, "_wl_last_new_gribs", [])
         arb = getattr(self, "hybrid_arbiter", None)
-        qth = tuple(arb.plan.get("qth", (43.57, 7.0))) if arb else (43.57, 7.0)
+        qth = self.winlink_qth()
         sec = self.winlink_grib_section(qth, 150) if new else None
         if sec:
             msg = f"✅ {len(new)} fichier(s) GRIB reçu(s), ajouté(s) au rapport météo.\n" + "\n".join(sec[1][:6])
@@ -450,7 +450,7 @@ class WinlinkDeskMixin:
         d = self._wl_dialog("Demander une prévision GRIB à Saildocs", 820, 560)
         zone = self.analysis_zone() if hasattr(self, "analysis_zone") else None
         arb = getattr(self, "hybrid_arbiter", None)
-        qth = (zone["lat"], zone["lon"]) if zone else tuple(arb.plan.get("qth", (43.57, 7.0))) if arb else (43.57, 7.0)
+        qth = self.winlink_qth()
         box = tk.Frame(d, bg=BG)
         box.pack(fill="x", padx=10, pady=8)
         vars_ = {}
@@ -472,6 +472,12 @@ class WinlinkDeskMixin:
         state = {}
 
         def update(*_):
+            if qth is None:  # 2.22.1 — pas de zone GRIB sans position
+                from wefax_station.weather.position import UNSET_TEXT
+
+                state["line"] = self._wl_req_line = ""
+                self._wl_fill(txt, [("Demande non préparée.\n\n", "amber"), (UNSET_TEXT, None)])
+                return
             half = {"petite (±1,5°)": (1.5, 2.5), "moyenne (±2,5°)": (2.5, 4.0), "grande (±4°)": (4.0, 6.0)}[vars_["half"].get()]
             line, kb = saildocs.build_request(
                 qth,
@@ -531,7 +537,7 @@ class WinlinkDeskMixin:
         self.winlink_poll_gribs(quiet=False)
         files = sorted(self.winlink_grib_dir().glob("*.grb"), key=lambda p: p.name, reverse=True)
         arb = getattr(self, "hybrid_arbiter", None)
-        qth = tuple(arb.plan.get("qth", (43.57, 7.0))) if arb else (43.57, 7.0)
+        qth = self.winlink_qth()
         sec = self.winlink_grib_section(qth, 150, now=datetime.now(timezone.utc))
         parts = []
         if sec:

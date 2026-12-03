@@ -302,7 +302,7 @@ class SettingsTabsMixin:
     def _build_tab_image_and_operator_base(self, parent):
         f_qth = tk.LabelFrame(
             parent,
-            text=" 📍 Positionnement du Repère 06/83 & Zone d'Analyse Météo ",
+            text=" 📍 Positionnement du repère & zone d'Analyse Météo ",
             bg="#0f172a",
             fg="#38bdf8",
             font=("Segoe UI", 8, "bold"),
@@ -314,7 +314,7 @@ class SettingsTabsMixin:
         r_q1 = tk.Frame(f_qth, bg="#0f172a")
         r_q1.pack(fill="x", pady=1)
         self.btn_overlay_dept = SwitchCheckButton(
-            r_q1, text="AFFICHER REPÈRES 06/83", command=self._toggle_dept_overlay, initial=True
+            r_q1, text="AFFICHER REPÈRES", command=self._toggle_dept_overlay, initial=True
         )
         self.btn_overlay_dept.pack(side="left", expand=True, fill="x", padx=(0, 2))
 
@@ -648,7 +648,7 @@ class SettingsTabsMixin:
         tk.Label(identity, text="Secteur / commune", fg="#cbd5e1", bg="#0f172a").grid(
             row=1, column=0, sticky="w", pady=4
         )
-        self.zone_var = tk.StringVar(value="Le Cannet / Alpes-Maritimes")
+        self.zone_var = tk.StringVar(value="")  # 2.22.1 — aucun secteur par défaut
         tk.Entry(identity, textvariable=self.zone_var, width=30).grid(row=1, column=1, sticky="ew", padx=6)
         # 2.8.5 — l'application n'est pas réservée à l'ADRASEC : ce profil adapte les libellés et les documents
         # (rapport « ADRASEC / cellule ORSEC » ou simple « rapport météo »).

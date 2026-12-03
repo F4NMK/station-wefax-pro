@@ -245,8 +245,13 @@ def exercise_all(st, win, app):
         d.g_sharp.button(["AUTO", "DETAIL", "ROBUSTE"].index(sharp0)).click()
         d.obs_fields["Pression hPa"].setText("1013")
         expect(st.operator_observation_form().get("Pression hPa") == "1013", "observations")
+        # 2.22.1 — installation neuve : aucune position par défaut, rien n'est calculé ; locator saisi → position
+        expect(d.e_lat.text() == "" and st.hybrid_arbiter.compute_outlook().get("no_position"),
+               "position non renseignée au premier lancement")
         d.e_rad.setText("400")
-        expect(d.save_plan() and int(st.hybrid_arbiter.plan["radius_km"]) == 400, "plan de réception")
+        d.e_loc.setText("JN33MN")
+        expect(d.save_plan() and int(st.hybrid_arbiter.plan["radius_km"]) == 400 and st.hybrid_arbiter.plan["qth_set"]
+               and d.e_lat.text() == "43.56" and d.e_loc.text() == "", "plan de réception (locator)")
         d.sync()
         d.close()
 

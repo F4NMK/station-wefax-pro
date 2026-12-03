@@ -169,7 +169,7 @@ AREA_POINTS = {  # zones nommées dans les bulletins anglais / allemands / NAVTE
 }
 
 LOCAL_KM = 150  # « votre côte » ; au-delà et jusqu'au rayon choisi : « votre bassin »
-# position par défaut : Le Cannet (Alpes-Maritimes)
+# valeur technique des fonctions de calcul ; 2.22.1 — jamais utilisée comme secteur de l'opérateur (voir position.py)
 DEFAULT_QTH = (43.58, 7.02)
 
 

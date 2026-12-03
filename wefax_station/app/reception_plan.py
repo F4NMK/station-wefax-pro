@@ -230,30 +230,48 @@ class ReceptionPlanMixin:
             else {"categories": [], "programs": [1], "rtty_enabled": True, "veille_enabled": True}
         )
         bg = "#0f172a"
+        # 2.22.1 — vide tant que l'opérateur ne l'a pas indiquée : plus de position par défaut cachée
+        from wefax_station.weather.position import UNSET_TEXT, maidenhead
+
         g0 = tk.LabelFrame(
-            parent, text="Position de repli (si la carte n'est pas repérée)", bg=bg, fg="#a6ddef"
+            parent, text="Position de la station, ou centre de la zone à couvrir", bg=bg, fg="#a6ddef"
         )
         g0.pack(fill="x", padx=5, pady=(4, 10))
-        qth = plan.get("qth", [43.58, 7.02])
-        self._plan_lat = tk.StringVar(master=self.root, value=f"{float(qth[0]):.2f}")
-        self._plan_lon = tk.StringVar(master=self.root, value=f"{float(qth[1]):.2f}")
+        known = bool(plan.get("qth_set"))
+        qth = plan.get("qth") or [0.0, 0.0]
+        self._plan_loc = tk.StringVar(master=self.root, value="")
+        self._plan_lat = tk.StringVar(master=self.root, value=f"{float(qth[0]):.2f}" if known else "")
+        self._plan_lon = tk.StringVar(master=self.root, value=f"{float(qth[1]):.2f}" if known else "")
         self._plan_radius = tk.StringVar(master=self.root, value=str(int(plan.get("radius_km", 500))))
         row0 = tk.Frame(g0, bg=bg)
         row0.pack(fill="x")
         for label, var, w in (
-            ("Latitude (° N)", self._plan_lat, 8),
-            ("Longitude (° E, négatif = ouest)", self._plan_lon, 8),
-            ("Rayon d'intérêt (km)", self._plan_radius, 6),
+            ("Locator", self._plan_loc, 8),
+            ("ou latitude (° N)", self._plan_lat, 8),
+            ("longitude (° E, négatif = ouest)", self._plan_lon, 8),
+            ("Rayon à couvrir (km)", self._plan_radius, 6),
         ):
             tk.Label(row0, text=label, bg=bg, fg="#cbd5e1").pack(side="left", padx=(0, 4))
             tk.Entry(row0, textvariable=var, width=w).pack(side="left", padx=(0, 14))
+        if not known:
+            try:
+                z = self.analysis_zone()
+            except Exception:
+                z = {}
+            msg, col = ("⚠ " + UNSET_TEXT, "#f59e0b")
+            if z.get("from_winlink"):
+                msg, col = (f"Position reprise de votre {z['source'].split(' (')[0]} : {z['lat']:.2f} / {z['lon']:.2f}. "
+                            "Saisissez-en une autre pour couvrir une autre zone.", "#a6ddef")
+            tk.Label(g0, text=msg, bg=bg, fg=col, justify="left", anchor="w",
+                     wraplength=520).pack(fill="x", pady=(4, 0))
         tk.Label(
             g0,
             text=(
-                "La zone d'analyse est la CASE placée sur la carte (Réception › Placer la zone d'analyse). Une fois la "
-                "carte repérée (Réception › Repérer la carte : 3 croisements méridien / parallèle), le centre et le "
-                "rayon de la case sont calculés automatiquement. Cette position ne sert que tant que la carte n'est "
-                "pas repérée. Le Cannet : 43,58 N / 7,02 E."
+                (f"Position retenue : {float(qth[0]):.2f} / {float(qth[1]):.2f} — locator "
+                 f"{plan.get('locator') or maidenhead(float(qth[0]), float(qth[1]))}. " if known else "")
+                + "Mettez votre propre position, ou le centre de la zone que vous devez couvrir. Une case placée sur "
+                "une carte repérée (Réception › Repérer la carte) prend le relais. Locator de 4 caractères "
+                "(JN33) ≈ 100 km de précision, de 6 caractères (JN33AN) ≈ 5 km."
             ),
             bg=bg,
             fg=UITheme.TEXT_MUTED,
@@ -341,8 +359,8 @@ class ReceptionPlanMixin:
         ).pack(fill="x")
         tk.Label(
             g3,
-            text="Seul émetteur de cartes centrées sur la Méditerranée. Prévu pour la Grèce : la réception au "
-            "Cannet reste à confirmer. Une carte en cours n'est jamais interrompue pour y aller.",
+            text="Seul émetteur de cartes centrées sur la Méditerranée. Prévu pour la Grèce : la réception "
+            "depuis la France dépend de la propagation. Une carte en cours n'est jamais interrompue pour y aller.",
             bg=bg,
             fg="#94a3b8",
             justify="left",
@@ -491,6 +509,7 @@ class ReceptionPlanMixin:
                 "spectral_watch": bool(self._plan_spectral_var.get()),
                 "lat": self._plan_lat.get(),
                 "lon": self._plan_lon.get(),
+                "locator": self._plan_loc.get(),
                 "radius_km": self._plan_radius.get(),
             },
             {k: bool(v.get()) for k, v in (getattr(self, "_plan_station_vars", None) or {}).items()},

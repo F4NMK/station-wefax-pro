@@ -1,3 +1,38 @@
+# Version 2.22.1 (04/12/2026) — chez l'opérateur, où qu'il soit : plus de position par défaut
+
+Question de F4NMK : les prévisions doivent suivre l'endroit de l'opérateur ou la zone qu'il doit couvrir, pas
+Le Cannet. C'était le cas dès que la position était réglée ; mais sur une installation neuve, sans réglage,
+l'application calculait en silence pour Le Cannet (43,58 N / 7,02 E, 500 km). Corrigé avant la diffusion aux
+ADRASEC :
+
+* **aucune position par défaut** : tant que l'opérateur n'a pas indiqué où il est, ni la frise 0-12 h, ni le
+  secteur 3-6 h, ni le « près de chez vous » des bulletins, ni le message de secours ne sont calculés ; l'écran
+  affiche « 📍 Position non renseignée » et dit où la régler (une fois, au journal, au premier calcul). Le
+  carnet de vérification n'enregistre rien. Les avis de coup de vent du bulletin compilé sont alors tous
+  repris (aucun tri par distance possible) ;
+* **Réglages › Plan de réception** : « Position de la station, ou centre de la zone à couvrir » — locator
+  Maidenhead (JN33 ≈ 100 km, JN33AN ≈ 5 km) ou latitude / longitude (virgule acceptée, O / W pour l'ouest), et
+  le rayon à couvrir. Champs vides = position retirée ; saisie fausse refusée avec un message. Le locator
+  retenu est affiché ; la frise et le bandeau sont recalculés aussitôt ;
+* **case d'analyse** : une case placée par l'opérateur sur une carte repérée reste la zone (zone à couvrir) ;
+  une carte repérée dont la case n'a jamais été placée centre d'elle-même la case sur la position déclarée.
+  La position de la case par défaut (calée sur Le Cannet) ne compte plus comme un choix de l'opérateur ;
+* **locator Winlink Express** : sans position saisie, le locator que l'opérateur a déclaré dans Winlink
+  Express (Grid Square) sert de position, et l'écran le dit (« locator JN33MN déclaré dans Winlink Express, à
+  changer si besoin ») ; une position saisie dans le plan de réception l'emporte toujours ;
+* **GRIB Saildocs** : la zone suit la même position ; sans aucune, aucune demande n'est préparée ;
+* libellés neutres : plus de « 06/83 », « Le Cannet / Mt Vinaigre » ni de secteur prérempli « Le Cannet /
+  Alpes-Maritimes » dans l'interface ; aides et guide mis à jour.
+
+Stations existantes : un plan de réception enregistré avant 2.22.1 garde sa position, et une case enregistrée
+garde sa place. Chez F4NMK (lu sur son PC, sans rien modifier), aucun plan de réception n'avait été enregistré :
+la station tournait elle aussi sur la position cachée. Elle prendra désormais le locator de Winlink Express,
+JN33MN (43,56 N / 7,04 E, à 3 km de l'ancien point), nom de secteur « Le Cannet / Alpes-Maritimes » inchangé.
+
+Vérifié : autotest (nouveau test 2221 : locator, plan neuf / ancien, saisie refusée, case centrée, aucune
+prévision sans position, GRIB) et essai de l'interface Qt (premier lancement sans position, saisie d'un
+locator). Essais sur simulateur et fichiers de test, pas encore sur une installation neuve réelle.
+
 # Version 2.22.0 (03/12/2026) — les 12 prochaines heures chez vous, fiabilité mesurée, message de secours
 
 Objectif de F4NMK : qu'en cas de coupure des réseaux un opérateur ADRASEC puisse dire, avec la seule station

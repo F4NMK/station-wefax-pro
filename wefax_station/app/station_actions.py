@@ -227,16 +227,24 @@ class StationActionsMixin:
 
     def save_reception_plan(self, values, stations=None):
         """values : categories, programs, rtty_enabled, veille_enabled, athens_enabled, spectral_watch,
-        lat, lon, radius_km (textes ou nombres) ; stations : {clé: activée}. Vrai si enregistré."""
+        lat, lon, locator, radius_km (textes ou nombres) ; stations : {clé: activée}. Vrai si enregistré.
+
+        2.22.1 — position facultative : laissée vide, elle reste « non renseignée » (aucune position par défaut).
+        Le locator, s'il est rempli, l'emporte sur latitude / longitude."""
+        from wefax_station.weather.position import maidenhead, parse_position
+
         arb = getattr(self, "hybrid_arbiter", None)
         if arb is None:
             return False
         try:
-            lat = float(str(values["lat"]).replace(",", "."))
-            lon = float(str(values["lon"]).replace(",", "."))
-            radius = float(str(values["radius_km"]).replace(",", "."))
-        except (KeyError, ValueError):
-            self.notify_warning("Position", "Latitude, longitude et rayon doivent être des nombres.")
+            pos = parse_position(str(values.get("lat", "")), str(values.get("lon", "")), str(values.get("locator", "")))
+        except ValueError as exc:
+            self.notify_warning("Position de la station", str(exc))
+            return False
+        try:
+            radius = float(str(values.get("radius_km", "") or arb.plan.get("radius_km", 500)).replace(",", "."))
+        except ValueError:
+            self.notify_warning("Position de la station", "Le rayon de la zone à couvrir doit être un nombre (km).")
             return False
         health = getattr(arb, "text_health", None)
         if health is not None:
@@ -245,19 +253,42 @@ class StationActionsMixin:
                     health.set_enabled(key, bool(on))
                     self.log_event(f"🗓️ [STATIONS TEXTE] {key} {'activée' if on else 'désactivée'} par l'opérateur.")
         progs = [p for p in (1, 2) if p in values.get("programs", ())] or [1]
-        arb.save_plan(
-            {
-                "categories": [k for k in CATEGORIES if k in values.get("categories", ())],
-                "programs": progs,
-                "rtty_enabled": bool(values.get("rtty_enabled", True)),
-                "veille_enabled": bool(values.get("veille_enabled", True)),
-                "athens_enabled": bool(values.get("athens_enabled", True)),
-                "spectral_watch": bool(values.get("spectral_watch", True)),
-                "qth": [lat, lon],
-                "radius_km": max(50, min(3000, int(radius))),
-            }
-        )
+        upd = {
+            "categories": [k for k in CATEGORIES if k in values.get("categories", ())],
+            "programs": progs,
+            "rtty_enabled": bool(values.get("rtty_enabled", True)),
+            "veille_enabled": bool(values.get("veille_enabled", True)),
+            "athens_enabled": bool(values.get("athens_enabled", True)),
+            "spectral_watch": bool(values.get("spectral_watch", True)),
+            "radius_km": max(50, min(3000, int(radius))),
+        }
+        if pos is not None:
+            loc = str(values.get("locator", "")).strip().upper()
+            upd.update({"qth": [pos[0], pos[1]], "qth_set": True, "locator": loc or maidenhead(*pos)})
+        else:
+            upd.update({"qth_set": False, "locator": ""})  # champs vides : position non renseignée
+        was = (bool(arb.plan.get("qth_set")), tuple(arb.plan.get("qth", ())), arb.plan.get("radius_km"))
+        arb.save_plan(upd)
+        now = (bool(arb.plan.get("qth_set")), tuple(arb.plan.get("qth", ())), arb.plan.get("radius_km"))
+        if now != was:
+            self.log_event(
+                f"📍 Position de la station : {arb.plan['qth'][0]:.2f} / {arb.plan['qth'][1]:.2f} "
+                f"({arb.plan.get('locator', '')}), zone à couvrir {arb.plan['radius_km']} km."
+                if now[0] else "📍 Position de la station retirée : prévisions « chez vous » suspendues."
+            )
+            self._position_changed()
         return True
+
+    def _position_changed(self):
+        """Position modifiée : frise et aperçu du secteur recalculés tout de suite."""
+        try:
+            self.show_option_states()
+        except Exception:
+            pass
+        try:
+            self.refresh_sector_outlook(force=True)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------- fichiers
     def open_path(self, path):

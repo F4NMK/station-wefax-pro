@@ -652,6 +652,7 @@ def test_georef(app, root):
         x = (7.02 + 20) / 50 * 1809
         y = (60 - 43.58) / 30 * 1200
         app.weather_roi_box = (int(x - 60), int(y - 60), int(x + 60), int(y + 60))
+        app.roi_placed = True  # case dessinée par l'opérateur
         z = app.analysis_zone()
         check(
             "Repérage enregistré et case convertie en latitude / longitude",
@@ -5038,6 +5039,109 @@ def test_2220(app, root):
           and any("Pas un avis officiel" in x for x in lines), "\n".join(lines))
 
 
+def test_2221(app, root):
+    """2.22.1 — aucune position par défaut : sans position indiquée, ni frise, ni secteur, ni message ;
+    position par locator ou latitude / longitude ; case centrée d'elle-même sur une carte repérée."""
+    print("2.22.1 — position de l'opérateur ou de la zone à couvrir, plus de Le Cannet par défaut")
+    import json as _json
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.weather import outlook as O
+    from wefax_station.weather.georef import Georef
+    from wefax_station.weather.nowcast import nowcast_lines
+    from wefax_station.weather.position import locator_to_latlon, maidenhead, parse_position
+
+    check("Locator : JN33AN = 43,56 N / 6,04 E, IN78 = 48,5 N / -5 E, aller-retour exact",
+          locator_to_latlon("JN33AN") == (43.5625, 6.0417) and locator_to_latlon("in78") == (48.5, -5.0)
+          and maidenhead(*locator_to_latlon("JN33AN")) == "JN33an" and parse_position("48,39", "4,49O") == (48.39, -4.49))
+
+    arb = app.hybrid_arbiter
+    saved_plan, saved_path = dict(arb.plan), arb.plan_path
+    saved_roi = (list(app.qth_rel_pos), app.roi_rel_radius, getattr(app, "roi_placed", False), app.weather_roi_box)
+    saved_warn, saved_wl = app.notify_warning, app.winlink_info
+    warnings = []
+    try:
+        app.winlink_info = lambda: {}  # pas de Winlink Express sur le banc d'essai
+        app._wl_grid_cache = (-1e9, None)
+        with tempfile.TemporaryDirectory() as d:
+            arb.plan_path = Path(d) / "plan_reception.json"
+            fresh = arb._load_plan()
+            arb.plan_path.write_text(_json.dumps({"qth": [47.0, -2.0], "radius_km": 300}), encoding="utf-8")
+            legacy = arb._load_plan()
+            arb.plan_path.write_text(_json.dumps({"qth": [47.0, -2.0], "qth_set": False}), encoding="utf-8")
+            cleared = arb._load_plan()
+            check("Plan : neuf = position non renseignée ; plan d'avant 2.22.1 avec position = position gardée",
+                  fresh["qth_set"] is False and legacy["qth_set"] is True and legacy["qth"] == [47.0, -2.0]
+                  and cleared["qth_set"] is False)
+
+            app.notify_warning = lambda t, x: warnings.append(x)
+            app.roi_placed = False
+            base = {"categories": list(arb.plan["categories"]), "programs": [1], "rtty_enabled": True,
+                    "veille_enabled": True, "athens_enabled": True, "spectral_watch": True, "radius_km": "250"}
+            ok1 = app.save_reception_plan(dict(base, lat="", lon="", locator="IN78"))
+            z1 = app.analysis_zone()
+            ok_bad = app.save_reception_plan(dict(base, lat="95", lon="0", locator=""))
+            check("Plan de réception : locator saisi → position et rayon retenus, saisie fausse refusée avec un message",
+                  ok1 and arb.plan["qth_set"] and arb.plan["qth"] == [48.5, -5.0] and arb.plan["locator"] == "IN78"
+                  and z1["set"] and abs(z1["lat"] - 48.5) < 1e-6 and z1["radius"] == 250.0
+                  and not ok_bad and warnings and arb.plan["qth"] == [48.5, -5.0], f"{arb.plan} {z1} {warnings}")
+
+            # carte repérée fictive aux dimensions de l'image : la case jamais placée se centre sur la position
+            ih, iw = app.raw_wefax_img.shape[:2]
+
+            def geo_of(ix, iy):
+                return 60 - 30 * iy / float(ih), -20 + 50 * ix / float(iw)
+
+            pts = [(x, y, *geo_of(x, y)) for x, y in ((0.1 * iw, 0.1 * ih), (0.9 * iw, 0.2 * ih), (0.5 * iw, 0.9 * ih))]
+            g = Georef(pts, "test")
+            on = app._center_roi_on(g, 48.5, -5.0, 250)
+            x0, y0, x1, y1 = app.weather_roi_box
+            clat, clon = g.to_geo((x0 + x1) / 2, (y0 + y1) / 2)
+            check("Carte repérée sans case placée : la case se centre d'elle-même sur la position déclarée",
+                  on and abs(clat - 48.5) < 0.3 and abs(clon + 5.0) < 0.3, f"{on} {clat:.2f} {clon:.2f}")
+
+            ok2 = app.save_reception_plan(dict(base, lat="", lon="", locator=""))
+            z2 = app.analysis_zone()
+            now = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+            near = {"point": "NICE", "lat": 43.5, "lon": 7.4, "source": {"time": now - timedelta(hours=2)},
+                    "steps": [{"date": 4, "hour": 12, "dir": "E", "bft_min": 5, "bft_max": 6, "gust_min": None,
+                               "gust_max": None, "sea_m": 1.5, "wx": []}]}
+            dos = {"points": [near], "observations": [], "used": [], "areas_text": ""}
+            led = arb.outlook_ledger()
+            n_before = len(led.entries)
+            ol = arb.compute_outlook(dossier=dos, now=now, operator={}, record=True)
+            nc = arb.compute_nowcast(dossier=dos, now=now, operator={})
+            rep, it = arb.interpret_text("", dossier=dict(dos, unreadable={}))
+            check("Sans position : ni frise, ni carnet, ni secteur 3-6 h, ni « près de chez vous » — l'écran le dit",
+                  ok2 and not arb.plan["qth_set"] and not z2["set"] and z2["label"] == "position non renseignée"
+                  and ol.get("no_position") and not any(c["cell"] for c in ol["cells"]) and len(led.entries) == n_before
+                  and nc.get("no_position") and nc["level"] is None and "non renseignée" in nowcast_lines(nc)[2]
+                  and rep.startswith("⚠ Position de la station non renseignée") and it["near"] == []
+                  and "non renseignée" in O.outlook_lines(ol)[1] and "message non préparé" in O.emergency_message(ol),
+                  rep[:200])
+
+            app.winlink_info = lambda: {"grid": "JN18"}
+            app._wl_grid_cache = (-1e9, None)
+            q_wl = app.winlink_qth()
+            zw = app.analysis_zone()
+            ol_w = arb.compute_outlook(dossier=dos, now=now, operator={})
+            app.winlink_info = lambda: {}
+            app._wl_grid_cache = (-1e9, None)
+            line, kb, _m = app.saildocs_request()
+            check("Sans position saisie, le locator déclaré dans Winlink Express sert (dit comme tel) ; sans rien, "
+                  "aucune demande GRIB préparée",
+                  q_wl == locator_to_latlon("JN18") and zw["set"] and zw.get("from_winlink") and "JN18" in zw["source"]
+                  and not ol_w.get("no_position") and app.winlink_qth() is None and line == "" and kb == 0,
+                  zw["source"])
+    finally:
+        arb.plan_path = saved_path
+        arb.plan.clear()
+        arb.plan.update(saved_plan)
+        app.qth_rel_pos, app.roi_rel_radius, app.roi_placed, app.weather_roi_box = saved_roi
+        app.notify_warning, app.winlink_info = saved_warn, saved_wl
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5086,6 +5190,9 @@ def main():
     app = StationWefaxApp(root)
     APP.append(app)
     pump(root, 3)
+    # 2.22.1 — l'opérateur de test indique sa position, comme tout opérateur au premier lancement (les tests
+    # historiques sont écrits pour Le Cannet) ; test_2221 vérifie le cas « position non renseignée »
+    app.hybrid_arbiter.plan.update({"qth": [43.58, 7.02], "qth_set": True, "locator": "JN33MN"})
     tests = [
         t
         for t in (
@@ -5151,6 +5258,7 @@ def main():
             test_2213,
             test_2214,
             test_2220,
+            test_2221,
             test_scan,
             test_ui,
         )

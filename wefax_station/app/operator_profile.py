@@ -313,6 +313,8 @@ class OperatorProfileMixin:
                 self.show_image_settings()
                 if isinstance(di.get("qth_rel_pos"), list) and len(di["qth_rel_pos"]) == 2:
                     self.qth_rel_pos = [float(di["qth_rel_pos"][0]), float(di["qth_rel_pos"][1])]
+                # 2.22.1 — réglage d'avant 2.22.1 : la case enregistrée est celle de l'opérateur
+                self.roi_placed = bool(di.get("roi_placed", "qth_rel_pos" in di))
                 if "roi_rel_radius" in di:
                     self.roi_rel_radius = float(di["roi_rel_radius"])
                 self._recompute_roi_from_qth()
@@ -387,6 +389,7 @@ class OperatorProfileMixin:
                     "dept_overlay": bool(self.dept_overlay_var.get()),
                     "qth_rel_pos": list(self.qth_rel_pos),
                     "roi_rel_radius": float(self.roi_rel_radius),
+                    "roi_placed": bool(getattr(self, "roi_placed", False)),
                 },
                 "saved_utc": datetime.now(timezone.utc).isoformat(),
             }

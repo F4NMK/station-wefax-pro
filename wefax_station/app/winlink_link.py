@@ -127,6 +127,8 @@ class WinlinkLinkMixin:
 
     def winlink_grib_section(self, qth, radius_km, now=None):
         """(titre, lignes, source) du GRIB le plus récent de moins de 36 h, ou None."""
+        if qth is None:
+            return None
         now = now or datetime.now(timezone.utc)
         f = saildocs.latest_grib(self.winlink_grib_dir())
         if f is None:
@@ -305,16 +307,28 @@ class WinlinkLinkMixin:
         return wlx.rank_gateways(udir, info.get("grid"), h, prefer_free=bool(prefer_free)) if udir else []
 
     def winlink_qth(self):
+        """Position pour les GRIB : zone de l'opérateur, sinon le locator déclaré dans Winlink Express, sinon None.
+
+        2.22.1 — plus de position par défaut : sans position connue, aucune demande GRIB n'est préparée."""
         zone = self.analysis_zone() if hasattr(self, "analysis_zone") else None
-        arb = getattr(self, "hybrid_arbiter", None)
-        if zone:
+        if zone and zone.get("set", True):
             return (zone["lat"], zone["lon"])
-        return tuple(arb.plan.get("qth", (43.57, 7.0))) if arb else (43.57, 7.0)
+        try:
+            from wefax_station.weather.position import is_locator, locator_to_latlon
+
+            grid = str(self.winlink_info().get("grid") or "")
+            if is_locator(grid):
+                return locator_to_latlon(grid)
+        except Exception:
+            pass
+        return None
 
     SAILDOCS_ZONES = {"petite (±1,5°)": (1.5, 2.5), "moyenne (±2,5°)": (2.5, 4.0), "grande (±4°)": (4.0, 6.0)}
 
     def saildocs_request(self, zone="moyenne (±2,5°)", step="1", hours="72 h", every="6 h", waves=True):
-        """(ligne de demande, taille estimée en ko, minutes en VARA HF gratuit)."""
+        """(ligne de demande, taille estimée en ko, minutes en VARA HF gratuit) ; ("", 0, 0) sans position."""
+        if self.winlink_qth() is None:
+            return "", 0.0, 0.0
         half = self.SAILDOCS_ZONES.get(zone, (2.5, 4.0))
         line, kb = saildocs.build_request(
             self.winlink_qth(), half_lat=half[0], half_lon=half[1], step_deg=float(step),
@@ -326,7 +340,7 @@ class WinlinkLinkMixin:
         self.winlink_poll_gribs(quiet=False)
         files = sorted(self.winlink_grib_dir().glob("*.grb"), key=lambda p: p.name, reverse=True)
         arb = getattr(self, "hybrid_arbiter", None)
-        qth = tuple(arb.plan.get("qth", (43.57, 7.0))) if arb else (43.57, 7.0)
+        qth = self.winlink_qth()
         sec = self.winlink_grib_section(qth, 150, now=datetime.now(timezone.utc))
         L = []
         if sec:
@@ -340,7 +354,7 @@ class WinlinkLinkMixin:
         """Fin de session : message pour l'opérateur (GRIB reçus ou non)."""
         new = getattr(self, "_wl_last_new_gribs", [])
         arb = getattr(self, "hybrid_arbiter", None)
-        qth = tuple(arb.plan.get("qth", (43.57, 7.0))) if arb else (43.57, 7.0)
+        qth = self.winlink_qth()
         sec = self.winlink_grib_section(qth, 150) if new else None
         if sec:
             msg = f"✅ {len(new)} fichier(s) GRIB reçu(s), ajouté(s) au rapport météo.\n" + "\n".join(sec[1][:6])

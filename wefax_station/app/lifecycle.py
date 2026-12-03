@@ -137,7 +137,10 @@ class LifecycleMixin:
             return
         rel = nc["reliability"]
         lvl = nc.get("level")
-        if lvl:
+        if nc.get("no_position"):  # 2.22.1
+            text = "Météo & bulletin\n📍 position non renseignée"
+            bg = "#92400e"
+        elif lvl:
             text = f"Météo & bulletin\n{self._OUTLOOK_DOTS.get(lvl, '')} 3-6 h · fiab. {rel['score']} % [{rel['grade']}]"
             bg = self._OUTLOOK_COLORS.get(lvl, "#334155")
         else:

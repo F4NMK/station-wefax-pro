@@ -80,6 +80,10 @@ s'abrègent ou passent à la ligne, les longs messages défilent.
   relancer de scan, « Mesurer la sélection » pour une mesure rapide.
 * **Météo & bulletin** : réceptions des dernières 24 h, bulletin rédigé automatiquement (et modifiable),
   statistiques de réception.
+* **Position de la station** (à faire une fois) : Réglages › Plan de réception — locator (JN33AN) ou
+  latitude / longitude, ou le centre de la zone à couvrir, et le rayon. Il n'y a aucune position par
+  défaut : sans elle, le temps « chez vous » n'est pas calculé et l'écran affiche « 📍 Position non
+  renseignée ».
 * **Zone d'analyse** : la case placée sur la carte. Repérer la carte une fois par type de carte
   (Réception › Repérer la carte : 3 croisements méridien / parallèle) pour que la case donne
   latitude, longitude et rayon ; ensuite tout est analysé pour cette case.

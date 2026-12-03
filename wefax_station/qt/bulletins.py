@@ -557,6 +557,7 @@ class BulletinDeskDialog(QDialog):
         b_mc = button("📋 Copier le message", self.copy_message)
         b_mw = button("📡 Envoyer par Winlink…", self.send_message_winlink)
         b_mr = button("⟳ Recalculer", self.refresh_outlook)
+        self.b_msg_copy, self.b_msg_send = b_mc, b_mw
         for b in (b_mc, b_mw, b_mr):
             mb.addWidget(b)
         msg_box.addLayout(mb)
@@ -648,6 +649,16 @@ class BulletinDeskDialog(QDialog):
 
         call = s.operator_callsign_var.get().strip().upper() if hasattr(s, "operator_callsign_var") else ""
         self.msg.setPlainText(emergency_message(ol, call, ol.get("place", "")))
+        # 2.22.1 — sans position, rien à transmettre : boutons du message grisés, consigne à la place
+        for b in (getattr(self, "b_msg_copy", None), getattr(self, "b_msg_send", None)):
+            if b is not None:
+                b.setEnabled(not ol.get("no_position"))
+        if ol.get("no_position"):
+            from wefax_station.weather.position import UNSET_TEXT
+
+            self.l_outlook.setText(UNSET_TEXT)
+            self.l_ledger.setText("")
+            return
         n = ol.get("nearest")
         bits = []
         if n:

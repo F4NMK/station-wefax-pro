@@ -470,7 +470,7 @@ class CanvasViewMixin:
         if self.canvas_tool_mode == "MOVE_QTH":
             self._move_qth_and_roi_to(ix, iy)
             self.lbl_status.config(
-                text=f"📍 Repère 06/83 placé en X={ix}, Y={iy} — CLIC DROIT pour verrouiller et analyser.",
+                text=f"📍 Repère du secteur placé en X={ix}, Y={iy} — CLIC DROIT pour verrouiller et analyser.",
                 fg="#38bdf8",
             )
             self._refresh_canvas()
@@ -496,7 +496,7 @@ class CanvasViewMixin:
             self._move_qth_and_roi_to(ix, iy)
             self.canvas.config(cursor="hand2")
             self.lbl_status.config(
-                text="📍 Glissez la mire verte 06/83 jusqu'à votre QTH puis relâchez.", fg="#38bdf8"
+                text="📍 Glissez la mire verte jusqu'à votre QTH puis relâchez.", fg="#38bdf8"
             )
             self._refresh_canvas()
             return
@@ -515,6 +515,7 @@ class CanvasViewMixin:
                 max(0.02, min(0.98, (y0 + y1) / 2.0 / h)),
             ]
             self.roi_rel_radius = max(0.01, (x1 - x0) / 2.0 / w)
+            self.roi_placed = True
         self.roi_drag_start = None
         if self.dragging_target == "QTH":
             self.dragging_target = None
@@ -632,11 +633,13 @@ class CanvasViewMixin:
     def _move_qth_and_roi_to(self, ix: int, iy: int):
         h, w = self.processed_wefax_img.shape[:2]
         self.qth_rel_pos = [max(0.02, min(0.98, ix / float(w))), max(0.02, min(0.98, iy / float(h)))]
+        self.roi_placed = True
         self._recompute_roi_from_qth()
 
     def _nudge_qth_position(self, dx_rel: float, dy_rel: float):
         self.qth_rel_pos[0] = max(0.02, min(0.98, self.qth_rel_pos[0] + dx_rel))
         self.qth_rel_pos[1] = max(0.02, min(0.98, self.qth_rel_pos[1] + dy_rel))
+        self.roi_placed = True
         self._recompute_roi_from_qth()
         self._refresh_canvas()
         self._run_expert_weather_analysis()

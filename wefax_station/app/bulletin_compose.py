@@ -168,7 +168,9 @@ class BulletinComposeMixin:
                 f"  ▸ {d['start']:%d/%m %H:%M} UTC — {d['station']} ({(d['freq'] or 0):.1f} kHz) — réception "
                 f"{'fiable' if (d['rel'] or 0) >= 70 else 'à vérifier'} ({d['rel'] if d['rel'] is not None else '?'} %)"
             )
-            near_w, far_n = gale_warnings_near(self.doc_text(d), (az["lat"], az["lon"]), az["radius"], translate=True)
+            # 2.22.1 — position non renseignée : tous les avis sont repris (aucun tri par distance possible)
+            near_w, far_n = gale_warnings_near(self.doc_text(d), (az["lat"], az["lon"]),
+                                               az["radius"] if az.get("set", True) else 40000, translate=True)
             for w in near_w:
                 L.append(f"    ⚠ {w}")
             if far_n:

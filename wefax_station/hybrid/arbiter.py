@@ -202,6 +202,16 @@ class HybridModeArbiter:
             qth = DEFAULT_QTH
         return qth, int(self.plan.get("radius_km", 500)), self.zone_label(), None
 
+    def position_known(self, zone=None):
+        """2.22.1 — Vrai si l'on sait où est la station (case repérée sur la carte ou position saisie).
+
+        zone : un résultat de _qth_zone() (tuple) ; sinon la zone courante."""
+        z = zone if zone is not None else self._qth_zone()
+        d = z[3] if isinstance(z, tuple) and len(z) > 3 else None
+        if isinstance(d, dict) and "set" in d:
+            return bool(d["set"])
+        return bool(self.plan.get("qth_set"))
+
     def _next_hint(self):
         useful = [x for x in rtty_items_for_hint(self.scheduler) if x.category in ("MED", "AVIS", "NAVTEX")][:3]
         return ("Prochains bulletins utiles : " + " · ".join(x.describe() for x in useful)) if useful else ""
@@ -209,6 +219,9 @@ class HybridModeArbiter:
     def interpret_text(self, text, source="", live=False, dossier=None):
         """(texte en clair, synthèse) pour un bulletin RTTY / NAVTEX reçu, ou pour un dossier de bulletins."""
         qth, radius, label, zone = self._qth_zone()
+        known = self.position_known((qth, radius, label, zone))
+        if not known:  # 2.22.1 — rien n'est « proche » d'une position inconnue
+            radius = 0
         if dossier is not None:
             points = dossier["points"]
             areas = parse_area_forecasts(dossier["areas_text"])
@@ -224,7 +237,7 @@ class HybridModeArbiter:
             in_prog = False
             from wefax_station.weather.synop import report_lines as _obs_lines
 
-            observations = _obs_lines(dossier.get("observations", []), qth, radius)
+            observations = _obs_lines(dossier.get("observations", []), qth, radius) if known else None
             extra = list(dossier.get("extra_sections", []))
         else:
             from wefax_station.weather.rtty_repair import repair_bulletin
@@ -242,9 +255,21 @@ class HybridModeArbiter:
             in_prog = live and reception_in_progress(text)
             from wefax_station.weather.synop import parse_observations, report_lines as _obs_lines
 
-            observations = _obs_lines(parse_observations(text), qth, radius, max_age_h=24)
+            observations = _obs_lines(parse_observations(text), qth, radius, max_age_h=24) if known else None
             extra = []
         it = interpret(points, areas, qth=qth, radius_km=radius)
+        if not known:
+            from wefax_station.weather.position import UNSET_TEXT
+
+            it["far"] = []  # distances comptées depuis un point qui n'est pas le vôtre : sans objet
+            L = ["⚠ " + UNSET_TEXT, ""]
+            if syn:
+                L += ["SITUATION GÉNÉRALE ANNONCÉE PAR LE BULLETIN (traduction)"] + ["   " + p for p in syn] + [""]
+            L.append(f"{len(points)} prévision(s) par points et {len(areas)} zone(s) lues dans le bulletin : "
+                     "elles seront rapportées à votre secteur dès que la position sera indiquée.")
+            if sources:
+                L += ["", f"BULLETINS UTILISÉS ({len(sources)})"] + list(sources)
+            return "\n".join(L), it
         if isinstance(syn, list) and len(syn) > 1:
             # 2.11.0 — la situation générale qui parle du secteur de l'opérateur d'abord
             keys = {x["where"].lower() for x in it["near"]} | {"méditerranée"}
@@ -279,8 +304,9 @@ class HybridModeArbiter:
         # 2.8.7 — prévision numérique GRIB reçue par Winlink (moins de 36 h)
         if hasattr(self.app, "winlink_grib_section"):
             try:
-                qth, radius, _label, _zone = self._qth_zone()
-                sec = self.app.winlink_grib_section(qth, radius)
+                z = self._qth_zone()
+                qth, radius, _label, _zone = z
+                sec = self.app.winlink_grib_section(qth, radius) if self.position_known(z) else None
             except Exception:
                 sec = None
             if sec and sec[1]:
@@ -340,8 +366,15 @@ class HybridModeArbiter:
 
         now = now or datetime.now(timezone.utc)
         dossier = dossier if dossier is not None else self.build_dossier()
-        qth, radius, label, _zone = zone if zone is not None else self._qth_zone()
+        zone = zone if zone is not None else self._qth_zone()
+        qth, radius, label, _zone = zone
         operator = operator if operator is not None else self.operator_observation()
+        if not self.position_known(zone):  # 2.22.1 — pas de secteur sans position
+            nc = _nc.build_nowcast(now=now, qth=qth, radius_km=radius, zone_label="position non renseignée",
+                                   operator=operator, charts=self.recent_charts(now=now))
+            nc["no_position"] = True
+            nc["level"] = None
+            return nc
         rows, received = (None, None)
         if hasattr(self.app, "winlink_grib_rows"):
             try:
@@ -410,7 +443,12 @@ class HybridModeArbiter:
 
         now = now or datetime.now(timezone.utc)
         dossier = dossier if dossier is not None else self.build_dossier()
-        qth, radius, label, _zone = zone if zone is not None else self._qth_zone()
+        zone = zone if zone is not None else self._qth_zone()
+        qth, radius, label, _zone = zone
+        if not self.position_known(zone):  # 2.22.1 — ni frise, ni carnet tant que la position n'est pas indiquée
+            ol = _ol.build_outlook(now=now, qth=None, place=place or "")
+            self.last_outlook = ol
+            return ol
         op = operator if operator is not None else self.operator_observation()
         if op and "Date UTC" in op:
             op = _nc.parse_operator_obs(op, now)
@@ -1098,6 +1136,10 @@ class HybridModeArbiter:
             "spectral_watch": True,
             "qth": list(DEFAULT_QTH),
             "radius_km": 500,
+            # 2.22.1 — position réellement indiquée par l'opérateur ? Sans elle, aucune prévision « chez vous »
+            # n'est calculée (plus de position par défaut cachée : l'application est diffusée partout)
+            "qth_set": False,
+            "locator": "",
         }
         try:
             if self.plan_path.is_file():
@@ -1105,8 +1147,11 @@ class HybridModeArbiter:
                 for k in plan:
                     if k in data:
                         plan[k] = data[k]
+                if "qth_set" not in data and "qth" in data:
+                    plan["qth_set"] = True  # plan enregistré avant 2.22.1 : la position a été saisie et validée
         except (OSError, ValueError):
             pass
+        plan["qth_set"] = bool(plan.get("qth_set"))
         plan["categories"] = [c for c in plan["categories"] if c in CATEGORIES] or list(DEFAULT_INTEREST)
         plan["programs"] = [p for p in plan["programs"] if p in (1, 2)] or list(DEFAULT_PROGRAMS)
         return plan

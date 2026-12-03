@@ -479,15 +479,44 @@ class SettingsDialog(QDialog):
         plan = s.reception_plan()
         page = QWidget()
         lay = QVBoxLayout(page)
-        box = QGroupBox("Position de repli (si la carte n'est pas repérée)")
-        row = QHBoxLayout(box)
-        qth = plan.get("qth", [43.58, 7.02])
-        self.e_lat = QLineEdit(f"{float(qth[0]):.2f}")
-        self.e_lon = QLineEdit(f"{float(qth[1]):.2f}")
+        # 2.22.1 — position de la station ou centre de la zone à couvrir : vide tant que l'opérateur ne l'a pas
+        # indiquée (plus de position par défaut cachée) ; locator Maidenhead accepté
+        from wefax_station.weather.position import UNSET_TEXT, maidenhead
+
+        box = QGroupBox("Position de la station, ou centre de la zone à couvrir")
+        bv = QVBoxLayout(box)
+        row = QHBoxLayout()
+        known = bool(plan.get("qth_set"))
+        qth = plan.get("qth") or [0.0, 0.0]
+        self.e_loc = QLineEdit("")
+        self.e_loc.setPlaceholderText("ex. JN33AN")
+        self.e_loc.setMaximumWidth(110)
+        self.e_lat = QLineEdit(f"{float(qth[0]):.2f}" if known else "")
+        self.e_lon = QLineEdit(f"{float(qth[1]):.2f}" if known else "")
+        self.e_lat.setPlaceholderText("ex. 48,39")
+        self.e_lon.setPlaceholderText("ex. -4,49")
         self.e_rad = QLineEdit(str(int(plan.get("radius_km", 500))))
-        for label, e in (("Latitude (° N)", self.e_lat), ("Longitude (° E, négatif = ouest)", self.e_lon), ("Rayon (km)", self.e_rad)):
+        for label, e in (("Locator", self.e_loc), ("ou latitude (° N)", self.e_lat),
+                         ("longitude (° E, négatif = ouest)", self.e_lon), ("Rayon à couvrir (km)", self.e_rad)):
             row.addWidget(QLabel(label))
             row.addWidget(e)
+        bv.addLayout(row)
+        if known:
+            bv.addWidget(note(
+                f"Position retenue : {float(qth[0]):.2f} / {float(qth[1]):.2f} — locator "
+                f"{plan.get('locator') or maidenhead(float(qth[0]), float(qth[1]))}. Les prévisions « chez vous », la "
+                "frise des 12 prochaines heures et le message de secours sont calculés pour ce point et ce rayon. "
+                "Une case placée sur une carte repérée (Réception › Repérer la carte) prend le relais."))
+        else:
+            z = s.analysis_zone() if hasattr(s, "analysis_zone") else {}
+            if z.get("from_winlink"):
+                bv.addWidget(note(f"Position reprise de votre {z['source'].split(' (')[0]} : {z['lat']:.2f} / "
+                                  f"{z['lon']:.2f}. Saisissez-en une autre ci-dessus pour couvrir une autre zone."))
+            else:
+                bv.addWidget(note("⚠ " + UNSET_TEXT, "#f59e0b"))
+        bv.addWidget(note("Mettez votre propre position, ou le centre de la zone que vous devez couvrir (département, "
+                          "plan d'eau, zone d'intervention). Un locator de 4 caractères (JN33) donne une précision "
+                          "d'environ 100 km, de 6 caractères (JN33AN) environ 5 km."))
         lay.addWidget(box)
         box = QGroupBox("Bulletins texte reçus automatiquement entre les cartes")
         v = QVBoxLayout(box)
@@ -575,11 +604,17 @@ class SettingsDialog(QDialog):
             "athens_enabled": self.k_athens.isChecked(),
             "spectral_watch": self.k_spec.isChecked(),
             "lat": self.e_lat.text(), "lon": self.e_lon.text(), "radius_km": self.e_rad.text(),
+            "locator": self.e_loc.text(),
         }
 
     def save_plan(self):
         ok = self.station.save_reception_plan(self.plan_values(), {k: c.isChecked() for k, c in self.k_text.items()})
         if ok:
+            plan = self.station.reception_plan()
+            if plan.get("qth_set"):  # locator saisi : les coordonnées affichées suivent
+                self.e_lat.setText(f"{float(plan['qth'][0]):.2f}")
+                self.e_lon.setText(f"{float(plan['qth'][1]):.2f}")
+                self.e_loc.setText("")
             self._plan_refresh()
         return ok
 

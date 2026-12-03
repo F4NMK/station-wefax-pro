@@ -581,6 +581,10 @@ LEVEL_WORDS = {
 
 def nowcast_lines(nc, width=78):
     """Texte du bloc « Situation actuelle et prévision 3 à 6 h » pour les bulletins."""
+    if nc.get("no_position"):  # 2.22.1
+        from wefax_station.weather.position import UNSET_TEXT
+
+        return ["SITUATION ACTUELLE ET PRÉVISION À 3-6 H", "-" * width, UNSET_TEXT]
     rel = nc["reliability"]
     w0, w1 = nc["window"]
     L = [

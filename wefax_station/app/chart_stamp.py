@@ -124,7 +124,18 @@ class ChartStampMixin:
             except Exception:
                 pass
         box = getattr(self, "weather_roi_box", None)
-        if geo is not None and box is not None:
+        arb = getattr(self, "hybrid_arbiter", None)
+        plan = arb.plan if arb is not None else {}
+        # 2.22.1 — plus de position par défaut cachée. Trois cas :
+        #  1. case placée par l'opérateur sur une carte repérée : c'est la zone à couvrir ;
+        #  2. position (ou centre de zone) saisie dans le plan de réception ; si la carte est repérée et que
+        #     la case n'a jamais été placée, elle est centrée d'elle-même sur ce point ;
+        #  3. à défaut, le locator que l'opérateur a déclaré dans Winlink Express (affiché comme tel) ;
+        #  4. rien : « position non renseignée », aucune prévision « chez vous » n'est calculée (set=False).
+        placed = bool(getattr(self, "roi_placed", True))
+        known = bool(plan.get("qth_set"))
+        zone = (self.zone_var.get() if hasattr(self, "zone_var") else "").strip()
+        if geo is not None and box is not None and placed:
             lat, lon, r = geo.zone_from_box(box)
             r = max(30.0, r)
             return {
@@ -133,19 +144,75 @@ class ChartStampMixin:
                 "radius": r,
                 "label": f"zone de votre case ({km_label(lat, lon, r)})",
                 "source": f"case repérée sur « {geo.name} »",
+                "set": True,
             }
-        arb = getattr(self, "hybrid_arbiter", None)
-        plan = arb.plan if arb is not None else {}
-        lat, lon = plan.get("qth", (43.58, 7.02))
-        r = float(plan.get("radius_km", 500))
-        zone = self.zone_var.get() if hasattr(self, "zone_var") else "votre position"
+        grid = None if known else self._winlink_grid()
+        if known or grid:
+            from wefax_station.weather.position import locator_to_latlon
+
+            lat, lon = (float(v) for v in plan.get("qth")) if known else locator_to_latlon(grid)
+            r = float(plan.get("radius_km", 500))
+            on_chart = geo is not None and self._center_roi_on(geo, lat, lon, r)
+            src = ("position déclarée" if known
+                   else f"locator {grid} déclaré dans Winlink Express (à changer si besoin : Réglages › Plan de réception)")
+            return {
+                "lat": lat,
+                "lon": lon,
+                "radius": r,
+                "label": f"{zone or 'votre position'} ({km_label(lat, lon, r)})",
+                "source": src + (" (case centrée d'elle-même sur la carte repérée)" if on_chart
+                                 else " (Réglages › Plan de réception)" if known else ""),
+                "set": True,
+                "from_winlink": not known,
+            }
+        from wefax_station.weather.position import UNSET_TEXT
+
+        lat, lon = (float(v) for v in plan.get("qth", (0.0, 0.0)))
         return {
-            "lat": float(lat),
-            "lon": float(lon),
-            "radius": r,
-            "label": f"{zone} ({km_label(float(lat), float(lon), r)})",
-            "source": "position déclarée (carte non repérée : Réception › Repérer la carte)",
+            "lat": lat,
+            "lon": lon,
+            "radius": float(plan.get("radius_km", 500)),
+            "label": "position non renseignée",
+            "source": UNSET_TEXT,
+            "set": False,
         }
+
+    WINLINK_GRID_TTL_S = 600
+
+    def _winlink_grid(self):
+        """Locator déclaré dans Winlink Express (relu au plus toutes les 10 min), ou None."""
+        import time as _time
+
+        from wefax_station.weather.position import is_locator
+
+        t, g = getattr(self, "_wl_grid_cache", (-1e9, None))
+        if _time.monotonic() - t < self.WINLINK_GRID_TTL_S:
+            return g
+        g = None
+        try:
+            if hasattr(self, "winlink_info"):
+                g = str(self.winlink_info().get("grid") or "").strip().upper() or None
+        except Exception:
+            g = None
+        g = g if g and is_locator(g) else None
+        self._wl_grid_cache = (_time.monotonic(), g)
+        return g
+
+    def _center_roi_on(self, geo, lat, lon, radius_km):
+        """Case jamais placée par l'opérateur : centrée sur sa position déclarée (carte repérée). Vrai si le point
+        est sur la carte."""
+        try:
+            ih, iw = self.raw_wefax_img.shape[:2]
+            px, py = geo.to_px(lat, lon)
+            if not (0 <= px < iw and 0 <= py < ih):
+                return False
+            _x2, py2 = geo.to_px(lat + radius_km / 111.2, lon)
+            self.qth_rel_pos = [max(0.02, min(0.98, px / iw)), max(0.02, min(0.98, py / ih))]
+            self.roi_rel_radius = max(0.01, min(0.3, abs(py - py2) / iw))
+            self._recompute_roi_from_qth()
+            return True
+        except Exception:
+            return False
 
     # ------------------------------------------------------------------ profil ADRASEC
     def is_adrasec(self) -> bool:

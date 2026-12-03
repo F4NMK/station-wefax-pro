@@ -341,10 +341,18 @@ def grade(c):
     return "A" if c >= 80 else "B" if c >= 65 else "C" if c >= 50 else "D"
 
 
-def build_outlook(now=None, qth=(43.58, 7.02), points=(), observations=(), operator=None, ledger=None,
+def build_outlook(now=None, qth=None, points=(), observations=(), operator=None, ledger=None,
                   horizons=HORIZONS, radius_km=RADIUS_KM, place=""):
-    """Frise 0 → 12 h au point de l'opérateur. -> {"cells": [...], "obs": ..., "tendency": ..., ...}"""
+    """Frise 0 → 12 h au point de l'opérateur. -> {"cells": [...], "obs": ..., "tendency": ..., ...}
+
+    2.22.1 — qth=None (position non renseignée) : frise vide marquée « no_position », rien n'est calculé ni
+    enregistré ; aucune position par défaut n'est supposée."""
     now = now or datetime.now(timezone.utc)
+    if qth is None:
+        return {"now": now, "qth": None, "place": place, "no_position": True, "obs": None, "tendency": None,
+                "tendency_src": "", "nearest": None, "age_h": None,
+                "cells": [{"h": h, "time": now + timedelta(hours=h), "cell": None, "notes": [], "conf": 0,
+                           "conf_kind": "estimée", "estimated": 0, "measured": None} for h in horizons]}
     obs = _fresh_obs(now, qth, observations, operator)
     tend, tend_src = _tendency(observations, operator, now, qth)
     bump = 0
@@ -449,6 +457,11 @@ def _conf_words(c):
 def outlook_lines(ol):
     """Bloc texte pour le bulletin et le rapport."""
     L = ["LE TEMPS SUR VOTRE SECTEUR, DE MAINTENANT À +12 H"]
+    if ol.get("no_position"):
+        from wefax_station.weather.position import UNSET_TEXT
+
+        L.append("  " + UNSET_TEXT)
+        return L
     if not any(c["cell"] for c in ol["cells"]):
         L.append("  Aucune prévision par points reçue pour votre secteur : rien n'est extrapolé.")
         return L
@@ -470,6 +483,9 @@ def outlook_lines(ol):
 def emergency_message(ol, callsign="", place=""):
     """Message court, à lire en phonie ou à envoyer par Winlink (6 lignes au plus)."""
     now = ol["now"]
+    if ol.get("no_position"):
+        return ("Position de la station non renseignée : message non préparé.\n"
+                "Réglages › Plan de réception : indiquez votre locator ou latitude / longitude.")
     head = " ".join(x for x in (callsign.strip().upper(), f"{now:%d/%m %H%M}Z", place or ol.get("place") or "") if x)
     L = [head + " — temps prévu (lecture des bulletins DWD reçus en HF)"]
     by_h = {c["h"]: c for c in ol["cells"]}
@@ -564,6 +580,8 @@ class ForecastLedger:
     def record(self, ol):
         """Garde les échéances +3 à +12 h d'une frise ; une seule prévision par échéance et par tranche de 3 h
         (la même prévision répétée d'heure en heure gonflerait le nombre de contrôles sans rien apprendre)."""
+        if ol.get("no_position"):
+            return 0
         now = ol["now"]
         added = 0
         for c in ol["cells"]:

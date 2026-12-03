@@ -384,7 +384,7 @@ class StationWindow(QMainWindow):
         self.presentation = mode
         p = PRESENTATIONS[mode]
         arb = getattr(self.station, "hybrid_arbiter", None) if self.station else None
-        self.vfo.qth = tuple(arb.plan.get("qth", (43.58, 7.02))) if arb is not None else None
+        self.vfo.qth = tuple(arb.plan["qth"]) if arb is not None and arb.plan.get("qth_set") else None
         self.vfo.set_presentation(mode)
         try:
             self.vfo.callsign = self.station.operator_callsign_var.get().strip().upper() if self.station else ""

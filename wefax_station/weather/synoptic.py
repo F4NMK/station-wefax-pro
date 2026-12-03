@@ -110,10 +110,10 @@ class SynopticWeatherAnalysisEngine:
                 if (x1 - x0) > 25 and (y1 - y0) > 25
                 else img_gray[int(h * 0.58) : int(h * 0.78), int(w * 0.52) : int(w * 0.68)]
             )
-            roi_label = f"Secteur 06/83 ({x1-x0}x{y1-y0} px)"
+            roi_label = f"Secteur de votre case ({x1-x0}x{y1-y0} px)"
         else:
             roi = img_gray[int(h * 0.58) : int(h * 0.78), int(w * 0.52) : int(w * 0.68)]
-            roi_label = "Secteur 06 Le Cannet / 83 Mt Vinaigre"
+            roi_label = "Secteur par défaut (case non placée)"
 
         local_m = cls._analyze_sector_patch(roi)
         loc_iso, loc_front, loc_deg = local_m["iso_tightness"], local_m["front_density"], local_m["angle_deg"]
@@ -174,12 +174,12 @@ class SynopticWeatherAnalysisEngine:
         falling_mod = "Baisse" in p_trend
 
         if ("Pluie" in sky_obs or "Orage" in sky_obs) or (loc_front > 2.4 and (falling_mod or falling_fast)):
-            present_state = f"Temps perturbé actif sur 06/83 (Convergence humide, Rosée : {dew_str})."
+            present_state = f"Temps perturbé actif sur votre secteur (Convergence humide, Rosée : {dew_str})."
         elif p_hpa and p_hpa >= 1018 and loc_iso < 11.0:
             present_state = f"Hautes pressions protectrices sur Alpes/Méditerranée (QNH={p_hpa:.0f} hPa)."
         else:
             present_state = (
-                f"Situation de transition sur 06/83 (QNH={p_hpa if p_hpa else '--'} hPa, Vent: {wind_obs})."
+                f"Situation de transition sur votre secteur (QNH={p_hpa if p_hpa else '--'} hPa, Vent: {wind_obs})."
             )
 
         if falling_fast or (falling_mod and (med["front_density"] > 2.0 or atl["front_density"] > 2.4)):
