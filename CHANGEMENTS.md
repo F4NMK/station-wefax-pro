@@ -1,3 +1,37 @@
+# Version 2.21.3 (03/12/2026) — nuit sans cartes : molette sur le sélecteur de mode, MANUEL limité, gain RF
+
+Audit de la nuit du 02 au 03/12 chez F4NMK (lecture seule des journaux) : aucune carte de 19:15 à 06:30 UTC.
+
+**Cause** : à 21:17:08 UTC le mode est passé HYBRIDE → WEFAX → BULLETINS → MANUEL dans la même seconde. C'est
+la molette : en faisant défiler le panneau de gauche, trois crans passés sur le sélecteur de mode, qui gardait le
+focus d'un choix fait à 19:25, ont changé le mode sans clic. En MANUEL, aucune bascule automatique : le poste
+est resté sur DDK9 en RTTY jusqu'au matin.
+
+**Corrections** :
+* garde-molette dans toute l'interface Qt : une liste déroulante fermée ne change jamais de valeur à la molette
+  (elle fait défiler le panneau) ; un champ numérique ou un curseur seulement après un clic dedans ;
+* mode MANUEL et pause manuelle limités : sans action de l'opérateur pendant 60 min (changement de mode, choix
+  de station), retour automatique au mode HYBRIDE, écrit au journal ;
+* le bandeau annonce le mode en tête (« ⏸ Mode MANUEL : aucune bascule automatique ») avec l'heure du retour,
+  au lieu d'afficher le programme comme s'il allait être suivi ;
+* gain RF automatique : à la fermeture, le gain baissé par l'automatisme est rendu à l'opérateur. Sinon le poste
+  restait au palier réduit et, au démarrage suivant, ce palier devenait la référence (100 % la veille, 80 % ce
+  matin) ;
+* gain RF automatique : après deux essais annulés d'affilée faute d'émission, pause de 15 min (de 03:07 à 06:30,
+  un essai lancé puis annulé toutes les 2 à 5 min sur une émission intermittente).
+
+**Lanceur universel** `Lancer_Station_WEFAX_PRO.bat` : cherche un Python 3.13 ou 3.12 qui a les bibliothèques
+(lanceur `py`), sinon `python` du PATH, et ouvre l'interface choisie (Tkinter si PySide6 manque). L'ancien
+`lancer_station_wefax_2.11.2.bat` contenait le chemin de Python de la station de F4NMK. Lanceur écrit pour
+Windows mais pas exécuté ici (pas de Windows dans l'environnement d'essai).
+
+Test « aperçu par bande » : la référence de coût est prise une fois la fenêtre de contexte pleine (les toutes
+premières bandes, plus petites, faisaient échouer le test au hasard ; coût mesuré stable de 150 à 190 ms par
+bande sur la DDK3 de 18:19, 2 277 lignes).
+
+Rien d'autre d'anormal : aucun blocage de l'interface (signal de vie toutes les 10 min jusqu'à 06:26), liaison
+CAT stable, 8 bulletins RTTY DDK9 archivés après 21:17, 3 boucles d'attente RYRY / CQ écartées.
+
 # Version 2.21.2 (02/12/2026) — mode Bulletins automatique, postes Icom et Yaesu, aides non centrées sur l'IC-705
 
 Demandes de F4NMK (02/12, 23:27).

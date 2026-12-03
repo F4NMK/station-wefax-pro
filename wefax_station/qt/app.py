@@ -14,8 +14,11 @@ import sys
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
+    QAbstractScrollArea,
+    QAbstractSpinBox,
     QApplication,
     QComboBox,
+    QSlider,
     QDialog,
     QScrollArea,
     QDockWidget,
@@ -89,10 +92,30 @@ def fit_to_screen(win, ratio_w=0.96, ratio_h=0.92):
 
 
 class ScreenFitter(QObject):
-    """Toute boîte de dialogue qui s'ouvre est ramenée à la taille de l'écran (petits écrans, portables)."""
+    """Toute boîte de dialogue qui s'ouvre est ramenée à la taille de l'écran (petits écrans, portables).
+
+    2.21.3 — garde-molette : une liste déroulante fermée ne change JAMAIS de valeur à la molette (on l'ouvre
+    d'un clic pour choisir) ; un champ numérique ou un curseur seulement s'il a été cliqué (focus). Sinon la
+    molette fait défiler le panneau qui les contient. Nuit du 02 au 03/12 chez F4NMK : en faisant défiler le
+    panneau de gauche, trois crans passés sur le sélecteur de mode (qui gardait le focus d'un choix fait à
+    19:25) ont mis la station en MANUEL de 21:17 à 06:30 UTC, sans aucune carte."""
+
+    WHEEL_GUARDED = (QComboBox, QAbstractSpinBox, QSlider)
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.Show and isinstance(obj, QDialog):
+        et = event.type()
+        if et == QEvent.Wheel and isinstance(obj, self.WHEEL_GUARDED) and (
+            isinstance(obj, QComboBox) or not obj.hasFocus()
+        ):
+            p = obj.parentWidget()
+            while p is not None and not isinstance(p, QAbstractScrollArea):
+                p = p.parentWidget()
+            if p is not None:  # la molette fait défiler le panneau qui contient le contrôle
+                sb = p.verticalScrollBar()
+                sb.setValue(sb.value() - round(event.angleDelta().y() / 120 * 3 * sb.singleStep()))
+            event.accept()
+            return True
+        if et == QEvent.Show and isinstance(obj, QDialog):
             fit_to_screen(obj)
         return False
 

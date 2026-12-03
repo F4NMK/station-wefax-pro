@@ -22,10 +22,12 @@ Il s'ouvre sans Internet.
 
 ## 2. Lancement
 
-Double-clic sur `lancer_station_wefax_2.11.1.bat` (il appelle Python 3.13 ; corriger le chemin dans le
-fichier si Python est installé ailleurs). Autres possibilités : `py -3.13 station_wefax_pro.py`, ou
-`python -m wefax_station`. Éviter le double-clic sur le .py : Windows peut l'ouvrir avec une autre
-version de Python, sans les bibliothèques.
+Double-clic sur **`Lancer_Station_WEFAX_PRO.bat`** (2.21.3) : il cherche un Python 3.13 ou 3.12 qui a les
+bibliothèques (lanceur `py` de python.org), sinon `python` du PATH, et ouvre l'interface choisie dans
+Affichage › Interface au démarrage (Qt par défaut, Tkinter si PySide6 manque). Autres possibilités :
+`py -3.13 station_wefax_pro_qt.py`, `py -3.13 station_wefax_pro.py` (Tkinter), ou `python -m wefax_station`.
+Éviter le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python, sans les
+bibliothèques. L'ancien `lancer_station_wefax_2.11.2.bat` contient un chemin propre à la station de F4NMK.
 
 **Données (2.10.0)** : rangées dans un dossier commun à toutes les versions, à côté d'elles
 (`D:\Downloads\StationWEFAXPro` si les versions sont dans `D:\Downloads`). Au premier démarrage d'une
@@ -45,14 +47,15 @@ Météo & bulletin ; rapport en un clic ; sources officielles des programmes ; a
 diagnostics. La version Tkinter reste disponible.
 
 ```
-python -m pip install PySide6          (une seule fois)
+python -m pip install -r requirements-qt.txt          (une seule fois)
 python station_wefax_pro_qt.py
 ```
 
 **Ne pas lancer les deux versions en même temps** : elles se disputeraient le poste et l'entrée audio.
 
 Interface ouverte par défaut (2.21.1) : menu **Affichage › Interface au démarrage** (Qt) ou **Réglages ›
-Interface au démarrage** (Tkinter). Le choix vaut pour les deux lanceurs (launch.bat et launchQt.bat) ;
+Interface au démarrage** (Tkinter). Le choix vaut pour tous les lanceurs (`Lancer_Station_WEFAX_PRO.bat`,
+`station_wefax_pro.py`, `station_wefax_pro_qt.py`) ;
 `--tk` ou `--qt` force l'autre une fois. Sans PySide6, la version Tkinter s'ouvre.
 
 Écran Qt (2.18 – 2.19) : menu **Affichage** (journal, téléscripteur, panneau de droite F8, zoom, présentation),

@@ -87,6 +87,7 @@ class HybridModeArbiter:
         self.requested_mode = "HYBRIDE"
         self.current_activity = "SURVEILLANCE"
         self.manual_hold = False
+        self.manual_since = None  # 2.21.3 — début du mode MANUEL / de la pause (retour HYBRIDE après 60 min)
         self.operator_choice = None  # 2.11.1 — choix opérateur (bouton « Stations »), distinct de manual_hold
         self.active_pipeline = "WEFAX"
         self.return_margin_sec = 120
@@ -552,6 +553,8 @@ class HybridModeArbiter:
         self.requested_mode = mode
         if user_initiated:
             self.manual_hold = mode == "MANUEL"
+            if self.manual_hold:
+                self.manual_since = time.monotonic()
         self.app.log_event(f"🎛️ Mode d'exploitation : {prev} -> {mode}")
 
         if mode == "BULLETINS":
@@ -571,6 +574,7 @@ class HybridModeArbiter:
 
     def notify_manual_stop(self):
         self.manual_hold = True
+        self.manual_since = time.monotonic()
         self.current_activity = "ATTENTE"
         self.app.log_event("⏸️ Pause manuelle du décodage WEFAX.")
 
@@ -1216,6 +1220,8 @@ class HybridModeArbiter:
                 self.current_activity = "SCAN"
                 return
         self.disarm_base_periodic_scan_timers()
+        if self._manual_timeout_check():
+            return  # set_requested_mode("HYBRIDE") a déjà réévalué le programme
         if (
             self.manual_hold
             or self.requested_mode == "RELECTURE"
@@ -1485,6 +1491,14 @@ class HybridModeArbiter:
                         cur = "WEFAX : attente de la carte suivante"
                 except Exception:
                     cur = "WEFAX : attente de la carte suivante"
+        if self.manual_hold and self.requested_mode != "RELECTURE":
+            # 2.21.3 — en MANUEL ou en pause, rien n'est automatique : le dire en tête, avec l'heure du retour
+            since = getattr(self, "manual_since", None)
+            left = self.MANUAL_MODE_MAX_S - (time.monotonic() - since) if since is not None else self.MANUAL_MODE_MAX_S
+            back = (now + timedelta(seconds=max(0.0, left))).strftime("%H:%M")
+            what = "Mode MANUEL" if self.requested_mode == "MANUEL" else "Pause manuelle"
+            return (f"⏸ {what} : aucune bascule automatique · {cur}",
+                    f"Retour automatique au mode HYBRIDE à {back} UTC sans action de votre part")
         entries = self.upcoming_entries(now, n=n + 2)
         if entries:
             later = " · ".join(entries)
@@ -1891,10 +1905,35 @@ class HybridModeArbiter:
     # existait déjà (pause manuelle / mode MANUEL) et qui bloque TOUT l'automatisme : le 24/11 après 22:22,
     # plus aucune décision ni aucun contrôle de fréquence de la nuit, et la limite de 45 min jamais atteinte.
     MANUAL_HOLD_MAX_S = 45 * 60
+    # 2.21.3 — nuit du 02 au 03/12 chez F4NMK : à 21:17:08 la molette passée sur le sélecteur de mode a fait
+    # HYBRIDE → WEFAX → BULLETINS → MANUEL en une seconde ; aucune carte jusqu'au matin (9 h). Une station
+    # autonome ne reste pas en MANUEL (ou en pause) sans que l'opérateur s'en occupe : retour en HYBRIDE après
+    # 60 min sans action (changement de mode, choix de station, pause).
+    MANUAL_MODE_MAX_S = 60 * 60
+
+    def _manual_timeout_check(self, mono=None):
+        if not self.manual_hold or self.requested_mode == "RELECTURE":
+            return False
+        mono = time.monotonic() if mono is None else mono
+        since = getattr(self, "manual_since", None)
+        if since is None:
+            self.manual_since = mono
+            return False
+        if mono - since < self.MANUAL_MODE_MAX_S:
+            return False
+        what = "Mode MANUEL" if self.requested_mode == "MANUEL" else "Pause manuelle"
+        self.app.log_event(f"⏱ {what} depuis {int((mono - since) // 60)} min sans action de l'opérateur : "
+                           "retour automatique au mode HYBRIDE (cartes + bulletins).")
+        self.manual_hold = False
+        self.manual_since = None
+        self.set_requested_mode("HYBRIDE", user_initiated=False)
+        return True
 
     def set_manual_hold(self, station_id):
         """Choix opérateur depuis le bouton « Stations » : l'automatisme ne change plus de fréquence jusqu'à la
         fin de la carte suivante (ou 45 min sans carte), ou jusqu'à « Rendre la main à l'automatique »."""
+        if self.manual_hold:
+            self.manual_since = time.monotonic()  # l'opérateur s'occupe du poste : le délai repart
         self.operator_choice = {
             "station": station_id,
             "since": time.monotonic(),

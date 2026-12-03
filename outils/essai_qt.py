@@ -470,6 +470,19 @@ def exercise_all(st, win, app):
         win.vfo.callsign = ""
         win.vfo.update_state(win.vfo._last_state)
         expect(badge and win.vfo.lbl_call.isHidden(), "indicatif affiché seulement s'il est saisi")
+        # 2.21.3 — la molette sur le sélecteur de mode (même avec le focus) ne change plus le mode
+        from PySide6.QtCore import QPoint, QPointF, Qt
+        from PySide6.QtGui import QWheelEvent
+        cm = win.quick.c_mode
+        mode_before, idx_before = st.hybrid_arbiter.requested_mode, cm.currentIndex()
+        cm.setFocus()
+        for _ in range(3):
+            ev = QWheelEvent(QPointF(5, 5), QPointF(cm.mapToGlobal(QPoint(5, 5))), QPoint(0, 0), QPoint(0, -120),
+                             Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+            QApplication.sendEvent(cm, ev)
+            app.processEvents()
+        expect(cm.currentIndex() == idx_before and st.hybrid_arbiter.requested_mode == mode_before,
+               "molette sans effet sur le sélecteur de mode")
         win.vfo.callsign = saved_call
         win.set_presentation("standard", save=False)
         expect(QApplication.instance().styleSheet() == STYLE and win.vfo.std.isVisibleTo(win), "retour au standard")

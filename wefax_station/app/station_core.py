@@ -610,6 +610,14 @@ class StationCoreMixin:
         except OSError as exc:
             self.log_event("Brouillon non sauve : " + repr(exc))
         self._set_power(False)
+        # 2.21.3 — gain RF baissé par l'automatisme rendu à l'opérateur avant de couper la liaison : sinon le
+        # poste reste au palier réduit et, au démarrage suivant, ce palier devient la « référence de
+        # l'opérateur » (F4NMK, 03/12 : 100 % la veille, 80 % au matin, plafond abaissé sans le savoir).
+        try:
+            if hasattr(self, "_restore_operator_rf_gain"):
+                self._restore_operator_rf_gain("fermeture du programme")
+        except Exception as exc:
+            self.log_event("Gain RF non rétabli à la fermeture : " + repr(exc))
         self.closing = True
         if getattr(self, "audio_recorder", None) is not None and self.audio_recorder.active:
             self.audio_recorder.stop("Fermeture du programme")

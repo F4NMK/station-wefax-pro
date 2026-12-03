@@ -3645,7 +3645,7 @@ def test_2152(app, root):
     """2.15.2 — aperçu restauré par bande (coût constant) et reconstruction des pixels perdus."""
     print("2.15.2 — restauration en direct par bande, pixels perdus reconstruits")
     import time as _t
-    from wefax_station.dsp.chart_restore import restore_chart, restore_live_band, repair_low_confidence
+    from wefax_station.dsp.chart_restore import LIVE_CONTEXT, restore_chart, restore_live_band, repair_low_confidence
 
     rng = np.random.default_rng(11)
     chart = np.asarray(app.reference_sim_chart, dtype=np.float64)
@@ -3660,7 +3660,10 @@ def test_2152(app, root):
         costs.append(_t.perf_counter() - t0)
     full = restore_chart(raw, conf)
     diff = np.abs(full.astype(int) - proc.astype(int)).mean()
-    first, last = np.mean(costs[:4]), np.mean(costs[-4:])
+    # 2.21.3 — référence prise une fois la fenêtre de contexte pleine : les premières bandes (s0 = 0) sont plus
+    # petites, donc moins chères ; les comparer à la fin mesurait le remplissage du contexte, pas la carte
+    k0 = (LIVE_CONTEXT + 25) // 25 + 1
+    first, last = np.mean(costs[k0:k0 + 4]), np.mean(costs[-4:])
     check(
         "Aperçu par bande : coût constant au fil de la carte et rendu proche de la restauration complète",
         last < 2.0 * first + 0.02 and diff < 8.0 and proc.min() < 128,
@@ -4890,6 +4893,52 @@ def test_2213(app, root):
           and not legacy_is_safe(bytes([0, 0x55, 0x10, 0, 0xBC])))
 
 
+def test_2214(app, root):
+    """2.21.3 — nuit du 02 au 03/12 : mode MANUEL limité à 60 min sans action, annoncé dans le bandeau ; essais de
+    gain RF espacés sur émission intermittente."""
+    print("2.21.3 — MANUEL limité dans le temps, gain RF sur émission intermittente")
+    import time as _t
+
+    from wefax_station.radio.auto_rf_gain import FUTILE_COOLDOWN_S, TRIAL_GAP_S, AutoRfGain
+
+    arb = app.hybrid_arbiter
+    saved = (arb.evaluate_hybrid_schedule, arb.requested_mode, arb.manual_hold, getattr(arb, "manual_since", None),
+             arb.switch_to_rtty_pipeline, arb.switch_to_wefax_pipeline)
+    try:
+        arb.evaluate_hybrid_schedule = lambda initial_launch=False: None
+        arb.switch_to_rtty_pipeline = lambda *a, **k: None
+        arb.switch_to_wefax_pipeline = lambda *a, **k: None
+        arb.set_requested_mode("MANUEL", True)
+        line_now, line_next = arb.plan_summary()
+        early = arb._manual_timeout_check()
+        arb.manual_since = _t.monotonic() - arb.MANUAL_MODE_MAX_S - 5
+        late = arb._manual_timeout_check()
+        after = (arb.requested_mode, arb.manual_hold)
+    finally:
+        (arb.evaluate_hybrid_schedule, arb.requested_mode, arb.manual_hold, arb.manual_since,
+         arb.switch_to_rtty_pipeline, arb.switch_to_wefax_pipeline) = saved
+    check("Mode MANUEL annoncé dans le bandeau avec l'heure du retour, retour en HYBRIDE après 60 min sans action",
+          "Mode MANUEL" in line_now and "Retour automatique au mode HYBRIDE" in line_next and not early and late
+          and after == ("HYBRIDE", False), f"{line_now} | {line_next} | {early} {late} {after}")
+
+    rg = AutoRfGain()
+    rg.set_enabled(True, 255, 0.0)
+    t, gain, waits = 0.0, 255, []
+    for _cycle in range(2):
+        for _ in range(60):  # signal présent : références puis lancement d'un essai
+            t += 6.0
+            out = rg.step(t, 15.0, gain, signal_present=True)
+            if out is not None:
+                gain = out
+                break
+        t += 6.0
+        out = rg.step(t, None, gain, signal_present=False)  # émission interrompue pendant l'essai
+        gain = out if out is not None else gain
+        waits.append(round(rg.next_trial_t - t))
+    check("Gain RF auto : après deux essais annulés d'affilée faute d'émission, pause de 15 min",
+          waits == [round(TRIAL_GAP_S), round(FUTILE_COOLDOWN_S)] and gain == 255, f"{waits} gain={gain}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5001,6 +5050,7 @@ def main():
             test_2211,
             test_2212,
             test_2213,
+            test_2214,
             test_scan,
             test_ui,
         )

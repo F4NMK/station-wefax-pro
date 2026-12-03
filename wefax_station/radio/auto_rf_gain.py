@@ -68,6 +68,7 @@ class AutoRfGain:
     paused_until: float = -1e9
     lowered_by_auto: bool = False
     trial_qsy: int = 0
+    cancel_streak: int = 0  # 2.21.3 — essais annulés d'affilée faute d'émission
     events: list = field(default_factory=list)
     events_total: int = 0
 
@@ -176,9 +177,18 @@ class AutoRfGain:
             not signal_present or snr_db is None or qsy_id != self.trial_qsy
         ):
             self.phase = "IDLE"
-            self.next_trial_t = now + TRIAL_GAP_S
             why = "changement de fréquence" if qsy_id != self.trial_qsy else "émission interrompue"
-            return self._act(now, self.before_gain, f"essai annulé ({why}) : retour à {pct(self.before_gain)} %")
+            # 2.21.3 — nuit du 02 au 03/12 : de 03:07 à 06:30 UTC, un essai lancé puis annulé toutes les 2 à
+            # 5 min sur une émission intermittente (gain RF changé ~80 fois pour rien). Deux annulations de suite
+            # → pas de nouvel essai pendant 15 min.
+            self.cancel_streak += 1
+            if self.cancel_streak >= 2:
+                self.next_trial_t = now + FUTILE_COOLDOWN_S
+                tail = ", pas d'essai pendant 15 min (émission intermittente)"
+            else:
+                self.next_trial_t = now + TRIAL_GAP_S
+                tail = ""
+            return self._act(now, self.before_gain, f"essai annulé ({why}) : retour à {pct(self.before_gain)} %{tail}")
 
         if now < self.paused_until or snr_db is None or not signal_present:
             return None
@@ -194,6 +204,7 @@ class AutoRfGain:
                 return None
             measured = sorted(self.samples)[len(self.samples) // 2]
             self.phase = "IDLE"
+            self.cancel_streak = 0
             if measured >= self.before_snr - KEEP_TOLERANCE_DB:
                 self.next_trial_t = now + TRIAL_GAP_S
                 self._log(now, f"gain RF {pct(gain)} % gardé : SNR {self.before_snr:.1f} → {measured:.1f} dB")
