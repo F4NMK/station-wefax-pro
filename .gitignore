@@ -2,4 +2,5 @@ __pycache__/
 *.pyc
 .ruff_cache/
 *.bat
+!Lancer_Station_WEFAX_PRO.bat
 StationWEFAXPro/
