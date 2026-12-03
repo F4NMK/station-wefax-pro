@@ -1,3 +1,47 @@
+# Version 2.22.0 (03/12/2026) — les 12 prochaines heures chez vous, fiabilité mesurée, message de secours
+
+Objectif de F4NMK : qu'en cas de coupure des réseaux un opérateur ADRASEC puisse dire, avec la seule station
+HF, le temps à 3, 6 et 12 h près de chez lui, avec une fiabilité connue ; simple et robuste.
+
+**Frise 0 → 12 h au point de l'opérateur** (weather/outlook.py, premier onglet du Bulletin météo) :
+* prévisions par points du DWD reçues en RTTY lues à maintenant, +3, +6, +9 et +12 h : interpolation entre
+  les deux échéances qui encadrent l'heure (le vent comme un vecteur), puis entre les points voisins (poids en
+  1/distance²) ; vent, rafales, mer, averses / orages / brouillard ;
+* un bulletin plus ancien comble les heures que le dernier ne couvre pas et garde un point qu'il ne cite plus
+  (le 28/11, le point « mer Ligure » manquait au bulletin de midi) ;
+* « jusqu'à 6 au large » : un point proche plus venté à la même heure, signalé et non lissé ;
+* l'observation de l'opérateur (ou un SYNOP / SHIP à moins de 100 km, moins de 3 h) fait « maintenant » et
+  pèse encore à +3 h (50 %) et +6 h (20 %) ; une baisse rapide de pression (≥ 3,6 hPa / 3 h) ajoute une
+  force aux échéances suivantes (deux au-delà de 6 hPa) ;
+* sans prévision pour une heure, la case le dit : rien n'est extrapolé.
+
+**Fiabilité mesurée** (carnet de vérification, dossier de profil de l'opérateur, 60 jours) : chaque prévision
+(+3 à +12 h, une par tranche de 3 h) est gardée puis comparée à ce qui s'est passé — l'observation de
+l'opérateur, un SYNOP / SHIP à moins de 100 km, à défaut un bulletin émis plus tard (contrôle plus faible,
+toujours distingué). Juste = force dans la plage à ±1, direction à moins de 45° (ignorée par vent faible). La
+fiabilité affichée passe d'estimée (barre hachurée) à mesurée (barre pleine) à partir de 8 contrôles, les
+vraies observations d'abord. Essai rétrospectif sur les bulletins reçus chez F4NMK les 20/11, 28/11 et
+02-03/12 : 10 contrôles, tous contre des bulletins plus récents — le mécanisme est en place, la mesure se
+construira avec les observations de l'opérateur.
+
+**Message de secours** (six lignes, à lire en phonie ou à envoyer par Winlink) : indicatif, heure, secteur,
+maintenant, +3 / +6 / +12 h, pression si elle bouge, fiabilité à 6 h, « Pas un avis officiel ». Boutons
+Copier et Envoyer par Winlink.
+
+**Écran principal** : la ligne « Secteur 3-6 h » devient « ⏱ +3 h NE 4 · +6 h E 4-5 · +12 h SE 5 · fiab. B ».
+**Bulletin texte** : bloc « Le temps sur votre secteur, de maintenant à +12 h ».
+
+Calcul toutes les 10 min hors de l'interface (avec l'aperçu du secteur), contrôle et enregistrement du carnet
+au même moment. Aide « Les 12 prochaines heures et le message de secours », guide.
+
+**Corrections trouvées en route** :
+* recherche automatique du poste : depuis la 2.21.2, les adresses CI-V des autres Icom étaient essayées sur
+  TOUS les ports et à toutes les vitesses ; un port muet coûtait 9 s de plus à chaque recherche (16,5 s au lieu de
+  7,2 s, poste éteint), et l'essai de l'interface Qt échouait parfois faute de pouvoir fermer pendant la
+  recherche. Elles ne sont plus essayées que sur un port de type Icom (puce USB Icom ou Silicon Labs CP210x) ;
+* version Tkinter : le calcul en arrière-plan ne lit plus aucune variable de l'interface (nom du secteur,
+  indicatif), lues avant dans le fil de l'interface — Tkinter n'accepte pas d'appels d'un autre fil.
+
 # Version 2.21.3 (03/12/2026) — nuit sans cartes : molette sur le sélecteur de mode, MANUEL limité, gain RF
 
 Audit de la nuit du 02 au 03/12 chez F4NMK (lecture seule des journaux) : aucune carte de 19:15 à 06:30 UTC.

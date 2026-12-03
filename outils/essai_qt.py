@@ -167,8 +167,11 @@ def main():
         _time.sleep(0.05)
     prefs = Path(st.config_path)
     t0 = prefs.stat().st_mtime if prefs.exists() else 0
+    state = {"busy": st.connection_busy, "scan": st.carrier_scan_active}
     win.close()
     res["closed"] = bool(getattr(st, "closing", False)) and prefs.exists() and prefs.stat().st_mtime >= t0
+    res["close_state"] = dict(state, closing=bool(getattr(st, "closing", False)), prefs=prefs.exists(),
+                              fresh=prefs.exists() and prefs.stat().st_mtime >= t0)
     print(json.dumps(res, ensure_ascii=False))
 
 
@@ -483,6 +486,12 @@ def exercise_all(st, win, app):
             app.processEvents()
         expect(cm.currentIndex() == idx_before and st.hybrid_arbiter.requested_mode == mode_before,
                "molette sans effet sur le sélecteur de mode")
+        # 2.22.0 — premier onglet du bulletin : frise 0-12 h et message de secours (même sans bulletin reçu)
+        dk = win.open_bulletin_desk()
+        app.processEvents()
+        expect(dk.tabs.tabText(0).endswith("Les 12 prochaines heures") and dk.strip.grab().width() > 0
+               and dk.msg.toPlainText().strip().endswith("Pas un avis officiel."), "frise 12 h et message de secours")
+        dk.close()
         win.vfo.callsign = saved_call
         win.set_presentation("standard", save=False)
         expect(QApplication.instance().styleSheet() == STYLE and win.vfo.std.isVisibleTo(win), "retour au standard")

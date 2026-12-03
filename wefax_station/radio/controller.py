@@ -197,6 +197,14 @@ class _UnifiedRadioControllerBase:
             for proto in protocols:
                 key = next(k for k in self.BAUDS if k in proto)
                 for p in ports_info:
+                    # 2.22.0 — adresses CI-V d'usine des autres Icom essayées seulement sur un port qui ressemble
+                    # à un Icom (puce USB Icom, ou Silicon Labs CP210x des IC-7300 / IC-7610 / IC-9700) : 2,6 s au
+                    # plus sur ce port. Sur tous les ports (2.21.2), un port muet coûtait 9 s de plus à chaque
+                    # recherche (16,5 s au lieu de 7,2 s, poste éteint).
+                    desc = f"{p.description} {p.manufacturer or ''}".upper()
+                    self._sweep_civ = "ICOM" in proto and (
+                        getattr(p, "vid", None) in (0x0C26, 0x10C4) or any(w in desc for w in ("ICOM", "IC-", "CP210", "SILICON LABS"))
+                    )
                     for baud in self.BAUDS[key]:
                         ok, det_civ = self._probe_single_port(p.device, baud, proto, target_civ)
                         if not ok:
@@ -245,7 +253,7 @@ class _UnifiedRadioControllerBase:
                         return True, addr
                     # 2.21.2 — adresse CI-V d'usine des autres Icom (IC-7300 0x94, IC-7610 0x98…) : lecture de la
                     # fréquence seulement ; tous les postes ne répondent pas à l'adresse de diffusion 00
-                    for other in ICOM_PROBE_ADDRS:  # postes récents à port USB (0,6 s au plus)
+                    for other in (ICOM_PROBE_ADDRS if getattr(self, "_sweep_civ", False) else ()):
                         if other == civ_addr:
                             continue
                         temp.reset_input_buffer()

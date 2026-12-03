@@ -321,7 +321,15 @@ class HybridModeArbiter:
 
     def nowcast_inputs(self):
         """Ce qui doit être lu dans le fil de l'interface (variables Tk) : zone, observation, dossier."""
-        return {"zone": self._qth_zone(), "operator": self.operator_observation(), "dossier": self.build_dossier()}
+        zone = self._qth_zone()
+        # 2.22.0 — le nom du secteur et l'indicatif (variables de l'interface) sont lus ici, jamais depuis le fil
+        # de calcul : Tkinter n'accepte d'appels que depuis son propre fil
+        try:
+            self.outlook_ledger(self.workspace.operator_tag())
+        except Exception:
+            pass
+        return {"zone": zone, "operator": self.operator_observation(), "dossier": self.build_dossier(),
+                "place": self._place_name(zone[2])}
 
     def compute_nowcast(self, dossier=None, now=None, operator=None, zone=None):
         """Situation actuelle et prévision 3 à 6 h sur le secteur de l'opérateur (weather/nowcast.py).
@@ -359,6 +367,67 @@ class HybridModeArbiter:
             text_docs=dossier.get("used", []),
             gale_texts=gales[:4],
         )
+
+    # ------------------------------------------------------------------ 2.22.0 : frise 0 → 12 h et carnet
+    def outlook_ledger(self, tag=None):
+        """Carnet de vérification des prévisions (un par opérateur, dans son dossier de profil).
+
+        Créé dans le fil de l'interface (nowcast_inputs) : le nom du dossier dépend de l'indicatif, une variable
+        de l'interface qu'un fil de calcul ne doit pas lire."""
+        import threading as _th
+
+        from wefax_station.weather.outlook import ForecastLedger
+
+        if getattr(self, "_ledger_lock", None) is None:
+            self._ledger_lock = _th.Lock()
+        led = getattr(self, "_ledger", None)
+        if led is None or (tag is not None and tag != getattr(self, "_ledger_tag", None)):
+            try:
+                tag = tag if tag is not None else self.workspace.operator_tag()
+                path = Path(self.workspace.profile_dir(tag)) / "suivi_previsions.json"
+            except Exception:
+                path = None
+            self._ledger = ForecastLedger(path)
+            self._ledger_tag = tag
+        return self._ledger
+
+    def _place_name(self, fallback=""):
+        """Nom court du secteur pour le message de secours : « Secteur / commune » de l'opérateur, sinon la zone."""
+        zv = getattr(self.app, "zone_var", None)
+        try:
+            z = zv.get().strip() if zv is not None else ""
+        except Exception:
+            z = ""
+        return z or fallback
+
+    def compute_outlook(self, dossier=None, now=None, operator=None, zone=None, record=False, place=None):
+        """Le temps sur le secteur de maintenant à +12 h (weather/outlook.py).
+
+        record=True (tâche périodique) : contrôle d'abord les prévisions arrivées à échéance, puis garde la
+        nouvelle frise dans le carnet. Appelable hors du fil de l'interface avec nowcast_inputs()."""
+        from wefax_station.weather import nowcast as _nc
+        from wefax_station.weather import outlook as _ol
+
+        now = now or datetime.now(timezone.utc)
+        dossier = dossier if dossier is not None else self.build_dossier()
+        qth, radius, label, _zone = zone if zone is not None else self._qth_zone()
+        op = operator if operator is not None else self.operator_observation()
+        if op and "Date UTC" in op:
+            op = _nc.parse_operator_obs(op, now)
+        ledger = self.outlook_ledger()
+        points = dossier.get("points", [])
+        obs = dossier.get("observations", [])
+        with self._ledger_lock:
+            if record:
+                ledger.verify(now, qth, observations=obs, operator=op or {}, points=points)
+            ol = _ol.build_outlook(now=now, qth=qth, points=points, observations=obs, operator=op or {},
+                                   ledger=ledger, radius_km=max(150, min(int(radius), 400)),
+                                   place=place if place is not None else self._place_name(label))
+            if record:
+                ledger.record(ol)
+                ledger.save()
+        self.last_outlook = ol
+        return ol
 
     def generate_adrasec_orsec_report_1click(self) -> Path:
         """Rapport ADRASEC lisible par tous : d'abord ce qu'il faut retenir, la technique à la fin."""

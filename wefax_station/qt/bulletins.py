@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS
 from wefax_station.qt.dialogs import button, note
+from wefax_station.qt.outlook_view import OutlookStrip
 from wefax_station.qt.widgets import FlowLayout
 from wefax_station.weather.plain_language import clean_raw
 
@@ -533,6 +534,47 @@ class BulletinDeskDialog(QDialog):
             acts.addWidget(b)
         lay.addLayout(acts)
         self.tabs = QTabWidget()
+        # 0. 2.22.0 — les 12 prochaines heures au point de l'opérateur, message de secours, fiabilité mesurée
+        page = QWidget()
+        pl = QVBoxLayout(page)
+        pl.setContentsMargins(0, 6, 0, 0)
+        self.strip = OutlookStrip()
+        pl.addWidget(self.strip, 3)
+        self.l_outlook = QLabel("")
+        self.l_outlook.setWordWrap(True)
+        self.l_outlook.setStyleSheet("color:#94a3b8;")
+        pl.addWidget(self.l_outlook)
+        row = QHBoxLayout()
+        msg_box = QVBoxLayout()
+        t2 = QLabel("Message de secours — à lire en phonie ou à envoyer par Winlink")
+        t2.setStyleSheet("font-weight:bold;")
+        msg_box.addWidget(t2)
+        self.msg = QPlainTextEdit()
+        self.msg.setStyleSheet("font-family:Consolas, 'DejaVu Sans Mono', monospace; font-size:10pt;")
+        self.msg.setMaximumHeight(150)
+        msg_box.addWidget(self.msg)
+        mb = FlowLayout()
+        b_mc = button("📋 Copier le message", self.copy_message)
+        b_mw = button("📡 Envoyer par Winlink…", self.send_message_winlink)
+        b_mr = button("⟳ Recalculer", self.refresh_outlook)
+        for b in (b_mc, b_mw, b_mr):
+            mb.addWidget(b)
+        msg_box.addLayout(mb)
+        row.addLayout(msg_box, 3)
+        led_box = QVBoxLayout()
+        t3 = QLabel("Fiabilité mesurée chez vous (30 jours)")
+        t3.setStyleSheet("font-weight:bold;")
+        led_box.addWidget(t3)
+        self.l_ledger = QLabel("")
+        self.l_ledger.setWordWrap(True)
+        self.l_ledger.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.l_ledger.setToolTip("Chaque prévision est gardée puis comparée à ce qui s'est passé : votre observation "
+                                 "(Réglages › Opérateur), un SYNOP / SHIP reçu à moins de 100 km, sinon un bulletin "
+                                 "plus récent. Juste = force dans la plage annoncée à ±1, direction à moins de 45°.")
+        led_box.addWidget(self.l_ledger, 1)
+        row.addLayout(led_box, 2)
+        pl.addLayout(row, 2)
+        self.tabs.addTab(page, "⏱ Les 12 prochaines heures")
         # 1. lecture
         self.view = QTextBrowser()
         self.view.setOpenExternalLinks(False)
@@ -588,6 +630,56 @@ class BulletinDeskDialog(QDialog):
         lay.addLayout(bar)
         self.refresh(first=True)
         self.compile()
+        self.refresh_outlook()
+
+    def refresh_outlook(self):
+        """Frise 0 → 12 h recalculée sur tout ce qui a été reçu (sans enregistrer : la tâche périodique s'en charge)."""
+        s = self.station
+        arb = getattr(s, "hybrid_arbiter", None)
+        if arb is None:
+            return
+        try:
+            ol = arb.compute_outlook()
+        except Exception as exc:
+            self.l_outlook.setText(f"Frise non calculée : {exc!r}")
+            return
+        self.strip.set_outlook(ol, self.mode)
+        from wefax_station.weather.outlook import emergency_message
+
+        call = s.operator_callsign_var.get().strip().upper() if hasattr(s, "operator_callsign_var") else ""
+        self.msg.setPlainText(emergency_message(ol, call, ol.get("place", "")))
+        n = ol.get("nearest")
+        bits = []
+        if n:
+            age = ol.get("age_h")
+            bits.append(f"Lecture des prévisions DWD reçues en RTTY à votre position ; point le plus proche : {n['place']} "
+                        f"({n['dist']:.0f} km)" + (f", bulletin d'il y a {age:.0f} h" if age is not None else ""))
+        if ol.get("obs"):
+            o = ol["obs"]
+            bits.append(f"« Maintenant » tient compte de {o['source']} ({o['time']:%H:%M} UTC)")
+        else:
+            bits.append("Notez votre observation (Réglages › Opérateur) : elle corrige « maintenant » et sert à mesurer la fiabilité")
+        if ol.get("tendency") is not None:
+            from wefax_station.weather.outlook import hpa
+
+            bits.append(f"tendance {hpa(ol['tendency'])} hPa / 3 h ({ol['tendency_src']})")
+        bits.append("valeurs en mer près de chez vous, pas un avis officiel")
+        self.l_outlook.setText(" · ".join(bits) + ".")
+        try:
+            self.l_ledger.setText("\n".join(x.strip() for x in arb.outlook_ledger().summary_lines()))
+        except Exception:
+            self.l_ledger.setText("")
+
+    def copy_message(self):
+        QGuiApplication.clipboard().setText(self.msg.toPlainText())
+        self.station.show_status("Message de secours copié dans le presse-papiers.")
+
+    def send_message_winlink(self):
+        self.copy_message()
+        self.station.show_status("Message de secours copié : dans Winlink Express, nouveau message, puis Ctrl+V.")
+        par = self.parent()
+        if par is not None and hasattr(par, "open_winlink"):
+            par.open_winlink()
 
     def refresh(self, first=False):
         s = self.station

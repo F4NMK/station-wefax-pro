@@ -516,9 +516,14 @@ class StationCoreMixin:
 
         def work():  # GRIB et calcul : hors de l'interface
             try:
-                nc = arb.compute_nowcast(**inputs)
+                nc = arb.compute_nowcast(**{k: v for k, v in inputs.items() if k != "place"})
             except Exception as exc:
                 nc = exc
+            try:  # 2.22.0 — frise 0 → 12 h, contrôle et enregistrement dans le carnet de vérification
+                arb.compute_outlook(dossier=inputs.get("dossier"), operator=inputs.get("operator"),
+                                    zone=inputs.get("zone"), record=True, place=inputs.get("place", ""))
+            except Exception as exc:
+                self.run_on_ui_thread(lambda e=exc: self.log_event(f"Frise 12 h non calculée : {e!r}"))
             self.run_on_ui_thread(lambda: self._sector_outlook_done(nc))
 
         threading.Thread(target=work, daemon=True, name="apercu-secteur").start()

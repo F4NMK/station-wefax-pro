@@ -200,6 +200,26 @@ class QtViewMixin:
         self.window.lbl_archive.setText(str(text))
 
     def show_sector_outlook(self, nc):
+        # 2.22.0 — la frise 0 → 12 h au point de l'opérateur, en une ligne, quand elle existe
+        ol = getattr(getattr(self, "hybrid_arbiter", None), "last_outlook", None)
+        if ol and any(c["cell"] for c in ol.get("cells", ())):
+            from wefax_station.weather.outlook import dir_abbr, grade
+
+            def short(c):
+                x = c["cell"]
+                if x is None:
+                    return "—"
+                f = f"{x['bft_lo']}" if x["bft_lo"] == x["bft_hi"] else f"{x['bft_lo']}-{x['bft_hi']}"
+                return f"{dir_abbr(x['deg']) or 'VAR'} {f}"
+
+            by = {c["h"]: c for c in ol["cells"]}
+            parts = [f"+{h} h {short(by[h])}" for h in (3, 6, 12) if h in by]
+            c6 = by.get(6)
+            tail = f" · fiab. {grade(c6['conf'])} ({c6['conf_kind']})" if c6 else ""
+            self.window.lbl_outlook.setText("⏱ " + " · ".join(parts) + tail)
+            self.window.lbl_outlook.setToolTip("Vent prévu en mer près de chez vous (force Beaufort). Détail, message de "
+                                               "secours et fiabilité mesurée : Bulletin météo › Les 12 prochaines heures.")
+            return
         rel = nc.get("reliability", {})
         lvl = nc.get("level")
         txt = f"Secteur 3-6 h : {lvl} · fiab. {rel.get('score', '?')} % [{rel.get('grade', '?')}]" if lvl else "Secteur 3-6 h : pas de prévision reçue"

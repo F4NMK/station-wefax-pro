@@ -143,6 +143,13 @@ class BulletinComposeMixin:
             L.append("Aucun bulletin texte sélectionné : seules les cartes et vos observations sont disponibles.")
         if arb is not None and hasattr(arb, "_nowcast_block"):  # 2.10.0 — situation et prévision 3 à 6 h
             L += [""] + arb._nowcast_block(dos)
+        if arb is not None and hasattr(arb, "compute_outlook"):  # 2.22.0 — frise 0 → 12 h au point de l'opérateur
+            try:
+                from wefax_station.weather.outlook import outlook_lines
+
+                L += [""] + outlook_lines(arb.compute_outlook(dossier=dos))
+            except Exception as exc:
+                L += ["", f"(frise 0-12 h non calculée : {exc!r})"]
         L += ["", "=" * 72, "A. CARTES WEFAX REÇUES"]
         if charts:
             for d in sorted(charts, key=lambda x: x["start"]):

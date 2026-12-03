@@ -267,6 +267,7 @@ class StationWindow(QMainWindow):
         for w in (self.lbl_outlook, self.lbl_archive):
             w.setStyleSheet("color:#94a3b8; font-size:8pt;")
             st.addWidget(w)
+        self.lbl_outlook.setStyleSheet("color:#cbd5e1; font-size:9pt; font-weight:bold;")  # 2.22.0 — vent à 12 h
         lay.addLayout(st)
         self.setCentralWidget(central)
 

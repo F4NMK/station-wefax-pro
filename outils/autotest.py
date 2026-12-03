@@ -4866,6 +4866,26 @@ def test_2213(app, root):
               "QSY 7878,10 kHz en USB-D, aucune commande d'émission",
               all(ok and rn == name and qsy and hz == 7878100 and dm == 1 and tg and not tx
                   for name, ok, rn, qsy, hz, dm, tg, tx in results), f"{results}")
+        class Silent:  # port muet : on compte les adresses CI-V interrogées
+            def __init__(self):
+                self.out = bytearray()
+                self.addrs = set()
+
+            def handle(self, data, baud):
+                if data[:2] == b"\xfe\xfe" and len(data) > 2:
+                    self.addrs.add(data[2])
+
+        sweeps = {}
+        for desc in ("USB Serial Port (FTDI)", "Silicon Labs CP210x USB to UART Bridge"):
+            silent = Silent()
+            FakeSerial.RIGS = {"COM7": silent}
+            info = FakePortInfo("COM7", desc)
+            info.manufacturer = "FTDI" if desc.startswith("USB") else "Silicon Labs"
+            C.serial.tools.list_ports.comports = lambda i=info: [i]
+            C.UnifiedRadioController(log_callback=lambda m: None).auto_detect_port_and_connect("ICOM CI-V (IC-705 / IC-7300 / IC-7610 / IC-9700…)")
+            sweeps[desc[:3]] = 0x94 in silent.addrs
+        check("Recherche du poste : autres adresses Icom essayées seulement sur un port de type Icom (pas de 9 s "
+              "perdues par port muet)", sweeps == {"USB": False, "Sil": True}, f"{sweeps}")
         rig = FakeIcom705(addr=0x94)
         FakeSerial.RIGS = {"COM4": rig}
         C.serial.tools.list_ports.comports = lambda: [FakePortInfo("COM4", "CP210x")]
@@ -4937,6 +4957,85 @@ def test_2214(app, root):
         waits.append(round(rg.next_trial_t - t))
     check("Gain RF auto : après deux essais annulés d'affilée faute d'émission, pause de 15 min",
           waits == [round(TRIAL_GAP_S), round(FUTILE_COOLDOWN_S)] and gain == 255, f"{waits} gain={gain}")
+
+
+def test_2220(app, root):
+    """2.22.0 — le temps sur le secteur de maintenant à +12 h : interpolation temps / espace, observation,
+    tendance, fusion des bulletins, carnet de vérification, message de secours."""
+    print("2.22.0 — frise 0-12 h et fiabilité mesurée")
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.weather import outlook as O
+
+    now = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)
+    t_iss = now - timedelta(hours=2)
+
+    def step(dt, d, lo, hi, sea, gust=None, wx=()):
+        return {"date": dt.day, "hour": dt.hour, "dir": d, "bft_min": lo, "bft_max": hi, "gust_min": gust,
+                "gust_max": gust, "sea_m": sea, "wx": list(wx)}
+
+    t12, t18, t00 = now.replace(hour=12), now.replace(hour=18), (now + timedelta(days=1)).replace(hour=0)
+    near = {"point": "PRÈS", "lat": 43.3, "lon": 7.4, "source": {"time": t_iss},
+            "steps": [step(t12, "O", 3, 3, 0.5), step(t18, "O", 5, 5, 1.5), step(t00, "NO", 6, 7, 2.5, gust=8, wx=("averses",))]}
+    far = {"point": "LOIN", "lat": 41.0, "lon": 5.0, "source": {"time": t_iss},
+           "steps": [step(t12, "S", 1, 1, 0.0), step(t18, "S", 1, 1, 0.0), step(t00, "S", 1, 1, 0.0)]}
+    qth = (43.58, 7.02)
+    v = O.point_at(near, now)
+    mid_ok = v is not None and abs(v["mid_ms"] - (O.ms_of_bft(3) + O.ms_of_bft(5)) / 2) < 0.01 and abs(v["sea"] - 1.0) < 1e-6
+    c = O.combine_at([near, far], qth, now, now=now)
+    check("Frise : un point lu entre deux échéances (15 h entre 12 et 18 h), le point proche l'emporte sur le lointain",
+          mid_ok and c is not None and 250 <= c["deg"] <= 290 and c["bft_mid"] == 4, f"{v} {c and (c['deg'], c['bft_mid'])}")
+
+    old = {"point": "PRÈS", "lat": 43.3, "lon": 7.4, "source": {"time": now - timedelta(hours=20)},
+           "steps": [step(now.replace(hour=15), "E", 2, 2, 0.5)]}
+    newer = {"point": "PRÈS", "lat": 43.3, "lon": 7.4, "source": {"time": t_iss}, "steps": [step(t18, "O", 5, 5, 1.5)]}
+    merged = O._merged_points([old, newer], now)
+    check("Frise : un bulletin plus ancien comble les heures que le dernier ne couvre pas",
+          len(merged) == 1 and len(merged[0]["steps"]) == 2 and O.point_at(merged[0], now, now)["gap_h"] == 0)
+
+    op = {"time": now - timedelta(minutes=30), "bft": 6, "dir": "nord-ouest", "tendency_hpa": -4.5}
+    ol = O.build_outlook(now=now, qth=qth, points=[near, far], operator=op)
+    by = {x["h"]: x for x in ol["cells"]}
+    c0, c3, c9 = by[0]["cell"], by[3]["cell"], by[9]["cell"]
+    check("Frise : votre observation fait « maintenant », la baisse rapide de pression ajoute une force ensuite",
+          c0["bft_mid"] == 6 and 290 <= c0["deg"] <= 340 and "renforcement probable" in " ".join(by[3]["notes"])
+          and c9["bft_hi"] >= 8 and "averses" in c9["wx"], f"{c0['bft_mid']} {c0['deg']} {by[3]['notes']} {c9}")
+    msg = O.emergency_message(ol, "f4abc", "Secteur test").split("\n")
+    check("Message de secours : 6 lignes au plus, indicatif, +3/+6/+12 h, pression, « pas un avis officiel »",
+          len(msg) <= 6 and msg[0].startswith("F4ABC") and "+12 h" in msg[2] and "baisse rapide" in msg[3]
+          and "−4,5" in msg[3] and msg[-1] == "Pas un avis officiel.", "\n".join(msg))
+
+    with tempfile.TemporaryDirectory() as d:
+        led = O.ForecastLedger(Path(d) / "suivi.json")
+        base = O.build_outlook(now=now, qth=qth, points=[near, far])
+        n1 = led.record(base)
+        n2 = led.record(O.build_outlook(now=now + timedelta(minutes=50), qth=qth, points=[near, far]))
+        led.save()
+        led2 = O.ForecastLedger(Path(d) / "suivi.json")
+        e6 = next(e for e in led2.entries if e["h"] == 6)
+        later = now + timedelta(hours=6, minutes=20)
+        ok_obs = {"time": later, "bft": e6["bft_hi"], "dir": O.dir_words(e6["deg"])}
+        led2.verify(later, qth, operator=ok_obs)
+        s6 = led2.skill(6, now=later)
+        bad = dict(e6, check=None, issued="2026-12-01T12:00+00:00")
+        led2.entries.append(bad)
+        led2.verify(later, qth, operator={"time": later, "bft": e6["bft_hi"] + 3, "dir": O.dir_words(e6["deg"])})
+        s6b = led2.skill(6, now=later)
+    check("Carnet : une prévision par tranche de 3 h, gardée sur disque, contrôlée par votre observation (juste puis fausse)",
+          n1 == 4 and n2 == 0 and s6 == {"n": 1, "pct": 100.0, "by_kind": {"op": (1, 1)}} and s6b["n"] == 2 and s6b["pct"] == 50.0,
+          f"{n1} {n2} {s6} {s6b}")
+    check("Directions et unités : « O-NO » = 292,5°, « sud-ouest » = 225°, tendance écrite « −2,5 »",
+          abs(O.dir_deg("O-NO") - 292.5) < 0.01 and O.dir_deg("sud-ouest") == 225.0 and O.dir_deg("variable") is None
+          and O.hpa(-2.5) == "−2,5" and O.hpa(1.0) == "+1")
+
+    arb = app.hybrid_arbiter
+    dos = {"points": [near, far], "observations": [], "used": []}
+    ol2 = arb.compute_outlook(dossier=dos, now=now, operator={}, zone=(qth, 300, "Secteur test", None))
+    lines = O.outlook_lines(ol2)
+    check("Bulletin : bloc « Le temps sur votre secteur » avec maintenant … +12 h et l'avertissement",
+          lines[0].startswith("LE TEMPS SUR VOTRE SECTEUR") and any("+12 h" in x for x in lines)
+          and any("Pas un avis officiel" in x for x in lines), "\n".join(lines))
 
 
 def test_2111(app, root):
@@ -5051,6 +5150,7 @@ def main():
             test_2212,
             test_2213,
             test_2214,
+            test_2220,
             test_scan,
             test_ui,
         )
