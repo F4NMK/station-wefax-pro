@@ -259,7 +259,8 @@ class ScheduleSyncAndPlanner:
         except Exception as exc:
             self.app.log_event("Ouverture du document impossible : " + repr(exc))
 
-    def get_upcoming_wefax_across_all_families(self, now_utc: datetime = None) -> dict:
+    def get_upcoming_wefax_across_all_families(self, now_utc: datetime = None, families=None) -> dict:
+        """Prochaine carte WEFAX ; families=(…) limite la recherche (2.22.2 : la famille que le poste suit)."""
         now = now_utc or datetime.now(timezone.utc)
         cur_sec = now.hour * 3600 + now.minute * 60 + now.second
         data = getattr(self.app, "schedule_data", BROADCAST_SCHEDULES_UTC)
@@ -269,6 +270,8 @@ class ScheduleSyncAndPlanner:
         fams = ("DWD", "GYA", "ATH") if getattr(getattr(self.app, "hybrid_arbiter", None), "plan", {}).get(
             "athens_enabled", True
         ) else ("DWD", "GYA")
+        if families:
+            fams = tuple(f for f in families if f)
         for fam in fams:
             slots = data.get(fam, BROADCAST_SCHEDULES_UTC.get(fam, []))
             for item in slots:

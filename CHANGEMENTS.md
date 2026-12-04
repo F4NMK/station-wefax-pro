@@ -1,3 +1,16 @@
+# Version 2.22.2 (04/12/2026) — la carte annoncée est celle de la station écoutée
+
+Signalé par F4NMK le 04/12 à 06:32 UTC : poste sur DDH3 (DWD), l'en-tête annonçait « Northwood — Analyse de
+surface (00Z) — rediffusion · poste encore sur DDH3 · dans 4 min », alors que la ligne « Ensuite » donnait la
+carte DWD de 06:38 et que le poste n'allait pas chercher Northwood (journal : aucune bascule prévue). L'en-tête
+prenait la carte la plus proche toutes stations confondues.
+
+* la prochaine carte annoncée (fenêtre principale, Bulletins & hybride, Qt et Tk) est celle de la famille que le
+  poste suit — la même que « Ensuite » ; une autre station n'est citée que si la famille suivie n'a plus de
+  carte prévue, avec « autre station, poste sur … ».
+
+Vérifié : test 2222 (le cas du 04/12 rejoué, et le cas inverse poste sur Northwood), autotest complet, essai Qt.
+
 # Version 2.22.1 (04/12/2026) — chez l'opérateur, où qu'il soit : plus de position par défaut
 
 Question de F4NMK : les prévisions doivent suivre l'endroit de l'opérateur ou la zone qu'il doit couvrir, pas

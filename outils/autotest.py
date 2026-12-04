@@ -4453,16 +4453,16 @@ def test_2171(app, root):
     try:
         arb.veille_active, arb.active_pipeline, app.rx_current_line = False, "WEFAX", 0
         app.radio.actual_freq_khz, app.radio.active_station_id = 3855.0, "DDH3"
-        arb.get_next_wefax_countdown = lambda: (300, "ASUK", "Northwood — Analyse de surface (12Z)", "18:30", "GYA", 0)
+        arb.get_next_wefax_countdown = lambda *a: (300, "ASUK", "Northwood — Analyse de surface (12Z)", "18:30", "GYA", 0)
         cur_gya, _ = arb.plan_summary()
-        arb.get_next_wefax_countdown = lambda: (300, "FSXX36", "Prévision pression de surface H+36", "18:34", "DWD", 0)
+        arb.get_next_wefax_countdown = lambda *a: (300, "FSXX36", "Prévision pression de surface H+36", "18:34", "DWD", 0)
         cur_dwd, _ = arb.plan_summary()
     finally:
         arb.__dict__.pop("get_next_wefax_countdown", None)
         (_g, app.radio.actual_freq_khz, app.radio.active_station_id, arb.veille_active, arb.active_pipeline,
          app.rx_current_line) = saved
     check("Programme affiché : une carte de Northwood n'est plus annoncée « · DDH3 3.855 MHz » ; une carte DWD l'est",
-          "3.855 MHz" not in cur_gya and "poste encore sur DDH3" in cur_gya and "DDH3 3.855 MHz" in cur_dwd,
+          "3.855 MHz" not in cur_gya and "autre station, poste sur DDH3" in cur_gya and "DDH3 3.855 MHz" in cur_dwd,
           f"{cur_gya} | {cur_dwd}")
 
 
@@ -5142,6 +5142,37 @@ def test_2221(app, root):
         app.notify_warning, app.winlink_info = saved_warn, saved_wl
 
 
+def test_2222(app, root):
+    """2.22.2 — la prochaine carte annoncée est celle de la famille que le poste suit (cas du 04/12 06:32 UTC)."""
+    print("2.22.2 — prochaine carte : celle de la station écoutée, pas la plus proche toutes stations confondues")
+    from datetime import datetime, timezone
+
+    arb = app.hybrid_arbiter
+    radio = app.radio
+    saved = (arb.active_pipeline, getattr(radio, "actual_freq_khz", 0.0), getattr(radio, "active_station_id", None),
+             getattr(app, "rx_current_line", 0), arb.veille_active)
+    try:
+        arb.active_pipeline = "WEFAX"
+        radio.actual_freq_khz = 3855.0
+        radio.active_station_id = "DDH3"
+        app.rx_current_line = 0
+        arb.veille_active = False
+        now = datetime(2026, 12, 4, 6, 32, tzinfo=timezone.utc)
+        _d, code, desc, when, fam, _e = arb.get_next_wefax_countdown(now)
+        cur, later = arb.plan_summary(n=3, now=now)
+        check("Poste sur DDH3 à 06:32 : la carte annoncée est la DWD de 06:38, pas Northwood 06:36",
+              fam == "DWD" and code == "TROP" and when.startswith("06:38") and "Northwood" not in cur
+              and "DDH3" in cur and "dans 6 min" in cur, cur)
+        radio.actual_freq_khz = 4610.0  # GYA
+        radio.active_station_id = "GYA2"
+        _d, code2, _desc, when2, fam2, _e = arb.get_next_wefax_countdown(now)
+        check("Poste sur Northwood à 06:32 : la carte annoncée est celle de Northwood (06:36)",
+              fam2 == "GYA" and code2 == "ASUK" and when2.startswith("06:36"), f"{fam2} {code2} {when2}")
+    finally:
+        (arb.active_pipeline, radio.actual_freq_khz, radio.active_station_id, app.rx_current_line,
+         arb.veille_active) = saved
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5259,6 +5290,7 @@ def main():
             test_2214,
             test_2220,
             test_2221,
+            test_2222,
             test_scan,
             test_ui,
         )

@@ -690,8 +690,20 @@ class HybridModeArbiter:
         self.app.log_event("▶️ Reprise de l'automatisme WEFAX / RTTY.")
         self.evaluate_hybrid_schedule(initial_launch=True)
 
-    def get_next_wefax_countdown(self) -> tuple:
-        up = self.planner.get_upcoming_wefax_across_all_families()
+    def get_next_wefax_countdown(self, now=None) -> tuple:
+        """Prochaine carte de la famille que le poste suit (celle de « Ensuite »).
+
+        2.22.2 — le 04/12 à 06:32 UTC, poste sur DDH3 (DWD) : l'en-tête annonçait « Northwood — Analyse de
+        surface (00Z) — rediffusion · dans 4 min », carte la plus proche toutes familles confondues, que le poste
+        n'allait pas chercher ; « Ensuite » donnait, lui, la carte DWD de 06:38. Les autres familles ne sont prises
+        qu'à défaut de carte dans la famille suivie."""
+        try:
+            fam = self.upcoming_wefax_family()
+        except Exception:
+            fam = None
+        up = self.planner.get_upcoming_wefax_across_all_families(now, families=(fam,)) if fam else None
+        if up is None or up.get("code") == "N/D":
+            up = self.planner.get_upcoming_wefax_across_all_families(now)
         return (
             up["delay_sec"],
             up["code"],
@@ -1546,9 +1558,9 @@ class HybridModeArbiter:
             if self.app.radio.handshake_ok and self.app.audio_live_connected:
                 self.trigger_targeted_wefax_prescan(fam, "PROGRAMME", "avant la carte", force=True)
 
-    def plan_summary(self, n=3):
+    def plan_summary(self, n=3, now=None):
         """(ligne « maintenant », ligne « ensuite ») pour l'interface."""
-        now = datetime.now(timezone.utc)
+        now = now or datetime.now(timezone.utc)
         if self.veille_active:
             cur = "Veille de propagation en cours"
         elif self.active_pipeline == "RTTY":
@@ -1572,7 +1584,7 @@ class HybridModeArbiter:
                 # 2.12.0 — afficher la prochaine carte avec compte à rebours
                 # 2.14.0 — ajouter la station sur laquelle elle est attendue
                 try:
-                    delay_sec, code, desc, when_str, fam, _elapsed = self.get_next_wefax_countdown()
+                    delay_sec, code, desc, when_str, fam, _elapsed = self.get_next_wefax_countdown(now)
                     if delay_sec is not None and delay_sec >= 0:
                         mins = int(delay_sec // 60)
                         if mins <= 0:
@@ -1593,7 +1605,8 @@ class HybridModeArbiter:
                         # émettait sur 3855 kHz
                         cur_st = get_wefax_station_by_freq(float(actual_khz or 0.0))
                         if fam and cur_st is not None and cur_st.get("family") != fam:
-                            station_part = f" · poste encore sur {st_id}"
+                            # 2.22.2 — seulement quand la famille suivie n'a plus de carte prévue
+                            station_part = f" · autre station, poste sur {st_id}"
                         elif actual_khz and st_id and st_id not in ("MANUEL",):
                             station_part = f" · {st_id} {actual_khz / 1000:.3f} MHz"
                         elif st_id and st_id not in ("MANUEL",):
