@@ -59,9 +59,25 @@ class RadioLinkMixin:
         # après Winlink : pas de scan, l'automatisme reprend lui-même le plan de réception
         self._connect_serialized(scan_after=not getattr(self, "_wl_reconnect_hint", False))
 
+    def _report_busy_ports(self, busy):
+        """2.22.4 — port refusé par Windows : dit une fois qui peut le tenir et que la reprise sera automatique."""
+        from wefax_station.radio.port_busy import busy_message, suspect_programs
+
+        if busy == getattr(self, "_busy_ports_reported", None):
+            return
+        self._busy_ports_reported = list(busy)
+        self.log_event(busy_message(busy, getattr(self.radio, "last_good_port", None), suspect_programs()))
+
     def _startup_retry_later(self, msg):
         if not getattr(self, "_startup_waiting_radio", False):
             return False
+        busy = list(getattr(self.radio, "busy_ports", None) or [])
+        if busy and not getattr(self, "_wl_reconnect_hint", False):
+            self._startup_radio_warned = True  # le message « Allumez la radio » serait faux : le poste répond ailleurs
+            self.show_status(f"Port {', '.join(busy)} occupé par un autre programme : fermez-le — reprise automatique "
+                             "dès qu'il est libéré")
+            self.call_later(self.STARTUP_RADIO_RETRY_MS, self._startup_cat_autostart)
+            return True
         if getattr(self, "_wl_reconnect_hint", False):
             if not getattr(self, "_startup_radio_warned", False):
                 self._startup_radio_warned = True
@@ -123,6 +139,18 @@ class RadioLinkMixin:
 
         def worker():
             result = (False, "", 19200, "Tentatives épuisées")
+            radio = self.radio
+            # 2.22.4 — port tenu par un autre programme à la dernière recherche et toujours tenu : pas de nouvelle
+            # recherche complète (13 s de sondes, trois fois), un simple essai d'ouverture suffit
+            try:
+                still = bool(getattr(radio, "busy_ports", None)) and radio.busy_ports_unchanged()
+            except Exception:
+                still = False
+            if still:
+                busy = list(radio.busy_ports)
+                result = (False, busy[0], 19200, f"Port occupé par un autre programme : {', '.join(busy)}")
+                self.run_on_ui_thread(lambda r=result: self._connection_done(r))
+                return
             for attempt in range(1, 4):
                 try:
                     if (
@@ -139,8 +167,8 @@ class RadioLinkMixin:
                         break
                     self.radio.disconnect()
                     result = self.radio.auto_detect_port_and_connect(proto, civ)
-                    if result[0]:
-                        break
+                    if result[0] or getattr(self.radio, "busy_ports", None):
+                        break  # 2.22.4 — port occupé : réessayer aussitôt n'y change rien
                 except Exception as exc:
                     result = (False, "", 19200, repr(exc))
                 import time as _t
@@ -157,12 +185,21 @@ class RadioLinkMixin:
         if port:
             self.show_cat_port(port, baud)
         self._sync_ui_from_hardware()
-        self.log_event("Connexion terminée : " + str(msg))
+        busy = [] if ok else list(getattr(self.radio, "busy_ports", None) or [])
+        if not (busy and busy == getattr(self, "_busy_ports_reported", None)):
+            self.log_event("Connexion terminée : " + str(msg))  # 2.22.4 — pas répété toutes les 15 s
         if not ok:
+            if busy:
+                self._report_busy_ports(busy)
+                self._startup_waiting_radio = True  # reprise automatique, même après un clic sur « Connecter »
             if self._startup_retry_later(msg):
                 return
             self.notify_warning("Connexion CAT échouée", "CAT non établi après 3 tentatives.\n" + str(msg))
             return
+        if getattr(self, "_busy_ports_reported", None):
+            self.log_event(f"🔓 Port {', '.join(self._busy_ports_reported)} libéré : liaison avec le poste rétablie "
+                           f"sur {port}, la station reprend son fonctionnement normal.")
+            self._busy_ports_reported = None
         self._wl_reconnect_hint = False
         if getattr(self, "_startup_waiting_radio", False):
             self._startup_waiting_radio = False

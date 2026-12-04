@@ -6,6 +6,7 @@ from wefax_station.radio import scope as _scope
 import time
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
 from wefax_station.deps import HAS_SERIAL, serial
+from wefax_station.radio.port_busy import is_busy_error
 from wefax_station.radio.profiles import CIV_RX_PROFILE, icom_model_name
 from wefax_station.radio.yaesu import (
     ASCII_RX_PROFILE,
@@ -69,6 +70,12 @@ class _UnifiedRadioControllerBase:
         self.param_status = {}
         self.tx_guard_enabled = True
         self.cat_fail_count = 0
+        # 2.22.4 — ports refusés par Windows (tenus par un autre programme) à la dernière recherche, et dernier
+        # port qui a réellement commandé le poste
+        self.busy_ports = []
+        self.last_good_port = None
+        self._busy_ports_seen = None
+        self._probe_busy = False
         self.model_name = ""
         self.actual_rf_gain = 255  # gain RF lu sur le poste (CI-V 0x14 0x02, 0–255 ; 255 = maximum)
         self._dial_offset_khz = self.usb_dial_offset_khz  # décalage VFO/porteuse du dernier QSY (2.14.1)
@@ -190,6 +197,7 @@ class _UnifiedRadioControllerBase:
             self.log(f"🔍 Scan Auto Ports COM : {[p.device for p in ports_info]}")
 
             target_civ = int(civ_hex.replace("0x", "").strip() or "A4", 16)
+            busy = []
             if "AUTO" in preferred_protocol:
                 protocols = [p for p in self.PROTOCOLS if "AUTO" not in p]
             else:
@@ -206,7 +214,12 @@ class _UnifiedRadioControllerBase:
                         getattr(p, "vid", None) in (0x0C26, 0x10C4) or any(w in desc for w in ("ICOM", "IC-", "CP210", "SILICON LABS"))
                     )
                     for baud in self.BAUDS[key]:
+                        if p.device in busy:  # 2.22.4 — port tenu ailleurs : inutile d'essayer d'autres vitesses
+                            break
+                        self._probe_busy = False
                         ok, det_civ = self._probe_single_port(p.device, baud, proto, target_civ)
+                        if self._probe_busy and p.device not in busy:
+                            busy.append(p.device)
                         if not ok:
                             continue
                         hex_civ = f"{det_civ:02X}"
@@ -218,8 +231,65 @@ class _UnifiedRadioControllerBase:
                             what = f"CI-V 0x{hex_civ}" if "ICOM" in proto else (self.model_name or "Yaesu")
                             return (True, p.device, baud, f"Connecté sur {p.device} ({baud} bps, {what})")
             bauds = self.BAUDS["ICOM"]
+            self.busy_ports = list(busy)
+            self._busy_ports_seen = sorted(p.device for p in ports_info)
+            if busy:
+                self.log(f"CAT_PORT_BUSY ports={','.join(busy)} last_good={self.last_good_port}")
+                return False, busy[0], bauds[0], f"Port occupé par un autre programme : {', '.join(busy)}"
             self.log("⚠️ Aucune connexion verifiee ; consulter CAT_PROBE et les erreurs de connexion.")
             return False, ports_info[0].device, bauds[0], "Aucune réponse radio"
+
+    def busy_ports_unchanged(self) -> bool:
+        """2.22.4 — Vrai si les ports refusés à la dernière recherche le sont toujours et qu'aucun port n'est
+        apparu ou parti : une nouvelle recherche complète serait inutile. Essai d'ouverture seul (RTS / DTR bas,
+        rien d'écrit), refermé aussitôt."""
+        if not HAS_SERIAL or not self.busy_ports:
+            return False
+        try:
+            now = sorted(p.device for p in serial.tools.list_ports.comports())
+        except Exception:
+            return False
+        if now != self._busy_ports_seen:
+            return False
+        for port in self.busy_ports:
+            s = None
+            try:
+                s = self._open_serial(port, 19200, 0.1, dtr=False)
+            except Exception as exc:
+                if is_busy_error(exc):
+                    continue
+                return False
+            finally:
+                if s is not None:
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
+            self.log(f"CAT_PORT_FREED port={port}")
+            return False
+        return True
+
+    @staticmethod
+    def _open_serial(port, baud, timeout, dtr=True):
+        """Ouvre le port avec RTS bas dès l'ouverture (2.22.4 : Windows montait RTS un instant avant qu'on ne
+        le baisse ; sur un poste réglé « émission par RTS », c'était un risque d'émission)."""
+        try:
+            s = serial.Serial()
+        except Exception:
+            s = None
+        if s is None or not hasattr(s, "open") or getattr(s, "is_open", False):
+            s = serial.Serial(port=port, baudrate=baud, timeout=timeout, write_timeout=timeout)
+            s.rts = False
+            s.dtr = dtr
+            return s
+        s.port = port
+        s.baudrate = baud
+        s.timeout = timeout
+        s.write_timeout = timeout
+        s.rts = False
+        s.dtr = dtr
+        s.open()
+        return s
 
     def _probe_single_port(self, port_name: str, baud: int, protocol: str, civ_addr: int) -> tuple:
         temp = None
@@ -227,7 +297,7 @@ class _UnifiedRadioControllerBase:
         with self.lock:
             try:
                 self.log(f"CAT_PROBE port={port_name} baud={baud} stage=open")
-                temp = serial.Serial(port=port_name, baudrate=baud, timeout=0.25, write_timeout=0.25)
+                temp = self._open_serial(port_name, baud, 0.25)
                 stage = "control_lines"
                 temp.dtr = True
                 temp.rts = False
@@ -285,6 +355,8 @@ class _UnifiedRadioControllerBase:
                 return False, civ_addr
             except Exception as exc:
                 self.log(f"CAT_PROBE_ERROR port={port_name} baud={baud} stage={stage} error={exc!r}")
+                if stage == "open" and is_busy_error(exc):
+                    self._probe_busy = True
                 return False, civ_addr
             finally:
                 if temp is not None:
@@ -302,7 +374,7 @@ class _UnifiedRadioControllerBase:
             try:
                 self.protocol = protocol
                 self.civ_addr = int(civ_hex.replace("0x", "").strip() or "A4", 16)
-                self.ser = serial.Serial(port=port, baudrate=baud, timeout=0.35, write_timeout=0.35)
+                self.ser = self._open_serial(port, baud, 0.35)
                 self.ser.dtr = True
                 self.ser.rts = False
                 time.sleep(0.25)
@@ -321,6 +393,8 @@ class _UnifiedRadioControllerBase:
                         )
                     self.apply_optimal_wefax_rx_profile(filter_idx=1)
                     self.poll_hardware_state()
+                    self.last_good_port = port
+                    self.busy_ports = []
                 else:
                     self.log(f"⚠️ Port {port} ouvert mais sans réponse CAT. Connexion refusée.")
                     self.disconnect()

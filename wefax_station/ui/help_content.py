@@ -77,7 +77,7 @@ HELP_TOPICS_25 = {
     ),
     "diagnostic": (
         "Diagnostic par symptôme",
-        "Aucune courbe : vérifier [[audio|l'entrée audio]].\nCAT sans réponse : vérifier [[cat|le port, le débit et l'adresse]].\nMarge automatique refusée : utiliser [[geometrie|la correction manuelle non destructive]].\nCâble USB débranché/rebranché : la connexion CAT est rétablie automatiquement dès que la signature du port change (détection toutes les 5 s). Le port fantôme est fermé proprement avant la reconnexion. Si la reconnexion échoue, vérifier qu'aucun autre logiciel n'a pris le port en charge pendant le débranchement.",
+        "Aucune courbe : vérifier [[audio|l'entrée audio]].\nCAT sans réponse : vérifier [[cat|le port, le débit et l'adresse]].\n🔒 « Port … occupé par un autre programme » : un logiciel radio (FT8 type WSJT-X / Decodium / JTDX, flrig, OmniRig, wfview, terminal série…) tient le port CAT ou PTT du poste. Fermez-le, ou retirez-lui le contrôle CAT / PTT de ce poste : la station reprend seule la liaison et le scan dès que le port est libéré, sans rien régler. Elle ne ferme jamais un autre programme elle-même.\nMarge automatique refusée : utiliser [[geometrie|la correction manuelle non destructive]].\nCâble USB débranché/rebranché : la connexion CAT est rétablie automatiquement dès que la signature du port change (détection toutes les 5 s). Le port fantôme est fermé proprement avant la reconnexion. Si la reconnexion échoue, vérifier qu'aucun autre logiciel n'a pris le port en charge pendant le débranchement.",
     ),
     "sources": (
         "Mise à jour des programmes par les sources officielles",

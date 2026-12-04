@@ -1,3 +1,31 @@
+# Version 2.22.4 (04/12/2026) — port du poste tenu par un autre programme : diagnostic et reprise automatique
+
+F4NMK, 04/12 : « j'ai installé un programme et depuis je ne peux plus me connecter ». Journal : jusqu'à
+19:38 UTC, liaison normale sur COM14 (IC-705, CI-V 0xA4) ; à partir de 20:10, Windows refuse l'ouverture de
+COM14 et de COM15 (les deux ports USB de l'IC-705) : « PermissionError(13, 'Accès refusé') ». Un autre
+programme les tient ouverts : sur le PC, Decodium (logiciel FT8 dérivé de WSJT-X, avec commande CAT et PTT)
+venait d'être installé — suspect principal, non confirmé (configuration de Decodium non lue). L'application
+prenait ce refus pour un poste éteint : « Radio non détectée… Allumez la radio », et relançait toutes les 15 s
+trois recherches complètes (13 s de sondes chacune, toutes les vitesses sur chaque port).
+
+* un refus d'ouverture (« accès refusé ») est reconnu comme **port occupé par un autre programme** ; les
+  autres vitesses ne sont plus essayées sur ce port ;
+* message clair, une seule fois : quel port (« COM14 est le port qui commandait votre poste »), quels
+  programmes radio ouverts peuvent le tenir (liste de logiciels connus : Decodium, WSJT-X, JTDX, flrig,
+  OmniRig, wfview, CS-705, terminaux série…), et quoi faire ; barre d'état explicite ; plus de « Allumez la radio » ;
+* **retour automatique à la normale** : tant que le port reste tenu, un simple essai d'ouverture est refait
+  toutes les 15 s (aucune sonde, aucune commande au poste) ; dès qu'il est libéré, liaison, profil de
+  réception et scan reprennent d'eux-mêmes, avec « 🔓 Port libéré : liaison rétablie » au journal ; un port
+  apparu ou disparu (poste rebranché, renuméroté) relance une recherche complète ; la reprise automatique vaut
+  aussi après un clic sur « Connecter » ;
+* l'application ne ferme jamais un autre programme et ne touche pas à ses réglages ;
+* sécurité : le port est désormais ouvert RTS bas dès l'ouverture (Windows montait RTS un instant avant que
+  l'application ne le baisse).
+
+Vérifié : test 2224 (port refusé simulé sur un IC-705 simulé, puis libéré ; message unique côté
+application), ouverture réelle par pyserial sur un port virtuel (RTS bas), autotest complet, essai Qt. Pas
+encore vérifié sur le PC de F4NMK avec le port réellement tenu par Decodium.
+
 # Version 2.22.3 (04/12/2026) — chute d'eau plus grande dans l'afficheur
 
 F4NMK, 04/12 : « agrandis le waterfall, il y a de la place ». Dans l'afficheur de la façade radioamateur (grand

@@ -165,8 +165,11 @@ class FakeSerial:
     """Remplace serial.Serial : relie un port nommé à un poste simulé."""
 
     RIGS = {}
+    BUSY = set()  # 2.22.4 — ports tenus par un « autre programme » : ouverture refusée comme sous Windows
 
     def __init__(self, port=None, baudrate=9600, timeout=0.25, write_timeout=0.25, **kw):
+        if port in self.BUSY:
+            raise PermissionError(13, "Accès refusé.", None, 5)
         if port not in self.RIGS:
             raise OSError(f"port {port} introuvable")
         self.rig = self.RIGS[port]

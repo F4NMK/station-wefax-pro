@@ -5173,6 +5173,86 @@ def test_2222(app, root):
          arb.veille_active) = saved
 
 
+def test_2224(app, root):
+    """2.22.4 — port du poste tenu par un autre programme (Decodium chez F4NMK, 04/12 20:10 UTC)."""
+    print("2.22.4 — port COM occupé par un autre programme : diagnostic, pas de recherche inutile, reprise seule")
+    import wefax_station.radio.controller as C
+    from wefax_station.radio.port_busy import busy_message, is_busy_error, suspect_programs
+    from wefax_station.sim.fake_rigs import FakeIcom705, FakePortInfo, FakeSerial
+
+    check("Refus Windows reconnu (« Accès refusé », errno 13) ; port absent non confondu",
+          is_busy_error(Exception("could not open port 'COM14': PermissionError(13, 'Accès refusé.', None, 5)"))
+          and is_busy_error(PermissionError(13, "x")) and not is_busy_error(OSError("port COM9 introuvable"))
+          and not is_busy_error(Exception("could not open port 'COM9': FileNotFoundError(2, 'Le fichier spécifié est introuvable.')")))
+    sus = suspect_programs(["svchost.exe", "decodium.exe", "jt9.exe", "rigctld.exe", "Decodium.exe", "python.exe"])
+    msg = busy_message(["COM14", "COM15"], "COM14", sus)
+    check("Suspects nommés d'après les processus ouverts ; message clair, sans « allumez la radio »",
+          sus == ["Decodium", "WSJT-X (décodeur jt9)", "Hamlib rigctld"] and "COM14 est le port qui commandait" in msg
+          and "Decodium" in msg and "reprend seule" in msg and "llumez" not in msg, msg)
+
+    saved = (C.serial.Serial, C.serial.tools.list_ports.comports, set(FakeSerial.BUSY))
+    rig = FakeIcom705()
+    try:
+        C.serial.Serial = FakeSerial
+        FakeSerial.RIGS = {"COM14": rig}
+        FakeSerial.BUSY = {"COM14", "COM15"}
+        ports = [FakePortInfo("COM14", "IC-705 USB Serial Port A", vid=0x0C26),
+                 FakePortInfo("COM15", "IC-705 USB Serial Port B", vid=0x0C26)]
+        C.serial.tools.list_ports.comports = lambda: list(ports)
+        logs = []
+        r = C.UnifiedRadioController(log_callback=logs.append)
+        r.last_good_port = "COM14"
+        ok, port, _b, m = r.auto_detect_port_and_connect("AUTO (Icom puis Yaesu)")
+        opens = sum(1 for x in logs if "stage=open" in x and "CAT_PROBE port=" in x)
+        check("Recherche : ports refusés reconnus, une seule tentative par port et par protocole (plus 4 vitesses)",
+              not ok and r.busy_ports == ["COM14", "COM15"] and port == "COM14" and "occupé" in m and opens <= 6,
+              f"{m} ouvertures={opens}")
+        n_before = len(logs)
+        still = r.busy_ports_unchanged()
+        check("Port toujours tenu : essai d'ouverture seul, sans sonde ni commande au poste",
+              still and not any("CAT_PROBE port=" in x for x in logs[n_before:]) and not rig.tx_seen)
+        FakeSerial.BUSY = set()  # l'autre programme est fermé
+        freed = r.busy_ports_unchanged()
+        ok2, port2, _b2, m2 = r.auto_detect_port_and_connect("AUTO (Icom puis Yaesu)")
+        check("Programme fermé : port libéré vu aussitôt, liaison rétablie sur COM14, retour à la normale",
+              not freed and ok2 and port2 == "COM14" and r.busy_ports == [] and r.last_good_port == "COM14"
+              and not rig.tx_seen and any("CAT_PORT_FREED port=COM14" in x for x in logs), m2)
+        ports.append(FakePortInfo("COM16", "USB Serial"))
+        FakeSerial.BUSY = {"COM14"}
+        r.busy_ports, r._busy_ports_seen = ["COM14"], ["COM14", "COM15"]
+        check("Port apparu ou disparu (poste rebranché) : nouvelle recherche complète",
+              r.busy_ports_unchanged() is False)
+    finally:
+        C.serial.Serial, C.serial.tools.list_ports.comports, FakeSerial.BUSY = saved
+        FakeSerial.RIGS = {}
+
+    # côté application : message unique, pas de « Allumez la radio », reprise automatique
+    events, status = [], []
+    saved_app = (app.log_event, app.show_status, app.call_later, getattr(app, "_busy_ports_reported", None),
+                 getattr(app, "_startup_waiting_radio", False), getattr(app, "_startup_radio_warned", False),
+                 app.radio.busy_ports, app.connection_busy, getattr(app, "_wl_reconnect_hint", False))
+    try:
+        app._wl_reconnect_hint = False  # hors retour de Winlink (cas traité par son propre message)
+        app.log_event = events.append
+        app.show_status = status.append
+        app.call_later = lambda ms, fn: None
+        app._busy_ports_reported = None
+        app._startup_waiting_radio = True
+        app._startup_radio_warned = False
+        app.radio.busy_ports = ["COM14"]
+        app.connection_busy = True
+        for _ in range(3):  # trois échecs successifs (toutes les 15 s)
+            app._connection_done((False, "COM14", 19200, "Port occupé par un autre programme : COM14"))
+        locked = [e for e in events if e.startswith("🔒")]
+        check("Application : avertissement donné une fois (pas toutes les 15 s), jamais « Allumez la radio », "
+              "barre d'état explicite, nouvel essai programmé",
+              len(locked) == 1 and not any("llumez" in e for e in events) and status and "occupé" in status[-1]
+              and app._startup_waiting_radio, f"{events} | {status[-1] if status else ''}")
+    finally:
+        (app.log_event, app.show_status, app.call_later, app._busy_ports_reported, app._startup_waiting_radio,
+         app._startup_radio_warned, app.radio.busy_ports, app.connection_busy, app._wl_reconnect_hint) = saved_app
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5291,6 +5371,7 @@ def main():
             test_2220,
             test_2221,
             test_2222,
+            test_2224,
             test_scan,
             test_ui,
         )
