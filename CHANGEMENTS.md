@@ -1,3 +1,15 @@
+# Version 2.22.3 (04/12/2026) — chute d'eau plus grande dans l'afficheur
+
+F4NMK, 04/12 : « agrandis le waterfall, il y a de la place ». Dans l'afficheur de la façade radioamateur (grand
+écran), la colonne de la station réservait une part fixe de la largeur, bien plus que son texte : place vide
+entre « Northwood (UK) » et la chute d'eau.
+
+* la colonne station prend la largeur de son texte (indicatif et nom) ; la chute d'eau prend tout le reste
+  jusqu'au S-mètre, et toute la hauteur entre les annonciateurs et la ligne du bas (environ 400 px de large au
+  lieu de 315 sur un écran de 1 920 px) ; écran étroit inchangé.
+
+Vérifié : rendu de l'afficheur comparé avant / après, essai de l'interface Qt.
+
 # Version 2.22.2 (04/12/2026) — la carte annoncée est celle de la station écoutée
 
 Signalé par F4NMK le 04/12 à 06:32 UTC : poste sur DDH3 (DWD), l'en-tête annonçait « Northwood — Analyse de

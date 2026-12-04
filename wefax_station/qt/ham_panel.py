@@ -298,9 +298,18 @@ class LcdPanel(QWidget):
             sx = x0 + used + unit_w + pad * 2
             sw = mx - sx - pad * 2
             if inline:  # 2.20.4 — chute d'eau entre la station et le S-mètre (place perdue sur grand écran)
-                st_w = min(sw * 0.42, max(170.0, w * 0.15))
-                self._paint_waterfall(p, QRectF(sx + st_w + pad, y0 + top_h + h * 0.03, sw - st_w - pad,
-                                                mid_h + h * 0.06))
+                # 2.22.3 — F4NMK, 04/12 : « agrandis le waterfall, il y a de la place ». La colonne station prend la
+                # largeur de son texte (indicatif et nom), plus une part fixe de l'écran ; la chute d'eau prend tout
+                # le reste, et toute la hauteur entre les annonciateurs et la ligne du bas.
+                p.setFont(_font(mid_h * 0.44, True))
+                need = QFontMetricsF(p.font()).horizontalAdvance(sid)
+                p.setFont(_font(mid_h * 0.21))
+                need = max(need, QFontMetricsF(p.font()).horizontalAdvance(name)) + pad
+                st_w = min(sw * 0.42, max(90.0, need))
+                wf_top = y0 + top_h + h * 0.015
+                wf_bot = mid_y + mid_h + h * 0.035
+                wf_x = sx + st_w + pad
+                self._paint_waterfall(p, QRectF(wf_x, wf_top, mx - pad - wf_x, wf_bot - wf_top))
                 sw = st_w
             p.setFont(_font(mid_h * 0.44, True))
             p.setPen(AMBER)
