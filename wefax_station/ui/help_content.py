@@ -73,7 +73,7 @@ HELP_TOPICS_25 = {
     ),
     "compilation": (
         "Compilation Windows en exécutable",
-        "Compiler .exe appelle PyInstaller avec l'interpréteur Python qui exécute l'application.\nVoir [[diagnostic|Diagnostic]] et [[archives|Dossiers et fichiers]].",
+        "Compiler .exe ouvre Compiler_Station_WEFAX_PRO_exe.bat (dossier du programme) : environnement à part, guide et logo embarqués, résultat dans dist\\station_wefax_pro_X.Y.Z avec une archive .zip à distribuer.\nVoir [[diagnostic|Diagnostic]] et [[archives|Dossiers et fichiers]].",
     ),
     "diagnostic": (
         "Diagnostic par symptôme",

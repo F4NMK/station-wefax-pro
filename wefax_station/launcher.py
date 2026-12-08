@@ -92,10 +92,21 @@ def _diagnostic_dir():
     return d
 
 
-def _pause():
+def _pause(message=""):
+    """Laisse lire l'erreur : console -> « Entrée pour fermer » ; .exe sans console -> fenêtre Windows (2.22.5)."""
+    if sys.stdin is None or getattr(sys, "frozen", False) and sys.stdout is None:
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                ctypes.windll.user32.MessageBoxW(None, (message or "Erreur au démarrage.")[-1800:],
+                                                 "Station WEFAX PRO", 0x10)
+            except Exception:
+                pass
+        return
     try:
         input("Entrée pour fermer…")
-    except EOFError:
+    except (EOFError, RuntimeError):
         pass
 
 
@@ -112,13 +123,15 @@ def run_qt():
         crash.flush()
         faulthandler.enable(crash, all_threads=True)
     except OSError:
-        faulthandler.enable()
+        if sys.stderr is not None:  # .exe sans console : pas de sortie d'erreur
+            faulthandler.enable()
     try:
         import PySide6
         from PySide6.QtCore import qInstallMessageHandler
     except ImportError as exc:
-        print(f"PySide6 n'est pas installé ou ne se charge pas ({exc}). Commande : python -m pip install PySide6")
-        _pause()
+        msg = f"PySide6 n'est pas installé ou ne se charge pas ({exc}). Commande : python -m pip install PySide6"
+        print(msg)
+        _pause(msg)
         return 1
     if crash is not None:
         crash.write(f"PySide6 {PySide6.__version__}\n")
@@ -144,7 +157,7 @@ def run_qt():
             pass
         print(tb)
         print(f"\nErreur au démarrage de l'interface Qt — copie dans {diag / 'erreur_qt.txt'}")
-        _pause()
+        _pause(f"{tb}\nErreur au démarrage de l'interface Qt — copie dans {diag / 'erreur_qt.txt'}")
         return 1
     if crash is not None:
         crash.write(f"Fin normale (code {rc})\n")

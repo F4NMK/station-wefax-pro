@@ -301,9 +301,16 @@ modification d'un module de traitement du signal, avant de le valider.
 
 ## 9. Compilation en .exe (Windows)
 
-Le bouton « Compiler le .exe » fonctionne comme avant. En ligne de commande :
+Double-cliquer **`Compiler_Station_WEFAX_PRO_exe.bat`** dans le dossier du programme (ou Réglages › Compiler
+en .exe, interface Tkinter, qui ouvre ce même script). Il faut Python 3.13 ou 3.12 et, la première fois,
+Internet.
 
-```
-pip install pyinstaller
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name StationWEFAXPro --paths . station_wefax_pro.py
-```
+* environnement de compilation à part (`.venv_compilation`) : le Python du PC n'est pas modifié ;
+* le .exe ouvre l'interface choisie (Qt par défaut, Tkinter sinon), embarque le guide illustré et le logo ;
+* résultat : `dist\station_wefax_pro_X.Y.Z\StationWEFAXPro.exe` et `dist\station_wefax_pro_X.Y.Z_windows.zip`
+  à distribuer ; l'opérateur décompresse où il veut et lance `StationWEFAXPro.exe` ;
+* données : dossier `StationWEFAXPro` commun, à côté des dossiers de version ; une nouvelle version
+  décompressée au même endroit reprend réglages et profils ;
+* si le dossier contient déjà les données de la version Python, le script propose de les partager avec le
+  .exe (fichier `portable_root_path.txt`, écrit après le .zip : l'archive distribuée reste neutre) ;
+* options : `--sans-zip` (pas d'archive), `--propre` (recrée l'environnement de compilation).

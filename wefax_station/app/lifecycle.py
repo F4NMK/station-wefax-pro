@@ -2,12 +2,11 @@
 
 import subprocess
 import sys
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-from wefax_station.version import LAUNCHER_SCRIPT, PROJECT_ROOT
+from wefax_station.version import PROJECT_ROOT
 
 
 class LifecycleMixin:
@@ -191,47 +190,20 @@ class LifecycleMixin:
 
     # ----------------------------------------------------------- compilation
     def _compile_exe(self):
+        """2.22.5 — ouvre Compiler_Station_WEFAX_PRO_exe.bat dans sa propre fenêtre de commande : une seule façon
+        de compiler (environnement isolé, guide et logo embarqués, dossier de version et archive .zip)."""
+        bat = Path(PROJECT_ROOT) / "Compiler_Station_WEFAX_PRO_exe.bat"
+        if sys.platform != "win32" or not bat.is_file():
+            messagebox.showinfo("Compiler", f"La compilation se fait sous Windows avec :\n{bat}")
+            return
         if not messagebox.askyesno(
             "Compiler",
-            "Compiler cette version avec PyInstaller installé localement ? Le résultat est une base de test, non certifiée.",
+            "Ouvrir la compilation en .exe dans une fenêtre de commande ?\n\nElle installe ses outils dans un "
+            "environnement à part (Internet la première fois) et dure plusieurs minutes. La réception continue.",
         ):
             return
-        source = str(LAUNCHER_SCRIPT)
-        dest = str(Path(self.archive_dir) / "Compilation")
-
-        def worker():
-            cmd = [
-                sys.executable,
-                "-m",
-                "PyInstaller",
-                "--noconfirm",
-                "--clean",
-                "--onedir",
-                "--windowed",
-                "--name",
-                "StationWEFAXPro",
-                "--distpath",
-                dest,
-                "--workpath",
-                dest + "_build",
-                "--specpath",
-                dest + "_spec",
-                "--paths",
-                str(PROJECT_ROOT),
-                source,
-            ]
-            try:
-                result = subprocess.run(
-                    cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
-                )
-                Path(self.archive_dir, "compilation.log").write_text(
-                    result.stdout + result.stderr, encoding="utf-8"
-                )
-                self.log_event(
-                    "Compilation terminee : "
-                    + (dest if result.returncode == 0 else "ECHEC : voir compilation.log")
-                )
-            except Exception as exc:
-                self.log_event("ERREUR compilation : " + repr(exc))
-
-        threading.Thread(target=worker, daemon=True).start()
+        try:
+            subprocess.Popen(["cmd", "/c", "start", "Compilation Station WEFAX PRO", str(bat)], cwd=str(PROJECT_ROOT))
+            self.log_event(f"Compilation lancée dans une fenêtre à part : {bat.name}")
+        except OSError as exc:
+            self.log_event("ERREUR compilation : " + repr(exc))

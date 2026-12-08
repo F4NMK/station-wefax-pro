@@ -1,3 +1,23 @@
+# Version 2.22.5 (08/12/2026) — compilation en .exe par un fichier .bat
+
+* **`Compiler_Station_WEFAX_PRO_exe.bat`** (dossier du programme) : trouve Python 3.13 / 3.12, crée un
+  environnement de compilation à part (`.venv_compilation`, seules les dépendances du programme et
+  PyInstaller), compile le lanceur universel (Qt par défaut, Tkinter sinon) avec le guide illustré, le logo
+  et tous les modules, range le résultat dans `dist\station_wefax_pro_X.Y.Z\StationWEFAXPro.exe` (dossier de
+  version : les données communes `dist\StationWEFAXPro` sont reprises d'une version à l'autre) et fabrique
+  `station_wefax_pro_X.Y.Z_windows.zip` à distribuer. Si le dossier contient déjà les données de la version
+  Python, il propose de les partager (après le .zip, qui reste neutre). Options `--sans-zip`, `--propre` ;
+* le menu Réglages › Compiler en .exe (Tkinter) ouvre ce script dans sa propre fenêtre au lieu d'une
+  ancienne commande PyInstaller (interface Tkinter seule, sans guide ni logo) ;
+* .exe sans console : une erreur de démarrage s'affiche dans une fenêtre Windows au lieu de planter sur
+  « Entrée pour fermer » ;
+* dossiers `dist`, `compilation`, `.venv_compilation` exclus du dépôt.
+
+Vérifié : compilation réelle PyInstaller 6.22 avec les mêmes options (sous Linux, faute de Windows ici),
+programme compilé lancé : interface Qt prête, données créées à côté du dossier de version, guide et logo
+présents, recherche du poste active. Le .bat lui-même n'a pas pu être exécuté ici (pas de Windows) :
+structure contrôlée, à valider par une première compilation sur PC.
+
 # Version 2.22.4 (04/12/2026) — port du poste tenu par un autre programme : diagnostic et reprise automatique
 
 F4NMK, 04/12 : « j'ai installé un programme et depuis je ne peux plus me connecter ». Journal : jusqu'à

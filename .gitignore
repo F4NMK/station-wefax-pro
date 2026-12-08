@@ -4,3 +4,7 @@ __pycache__/
 *.bat
 !Lancer_Station_WEFAX_PRO.bat
 StationWEFAXPro/
+!Compiler_Station_WEFAX_PRO_exe.bat
+dist/
+compilation/
+.venv_compilation/
