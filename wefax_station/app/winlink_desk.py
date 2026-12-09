@@ -378,7 +378,6 @@ class WinlinkDeskMixin:
     def _wl_finish(self):
         self.winlink_session_end()
         new = getattr(self, "_wl_last_new_gribs", [])
-        arb = getattr(self, "hybrid_arbiter", None)
         qth = self.winlink_qth()
         sec = self.winlink_grib_section(qth, 150) if new else None
         if sec:
@@ -448,8 +447,8 @@ class WinlinkDeskMixin:
 
     def _wl_show_request(self):
         d = self._wl_dialog("Demander une prévision GRIB à Saildocs", 820, 560)
-        zone = self.analysis_zone() if hasattr(self, "analysis_zone") else None
-        arb = getattr(self, "hybrid_arbiter", None)
+        if hasattr(self, "analysis_zone"):
+            self.analysis_zone()
         qth = self.winlink_qth()
         box = tk.Frame(d, bg=BG)
         box.pack(fill="x", padx=10, pady=8)
@@ -536,7 +535,6 @@ class WinlinkDeskMixin:
         txt.pack(fill="both", expand=True, padx=10, pady=10)
         self.winlink_poll_gribs(quiet=False)
         files = sorted(self.winlink_grib_dir().glob("*.grb"), key=lambda p: p.name, reverse=True)
-        arb = getattr(self, "hybrid_arbiter", None)
         qth = self.winlink_qth()
         sec = self.winlink_grib_section(qth, 150, now=datetime.now(timezone.utc))
         parts = []

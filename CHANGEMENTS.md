@@ -1,3 +1,27 @@
+# Version 2.23.1 (09/12/2026) — corrections de la revue appliquées
+
+Suite donnée point par point : `docs/REVUE_2.23.md`, § 5. Rien n'a été changé sans mesure avant / après sur
+le même banc.
+
+* **RTTY sous flutter (fading rapide)** : pour chaque polarité, un second décodeur lit la décision par
+  rapport (m−s)/(m+s), insensible au niveau ; il n'est choisi que si le décodeur habituel (ATC) lit moins de
+  75 % de caractères valides. CER : flutter 12 dB 45,8 → 31,1 % ; 20 dB 41,4 → 27,2 % ; fadings, QRN,
+  SNR faibles inchangés ; bruit seul : toujours 0 caractère. NAVTEX inchangé ;
+* **mots tombés dans la rangée des chiffres** (LTRS perdu : « )92 » au lieu de « LOW ») remis en lettres pour
+  la lecture et la traduction, seulement si le mot obtenu est du vocabulaire météo ; texte brut jamais
+  modifié ; nombres, positions et indicatifs jamais touchés ;
+* **APRS météo VHF (nouveau, hors réception en direct)** : paquet `aprs/` (démodulateur AFSK 1 200 Bd,
+  trames AX.25 contrôlées par CRC, relevés météo en unités métriques) et outil
+  `outils/decoder_aprs.py ENREGISTREMENT.wav` ;
+* **test rapide** `outils/test_rapide.py` (16 vérifications en 5 s, sans fenêtre ni poste) à lancer après
+  chaque modification ; autotest : tests 2231 et 2232 ;
+* analyse statique : 23 remarques (imports et variables inutilisés) → 0 ;
+* WEFAX START / STOP : mesuré sur les décisions (et non plus les lignes) : 12 / 12 jusqu'à SNR −4 dB et en
+  fading moyen 6 dB ; laissé tel quel. Le chiffre « STOP 5 sur 10 » du rapport 2.23.0 comptait des lignes.
+
+Non fait : NAVTEX choisi selon la position (lettres et horaires des stations non vérifiables ici : liste
+officielle nécessaire) ; couleurs Qt écrites en dur (changement visuel non vérifiable sans écran Windows).
+
 # Version 2.23.0 (09/12/2026) — revue : réception plus robuste, décodage plus léger, interface Qt modernisée
 
 Revue complète demandée par F4NMK (optimisation, robustesse WEFAX / RTTY, autres sources radio, interface).

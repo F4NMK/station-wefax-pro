@@ -763,7 +763,7 @@ def test_night_1711(app, root):
     from datetime import datetime, timedelta, timezone
     from pathlib import Path
 
-    from wefax_station.hybrid.scheduler import ReceptionScheduler, RttyItem, ScheduleState, rtty_items
+    from wefax_station.hybrid.scheduler import ReceptionScheduler, ScheduleState, rtty_items
     from wefax_station.weather import dossier as D
     from wefax_station.weather.plain_language import DEFAULT_QTH, interpret, parse_area_forecasts, plain_report
     from wefax_station.weather.rtty_repair import repair_bulletin, repair_line
@@ -1046,7 +1046,6 @@ def test_288(app, root):
     check("Liste des cartes son relue à chaque recherche automatique", bool(refreshed))
     # câble arraché pendant l'écoute, puis rebranché
     starts = []
-    orig_start = StationWefaxApp._startup_cat_autostart
     app._startup_cat_autostart = lambda: starts.append(1)
     app.audio_live_connected = True
     app.last_audio_callback = time.monotonic() - 10
@@ -1589,7 +1588,7 @@ def test_290(app, root):
     print("2.9.0 Corrections (À propos, vue directe, veille spectrale, programme DWD, priorités, affichage)")
     import ast
     import time as _t
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
 
     from wefax_station.core import schedules as S
     from wefax_station.hybrid.scheduler import ReceptionScheduler, RttyItem, ScheduleState
@@ -3146,7 +3145,7 @@ def test_2110(app, root):
 
     print("2.11.0 Bulletin synthétique, traduction, fiabilité des cartes, scan, dossiers")
     import tempfile
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
 
     import numpy as np
 
@@ -4998,7 +4997,7 @@ def test_2220(app, root):
     op = {"time": now - timedelta(minutes=30), "bft": 6, "dir": "nord-ouest", "tendency_hpa": -4.5}
     ol = O.build_outlook(now=now, qth=qth, points=[near, far], operator=op)
     by = {x["h"]: x for x in ol["cells"]}
-    c0, c3, c9 = by[0]["cell"], by[3]["cell"], by[9]["cell"]
+    c0, c9 = by[0]["cell"], by[9]["cell"]
     check("Frise : votre observation fait « maintenant », la baisse rapide de pression ajoute une force ensuite",
           c0["bft_mid"] == 6 and 290 <= c0["deg"] <= 340 and "renforcement probable" in " ".join(by[3]["notes"])
           and c9["bft_hi"] >= 8 and "averses" in c9["wx"], f"{c0['bft_mid']} {c0['deg']} {by[3]['notes']} {c9}")
@@ -5310,6 +5309,72 @@ def test_2230(app, root):
           f"{len(junk)} caractère(s), centre {dec.center_hz:.1f} Hz")
 
 
+def test_2231(app, root):
+    """2.23.1 — RTTY sous flutter (décision par rapport en secours de l'ATC), inversion lettres / chiffres."""
+    print("2.23.1 — RTTY sous fading rapide ; mots tombés dans la rangée des chiffres remis en lettres")
+    from wefax_station.rtty.decoder import RTTYITA2Decoder
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.metrics import cer
+    from wefax_station.sim.signals import rtty_signal
+    from wefax_station.weather.marine_translate import translate_bulletin
+    from wefax_station.weather.rtty_repair import _F2L, fix_shifted_words
+
+    fs = 44100
+    msg = "ZCZC FQXX60 EDZW 141200\nSEEWETTERBERICHT 33560 41/98 12345 NNNN\n" * 2
+    rates = []
+    for seed in (3, 4, 5):
+        y = apply_channel(rtty_signal(msg, fs), fs, seed=seed, snr_db=20, fading="flutter")
+        dec = RTTYITA2Decoder(sample_rate=fs, baud=50, shift_hz=450, center_hz=1900, protocol="RTTY_ITA2")
+        ring, text = np.zeros(int(0.6 * fs)), ""
+        for i in range(0, len(y), 8000):
+            blk = y[i:i + 8000]
+            ring = np.concatenate([ring, blk])[-len(ring):]
+            text += dec.feed_audio(blk, ring_buffer_2s=ring)[0]
+        rates.append(cer(msg.replace("\n", " "), text.replace("\n", " ")))
+    check("RTTY flutter 20 dB : moins de caractères perdus", np.mean(rates) < 0.33,
+          f"CER {np.mean(rates) * 100:.1f} % (41 % en 2.23.0)")
+    l2f = {v: k for k, v in _F2L.items()}
+    figs = lambda w: "".join(l2f.get(c, c) for c in w)  # noqa: E731
+    ok = "GENERAL SYNOPSIS:\nLOW 1002 MOVING EAST. GALE WARNING FOR LION.\n"
+    bad = "GENERAL SYNOPSIS:\n" + figs("LOW") + " 1002 MOVING EAST. " + figs("GALE") + " " + figs("WARNING") + " FOR LION.\n"
+    check("Situation générale : mots décalés réparés pour la traduction", translate_bulletin(bad) == translate_bulletin(ok))
+    keep = "ZCZC FQXX60 EDZW 141200\n33560 41/98 12345 NNNN\n12.5 N 3.4 E ( 1012 HPA ) DDH47 1200Z 4-5, 7."
+    check("Nombres, positions, groupes et indicatifs jamais modifiés", fix_shifted_words(keep) == (keep, 0))
+
+
+def test_2232(app, root):
+    """2.23.1 — module APRS météo (hors réception en direct) : démodulation AFSK et lecture des relevés."""
+    print("2.23.1 — APRS météo : trames AFSK 1 200 Bd et relevés convertis en unités métriques")
+    from wefax_station.aprs.afsk import AfskDemodulator
+    from wefax_station.aprs.ax25 import encode_frame, frame_to_raw_bits, parse_frame
+    from wefax_station.aprs.wx import parse_weather, summary_fr
+    from wefax_station.sim.signals import fm_from_frequency
+
+    fs = 48000
+    info = "!4334.50N/00702.10E_220/008g015t059r000p012P005h78b10123"
+    raw = np.asarray(frame_to_raw_bits(encode_frame("F4XYZ-13", "APRS", info, ("WIDE1-1",))))
+    spb = fs / 1200.0
+    idx = np.minimum((np.arange(int(len(raw) * spb)) / spb).astype(int), len(raw) - 1)
+    x = np.concatenate([np.zeros(fs // 4), fm_from_frequency(np.where(raw[idx] == 1, 1200.0, 2200.0), fs),
+                        np.zeros(fs // 4)])
+    got = []
+    dem = AfskDemodulator(fs)
+    for i in range(0, len(x), 4096):
+        got += dem.process(x[i:i + 4096])
+    check("2232 trame APRS décodée une seule fois", len(got) == 1 and got[0]["info"] == info)
+    rep = parse_weather(got[0]) if got else None
+    check("2232 relevé météo lu", bool(rep) and rep["pressure_hpa"] == 1012.3 and rep["temp_c"] == 15.0,
+          summary_fr(rep, (43.6, 7.1)) if rep else "")
+    cmp = parse_weather({"info": "=/5L!!<*e7_7P[g005t077b09900", "source": "X"})
+    check("2232 position compressée (exemple de la spécification)",
+          bool(cmp) and abs(cmp["lat"] - 49.5) < 1e-6 and cmp["wind_dir_deg"] == 88 and cmp["wind_kt"] == 36.2)
+    check("2232 trames non météo ignorées",
+          all(parse_weather({"info": s}) is None for s in ("", ">status", "!4903.50N/07201.75W>x", "_garbage")))
+    check("2232 CRC faux rejeté", parse_frame(b"\x00" * 20) is None)
+    check("2232 entrée vide ou invalide sans erreur",
+          dem.process(np.zeros(0)) == [] and dem.process(np.array([np.nan, 1.0])) == [])
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5430,6 +5495,8 @@ def main():
             test_2222,
             test_2224,
             test_2230,
+            test_2231,
+            test_2232,
             test_scan,
             test_ui,
         )

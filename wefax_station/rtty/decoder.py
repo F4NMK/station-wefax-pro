@@ -107,6 +107,16 @@ class RTTYITA2Decoder:
         self.cached_q_eval = None
         self.reset()
 
+    RATIO_SUFFIX = "/R"
+    BRANCH_HYST = 0.15  # avance de trames valides exigée pour changer de polarité
+    RATIO_ONLY_BELOW = 0.75  # trames valides de l'ATC en dessous desquelles le rapport peut prendre la main
+    DECISION_HYST = 0.08  # même polarité, ATC <-> rapport (banc : flutter 32 -> 27 %, -5 dB 3,4 -> 2,2 %)
+
+    @classmethod
+    def polarity_name(cls, key):
+        """Polarité d'une branche (« NORM », « INV » ou « SITOR »), sans le mode de décision."""
+        return str(key).split(cls.RATIO_SUFFIX)[0]
+
     @property
     def is_navtex(self):
         return "NAVTEX" in self.protocol or "SITOR" in self.protocol
@@ -150,14 +160,17 @@ class RTTYITA2Decoder:
         self.fsk = FSKDemodulator(self.fs, self.baud, self.shift_hz, self.center_hz)
         if self.is_navtex:
             self.branches = {"SITOR": SitorBDecoder()}
-        elif self.auto_polarity:
-            self.branches = {
-                "NORM": ITA2AsyncDecoder(1.0, self.unshift_on_space),
-                "INV": ITA2AsyncDecoder(-1.0, self.unshift_on_space),
-            }
         else:
-            key = "INV" if self.inverted else "NORM"
-            self.branches = {key: ITA2AsyncDecoder(-1.0 if self.inverted else 1.0, self.unshift_on_space)}
+            # 2.23.1 — chaque polarité est décodée deux fois : décision ATC (suivi des crêtes, la meilleure en fading
+            # sélectif) et décision par rapport des voies (suffixe RATIO_SUFFIX, la meilleure en flutter). La branche
+            # qui donne le plus de trames valides est retenue, comme pour la polarité.
+            pols = (("NORM", 1.0), ("INV", -1.0)) if self.auto_polarity else (
+                (("INV", -1.0),) if self.inverted else (("NORM", 1.0),))
+            self.branches = {}
+            for key, pol in pols:
+                self.branches[key] = ITA2AsyncDecoder(pol, self.unshift_on_space)
+            for key, pol in pols:
+                self.branches[key + self.RATIO_SUFFIX] = ITA2AsyncDecoder(pol, self.unshift_on_space)
         self.selected = next(iter(self.branches))
         self.preroll = {k: [] for k in self.branches}
         self.squelch_open = False
@@ -399,16 +412,24 @@ class RTTYITA2Decoder:
             return "", self.last_metrics
         q = self._quality(ring_buffer_2s)
         d, _amp = self.fsk.process(x - np.mean(x))
-        decoded = {k: br.feed(d) for k, br in self.branches.items()}
+        r = self.fsk.last_ratio
+        decoded = {k: br.feed(r if k.endswith(self.RATIO_SUFFIX) else d) for k, br in self.branches.items()}
         # sélection de branche (polarité) par taux de trames valides, avec hystérésis
         if len(self.branches) > 1:
             best = max(self.branches, key=lambda k: self.branches[k].valid_ema)
+            # changer de décision (même polarité) est sans conséquence ; changer de polarité demande plus de preuves
+            same_pol = self.polarity_name(best) == self.polarity_name(self.selected)
+            margin = self.DECISION_HYST if same_pol else self.BRANCH_HYST
+            # l'ATC reste la décision de référence : on ne la quitte pour le rapport que si elle décode mal
+            leave_atc = best.endswith(self.RATIO_SUFFIX) and not self.selected.endswith(self.RATIO_SUFFIX)
+            if leave_atc and self.branches[self.selected].valid_ema >= self.RATIO_ONLY_BELOW:
+                best = self.selected
             if (
                 best != self.selected
-                and self.branches[best].valid_ema > self.branches[self.selected].valid_ema + 0.15
+                and self.branches[best].valid_ema > self.branches[self.selected].valid_ema + margin
             ):
                 self.selected = best
-        self.effective_polarity = self.selected + (" (Auto)" if len(self.branches) > 1 else "")
+        self.effective_polarity = self.polarity_name(self.selected) + (" (Auto)" if self.auto_polarity and not self.is_navtex else "")
         br = self.branches[self.selected]
         validity = br.valid_ema
         if not self.is_navtex:
@@ -463,7 +484,7 @@ class RTTYITA2Decoder:
             "center_hz": round(self.center_hz, 1),
             "f_mark_hz": round(self.center_hz + 0.5 * self.shift_hz, 1),
             "f_space_hz": round(self.center_hz - 0.5 * self.shift_hz, 1),
-            "inverted": self.selected == "INV",
+            "inverted": self.polarity_name(self.selected) == "INV",
             "polarity_used": getattr(self, "effective_polarity", "Auto"),
             "signal_compatible": bool(getattr(self, "squelch_open", False)),
             "bit_clock_locked": bool(getattr(self, "squelch_open", False) and validity >= 0.7),

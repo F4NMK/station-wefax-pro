@@ -4,7 +4,6 @@
 Usage : xvfb-run -a -s "-screen 0 1600x900x24" python outils/captures.py DOSSIER_SORTIE [image_de_carte.png]
 L'application s'ouvre dans un dossier de données temporaire (mêmes protections que l'autotest).
 """
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -149,7 +148,6 @@ def main():
         ("13_sources", lambda: app.show_sources_window(refresh=False)),
         ("14_correction_geometrie", app._geometry_dialog),
     ]
-    real_launch = getattr(app, "_wl_launch_express", None)
     for name, opener in windows:
         before = set(root.winfo_children())
         try:

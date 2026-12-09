@@ -116,6 +116,8 @@ l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`
 | `rtty/sitorb.py` | Décodeur NAVTEX SITOR-B (horloge, 4B/3Y, DX/RX, ZCZC…NNNN, doublons) | nouveau (2.7) |
 | `rtty/codes.py` | Tables ITA2 et CCIR 476 (source unique) | nouveau (2.7) |
 | `rtty/segmenter.py`, `translator.py` | Découpage des bulletins, traduction hors ligne | hf_bulletins |
+| `weather/rtty_repair.py` (`fix_shifted_words`) | Mots tombés dans la rangée des chiffres (LTRS perdu) remis en lettres pour la lecture et la traduction, seulement si le mot obtenu est du vocabulaire météo ; texte brut jamais modifié | 2.23.1 |
+| `aprs/afsk.py`, `ax25.py`, `wx.py` | APRS météo VHF : démodulateur AFSK 1 200 Bd (trois poids du 2 200 Hz, horloge par passages par zéro), trames AX.25 (CRC), relevés météo APRS 1.01 en unités métriques ; hors réception en direct (outil `outils/decoder_aprs.py`) | nouveau (2.23.1) |
 | `hybrid/scheduler.py` | Ordonnancement WEFAX / RTTY / NAVTEX : programmes RTTY réels du DWD, créneaux NAVTEX, décisions (dont carte prioritaire contre bulletin, 2.9.0), table de propagation, nettoyage de la boucle de service | nouveau (2.8) |
 | `hybrid/planner.py`, `arbiter.py`, `window.py` | Planification, arbitre WEFAX/RTTY, fenêtre téléscripteur | hf_bulletins |
 | `hybrid/official_sources.py` | 2.9.2 — sources officielles : téléchargement borné, PDF, comparaison, programmes acceptés | — |

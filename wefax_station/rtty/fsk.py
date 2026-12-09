@@ -42,6 +42,7 @@ class FSKDemodulator:
         self.snr_s_db = 0.0
         self.hist_m = np.zeros(0)
         self.hist_s = np.zeros(0)
+        self.last_ratio = np.zeros(0)
 
     @property
     def f_mark(self):
@@ -80,6 +81,10 @@ class FSKDemodulator:
         keep = int(2.0 * SPS * self.baud)
         self.hist_m = np.concatenate([self.hist_m, m])[-keep:]
         self.hist_s = np.concatenate([self.hist_s, s])[-keep:]
+        # 2.23.1 — seconde décision, par rapport des deux voies : insensible à un fading rapide qui éteint les deux
+        # tonalités ensemble (flutter), là où l'ATC, qui suit les crêtes, prend du retard. Le décodeur RTTY la fait
+        # tourner à côté de l'ATC et garde celle qui donne le plus de trames valides.
+        self.last_ratio = (m - s) / (m + s + 1e-12)
         return self._atc(m, s), np.maximum(m, s)
 
     def _boxcar(self, v, tail):

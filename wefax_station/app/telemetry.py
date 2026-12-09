@@ -1,7 +1,6 @@
 """Indicateurs du bandeau : spectre BF, bargraphes de qualité, horaires UTC."""
 
 import math
-import time
 from datetime import datetime, timezone
 import numpy as np
 from wefax_station.core.schedules import (
@@ -9,9 +8,7 @@ from wefax_station.core.schedules import (
     next_schedule25,
     schedule_pair,
 )
-from wefax_station.dsp.scan_diagnostics import assess_scan_audio
 from wefax_station.ui.theme import UITheme
-from wefax_station.weather.reliability import WeatherReliabilityEstimator
 import tkinter.font as tkfont
 
 

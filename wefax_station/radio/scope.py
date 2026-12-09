@@ -142,7 +142,7 @@ class SweepAssembler:
         for fr in stream.feed(raw):
             if len(fr) < 4:
                 continue
-            dst, src, payload = fr[0], fr[1], fr[2:]
+            src, payload = fr[1], fr[2:]
             if src == 0xE0 or (radio_addr is not None and src != radio_addr):
                 continue
             if self.feed_payload(payload):

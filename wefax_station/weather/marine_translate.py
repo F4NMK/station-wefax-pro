@@ -18,6 +18,12 @@ import re
 from wefax_station.weather.rtty_parse import _LINE, _POINT, DAYS, WX, _dir_fr
 from wefax_station.weather import marine_translate_de as _DE
 
+
+def _fix_shift(text):
+    from wefax_station.weather.rtty_repair import fix_shifted_words
+
+    return fix_shifted_words(text)[0]
+
 # ------------------------------------------------------------------------------ mers et zones
 # anglais -> (nom français, forme avec « de », forme avec « en / dans »)
 SEAS = {
@@ -929,6 +935,7 @@ _SECTION_START = _TITLE_START + ("WETTERLAGE", "VORHERSAGE", "AUSSICHTEN", "GENE
 
 def translate_bulletin(text):
     """Bulletin complet en français : prose traduite par paragraphes, tableaux réécrits ligne à ligne."""
+    text = _fix_shift(text)  # 2.23.1 — mots tombés dans la rangée des chiffres (la copie brute n'est pas touchée)
     lines = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
     out, para = [], []
     # 2.14.6 — langue décidée par paragraphe (les bulletins du programme 1 mêlent avis anglais et avis côtiers
@@ -999,7 +1006,7 @@ def synopsis_paragraphs(text, limit=2):
 
     Retourne une liste de textes précédés de leur date d'émission quand elle est lisible.
     """
-    src = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    src = _fix_shift(text or "").replace("\r\n", "\n").replace("\r", "\n")
     found = []
     for m in re.finditer(r"(?:GENERAL SYNOP(?:TIC SITUATION|SIS)|WETTERLAGE)[^\n]*\n", src.upper()):
         body = []

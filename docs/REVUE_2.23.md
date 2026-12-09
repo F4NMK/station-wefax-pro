@@ -1,4 +1,6 @@
-# Revue de Station WEFAX Pro — décembre 2026 (version 2.23.0)
+# Revue de Station WEFAX Pro — décembre 2026 (versions 2.23.0 et 2.23.1)
+
+La suite donnée à chaque point (version 2.23.1) est au § 5.
 
 Objet : revoir le code (optimisation, performances), durcir la réception des cartes WEFAX et des bulletins
 RTTY / NAVTEX, recenser les autres sources radio de cartes, d'images et de données météo, et moderniser
@@ -108,6 +110,9 @@ Deux causes, corrigées :
 2. **WEFAX sous fading moyen (12 dB)** : START reconnu sur 7,3 lignes sur 10, STOP sur 5 sur 10. La règle
    « 2 STOP sur 4 lignes » et la détection sur l'image (2.15.1) rattrapent la plupart des cas. Piste :
    additionner l'amplitude de la raie sur 2 à 3 lignes avant de décider.
+   *Correction (2.23.1)* : ces chiffres comptaient les **lignes** où la raie dépasse le seuil, pas les
+   **décisions** START / STOP. Les décisions, mesurées au § 5, sont confirmées 12 fois sur 12 jusqu'à
+   SNR −4 dB et en fading moyen 6 dB.
 3. **Inversion lettres / chiffres ITA2** : un caractère LTRS ou FIGS perdu fausse tout le mot suivant
    (« SEEWETTERBERICHT » devient « 33235934?348:# »). `weather/rtty_repair.py` répare les tableaux de
    prévisions du DWD, mais pas le texte libre. Piste : choisir le décalage le plus probable par mot, avec un
@@ -200,3 +205,106 @@ pas d'une consultation des programmes à jour.
 * `outils/essai_qt.py` : interface Qt complète, relecture d'une carte, aucune erreur de boucle.
 * Captures des fenêtres (principale, réglages, stations, bulletin) avec le nouveau thème.
 * Non vérifié : réception réelle sur l'air, PC Windows, présentation « radioamateur » sur grand écran.
+
+---
+
+## 5. Suite donnée : version 2.23.1
+
+Règle suivie : ne rien changer qui ne soit mesuré sur le banc, avec le même canal et les mêmes tirages
+avant et après, et ne pas toucher à ce qui ne peut pas être vérifié ici.
+
+| point (§ 2) | suite | résultat |
+|---|---|---|
+| 1. RTTY sous flutter | **appliqué** | voir 5.1 |
+| 2. WEFAX START / STOP sous fading | **mesuré, laissé tel quel** | voir 5.2 |
+| 3. Inversion lettres / chiffres | **appliqué** | voir 5.3 |
+| 4–5. Deux interfaces, gros modules | non traité | chantiers de fond, hors d'une version corrective |
+| 6. Autotest trop long | **appliqué** | `outils/test_rapide.py` : 16 vérifications en 5 s |
+| 7. Couleurs en dur dans Qt | non traité | changement visuel dans de nombreuses fenêtres, non vérifiable sans écran Windows |
+| 8. Analyse statique | **appliqué** | ruff (erreurs réelles) : 23 remarques → 0 |
+| § 3.4-1 NAVTEX selon la position | **bloqué** | voir 5.4 |
+| § 3.4-2 APRS météo | **appliqué (hors réception en direct)** | voir 5.5 |
+
+### 5.1 RTTY sous flutter : deux décisions par polarité
+
+L'ATC (correction automatique de seuil) suit mal une enveloppe qui varie dix fois par seconde. Le décodeur
+RTTY fait désormais tourner, pour chaque polarité, **deux décodeurs** : l'un sur la décision ATC (inchangée),
+l'autre sur la décision par rapport `(m−s)/(m+s)`, insensible au niveau. Le choix entre eux se fait, comme
+avant entre NORM et INV, sur la proportion de caractères bien formés, avec deux garde-fous :
+
+* on ne quitte une branche ATC pour une branche « rapport » que si la branche ATC lit moins de 75 % de
+  caractères valides (en fading sélectif, où le rapport est mauvais, l'ATC reste choisie) ;
+* hystérésis de 0,08 entre décisions d'une même polarité, 0,15 entre polarités (inchangée).
+
+CER RTTY, mêmes 5 tirages :
+
+| cas | 2.23.0 | 2.23.1 |
+|---|---|---|
+| flutter 12 dB | 45,8 % | **31,1 %** |
+| flutter 20 dB | 41,4 % | **27,2 %** |
+| SNR −5 dB | 4,1 % | 3,8 % |
+| fading fort 12 dB / 8 dB, fading moyen 5 dB, QRN 3 dB | 2,0 / 5,5 / 0,3 / 7,8 % | identiques |
+| bruit seul, 10 min | 0 caractère | 0 caractère |
+
+Polarité inversée toujours détectée ; en polarité manuelle, seules les deux branches de cette polarité
+tournent. CPU RTTY : 4,2 % d'un cœur. NAVTEX inchangé (le SITOR-B n'était pas concerné).
+
+### 5.2 WEFAX START / STOP : pas de changement
+
+Mesure des **décisions** (et non plus des lignes) sur 12 cartes par condition : START et STOP confirmés
+12 / 12 de SNR 10 dB à −4 dB, en QRN et en fading moyen jusqu'à 6 dB. Quelques manques apparaissent
+seulement à 1–2 dB avec fading, où la carte est de toute façon illisible et où la détection de fin sur
+l'image prend le relais. Cumuler la raie sur plusieurs lignes aurait surtout augmenté le risque de fausse fin
+de carte : le détecteur est laissé tel quel.
+
+### 5.3 Mots tombés dans la rangée des chiffres
+
+`weather/rtty_repair.fix_shifted_words` remet un mot en lettres seulement si :
+il contient un signe qui n'existe qu'en chiffres (`' $ ! & # ( ) ? + =`), tous ses caractères sont de la
+rangée des chiffres, et le mot obtenu fait partie du vocabulaire météo de l'application (mots des tables de
+traduction françaises et allemandes, points géographiques connus). Exemples : `)92` → `LOW`, `&-)3` → `GALE`.
+
+* Appliqué à la lecture (situation générale) et à la traduction ; **le texte brut enregistré n'est jamais
+  modifié**.
+* Nombres, positions, groupes chiffrés, indicatifs et heures : jamais touchés (aucun mot modifié dans les
+  516 textes de l'autotest).
+
+### 5.4 NAVTEX selon la position : bloqué
+
+Le choix automatique demande, pour chaque station (Corsen, Niton, Oostende, Tarifa, Valencia, Cagliari,
+Roma…), sa lettre d'identification B1 et les heures de ses émissions météo. Ces données n'ont pas pu être
+vérifiées ici (sources officielles inaccessibles depuis l'environnement de développement), et une lettre
+ou une heure fausse ferait manquer les avis de coup de vent sans que l'opérateur s'en aperçoive. Elles ne
+sont donc pas saisies de mémoire. Pour avancer : fournir la liste officielle (ALRS vol. 3, publication du
+SHOM, liste GISIS de l'OMI) ou autoriser l'accès réseau à ces sources.
+
+### 5.5 APRS météo (VHF 144,800 MHz)
+
+Nouveau paquet `wefax_station/aprs/` :
+
+* `afsk.py` : démodulateur AFSK 1 200 Bd. Filtres adaptés sur 1 200 et 2 200 Hz, décision sur le rapport
+  `(M − g·S) / (M + g·S)` (indépendante du niveau), trois poids g du 2 200 Hz en parallèle (1 ; 1,6 ; 0,6)
+  contre la désaccentuation ou la préaccentuation des récepteurs FM, horloge retrouvée sur les passages
+  par zéro.
+* `ax25.py` : trames HDLC / AX.25 (NRZI, bits de bourrage, CRC-16 X.25 ; une trame au CRC faux est rejetée).
+* `wx.py` : relevés météo APRS 1.01 (position en clair ou compressée, horodatés ou non, sans position),
+  convertis en nœuds, °C, hPa et mm ; valeurs physiquement impossibles écartées ; résumé en une ligne.
+
+Banc (trames simulées, désaccentuation FM, bruit) : 40 / 40 trames à 48 kHz jusqu'au plus faible niveau
+essayé, 36 / 40 à 22 kHz au même niveau ; horloge décalée de ±3 000 ppm, désaccentuation forte,
+préaccentuation, blocs de 1 à 48 000 échantillons : 30 / 30. Bruit seul pendant 10 min : aucune trame.
+CPU : environ 1 % d'un cœur.
+
+Le module **n'est pas branché sur la réception en direct** : cela demande un récepteur VHF dédié (ou un
+partage du poste avec la HF), une entrée audio supplémentaire et des essais sur l'air. Il s'essaie sur un
+enregistrement : `python outils/decoder_aprs.py ENREGISTREMENT.wav [--qth LAT LON] [--toutes]`.
+
+### 5.6 Vérifications de la 2.23.1
+
+* `outils/test_rapide.py` : 16 / 16 (WEFAX, RTTY, NAVTEX, inversion lettres / chiffres, APRS).
+* Autotest complet : **375 / 376** (nouveaux tests 2231 et 2232) ; seul échec, la carte son absente du
+  conteneur, comme en 2.23.0.
+* Bancs HF : WEFAX et NAVTEX identiques à la 2.23.0 ; RTTY identique sauf flutter 12 dB 43,8 → 32,6 %.
+* `outils/essai_qt.py` : interface Qt complète, relecture d'une carte, aucune erreur de boucle.
+* Analyse statique (ruff, erreurs réelles) : aucune remarque ; aucun module « validé terrain » modifié.
+* Non vérifié : réception réelle sur l'air, PC Windows.
