@@ -5298,7 +5298,7 @@ def test_2230(app, root):
         ref = msg.replace("\n", " ")
         rate = cer(ref, text.replace("\r", "").replace("\n", " "))
         check(f"{name} : texte lu (accord corrigé seul)", rate <= limit and abs(dec.center_hz - cfg["center_hz"] - off) < 8,
-              f"CER {rate * 100:.1f} % (≈ 100 % avant 2.23.0), centre {dec.center_hz:.1f} Hz")
+              f"CER {rate * 100:.1f} % ({'97' if cfg['baud'] == 50 else '33'} % avant 2.23.0), centre {dec.center_hz:.1f} Hz")
     noise = np.random.default_rng(0).normal(0, 0.3, fs * 20)
     dec = RTTYITA2Decoder(sample_rate=fs, baud=50, shift_hz=450, center_hz=1900, protocol="RTTY_ITA2")
     ring, junk = np.zeros(int(0.6 * fs)), ""

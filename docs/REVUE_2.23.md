@@ -132,10 +132,9 @@ Deux causes, corrigées :
 
 ### Environnement de test (cloud, pas de Windows)
 
-Deux vérifications de l'autotest échouent ici avant comme après les changements : la relecture de la
-liste des cartes son (pas de carte son dans le conteneur) et l'essai Qt lancé depuis l'autotest Tkinter
-(`IndexError`, propre au conteneur sans écran). Lancé seul, l'essai Qt (`outils/essai_qt.py`) passe. Ces
-deux points sont à revérifier sur le PC de la station.
+Autotest complet : **366 / 367** vérifications conformes (8 min 46 s). La seule vérification en échec,
+la relecture de la liste des cartes son, échouait déjà avant les changements : le conteneur n'a pas de
+carte son. Elle est à revérifier sur le PC de la station.
 
 ---
 
