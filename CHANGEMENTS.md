@@ -1,3 +1,31 @@
+# Version 2.23.0 (09/12/2026) — revue : réception plus robuste, décodage plus léger, interface Qt modernisée
+
+Revue complète demandée par F4NMK (optimisation, robustesse WEFAX / RTTY, autres sources radio, interface).
+Rapport détaillé, mesures et sources radio recensées : `docs/REVUE_2.23.md`.
+
+* **WEFAX : strie verticale en début de ligne supprimée.** La phase de l'oscillateur local sautait à chaque
+  pas d'AFC (et une fois par heure) : une vingtaine de pixels abîmés en début de ligne (écart-type 24 → 0,15
+  niveau de gris sur une teinte unie). Banc : SNR 10 dB 0,865 → 0,885 ; QRN 0,891 → 0,907 ; accord +40 Hz
+  0,919 → 0,935 ; autres cas inchangés ;
+* **RTTY et NAVTEX : accord retrouvé seul jusqu'à ±250 Hz** (squelch fermé ; deux mesures concordantes
+  exigées ; une tonalité seule ne déplace rien). CER à 5 dB : RTTY +45 Hz 84 % → 3,6 % ; +60 Hz 97 % →
+  1,0 % ; −90 Hz 100 % → 3,6 % ; NAVTEX −90 Hz 33 % → 0,4 % ; bruit seul : 0 caractère, accord immobile ;
+* **décodage texte plus léger** : moyenne glissante du filtre adapté en somme cumulée (même résultat, temps
+  linéaire) et un seul spectre par évaluation. RTTY 5,8 → 3,5 % d'un cœur, NAVTEX 5,2 → 3,7 % ;
+* **banc HF** : le NAVTEX simulé (1 700 Hz) était décodé réglé sur 1 900 Hz, soit 200 Hz de désaccord non
+  voulu dans tous les résultats publiés. Corrigé ; cas « accord +60 / −90 Hz » et « flutter » ajoutés ;
+* **interface Qt** : thème complet (menus, listes, tableaux, onglets, champs, cases cochées, barres de
+  défilement des fenêtres de réglages), palette unique, boutons à rôle (*Réception* = action principale,
+  verte quand elle tourne) ; pastille « 📍 Position non renseignée » cliquable vers *Réglages › Plan de
+  réception* ; raccourcis Ctrl+K (connexion + scan), Ctrl+R (réception), Ctrl+B (bulletin), Ctrl+L (dernière
+  carte) ; présentation « radioamateur » complétée de même.
+
+Reste à faire (mesuré, non corrigé) : RTTY sous flutter (CER 39–46 % à 12–20 dB) ; START / STOP WEFAX sous
+fading moyen ; voir le rapport.
+
+Vérifié : bancs avant / après sur le même banc corrigé, autotest (nouveau test 2230), essai Qt, captures des
+fenêtres. Non vérifié : réception réelle sur l'air, PC Windows.
+
 # Version 2.22.5 (08/12/2026) — compilation en .exe par un fichier .bat
 
 * **`Compiler_Station_WEFAX_PRO_exe.bat`** (dossier du programme) : trouve Python 3.13 / 3.12, crée un

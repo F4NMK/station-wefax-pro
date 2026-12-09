@@ -5253,6 +5253,63 @@ def test_2224(app, root):
          app._startup_radio_warned, app.radio.busy_ports, app.connection_busy, app._wl_reconnect_hint) = saved_app
 
 
+def test_2230(app, root):
+    """2.23.0 — robustesse : oscillateur WEFAX à phase continue, acquisition d'accord RTTY / NAVTEX."""
+    print("2.23.0 — oscillateur WEFAX à phase continue ; accord RTTY / NAVTEX retrouvé seul (±250 Hz)")
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.rtty.decoder import RTTYITA2Decoder
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.metrics import cer
+    from wefax_station.sim.signals import fm_from_frequency, rtty_signal, sitorb_signal
+
+    fs, n = 12000, 6000
+    x = fm_from_frequency(np.full(n * 80, 1940.0), fs)
+    d = WefaxStreamDemodulator(fs)
+    d.n = fs * 1800  # une demi-heure de réception : l'ancien oscillateur sautait de plusieurs tours
+    rng = np.random.default_rng(1)
+    rows = []
+    for i in range(80):
+        d.afc_hz = 40.0 + rng.normal(0.0, 0.3)  # petits pas d'AFC, comme en réception réelle
+        rows.append(d.process_line(x[i * n:(i + 1) * n])[0].astype(float))
+    r = np.array(rows[5:])
+    check("WEFAX : teinte unie sans strie en début de ligne malgré les pas d'AFC",
+          float(r[:, :20].std()) < 2.0, f"écart-type des 20 premiers pixels {r[:, :20].std():.2f} (24 avant 2.23.0)")
+
+    fs = 44100
+    cases = (
+        ("RTTY DWD 50 Bd, accord +60 Hz, SNR 5 dB",
+         rtty_signal("ZCZC FQXX60 EDZW 141200\nSEEWETTERBERICHT 33560 41/98 12345 NNNN\n" * 2, fs),
+         dict(baud=50, shift_hz=450, center_hz=1900, protocol="RTTY_ITA2"), 60.0, 0.06),
+        ("NAVTEX 100 Bd, accord -90 Hz, SNR 5 dB",
+         sitorb_signal("ZCZC WE12\nMETEO FRANCE BULLETIN COTE MEDITERRANEE VENT OUEST 5 A 6 MER AGITEE\nNNNN\n", fs),
+         dict(baud=100, shift_hz=170, center_hz=1700, protocol="NAVTEX_SITORB"), -90.0, 0.03),
+    )
+    for name, sig, cfg, off, limit in cases:
+        ref = None
+        y = apply_channel(sig, fs, seed=4, snr_db=5, freq_offset_hz=off)
+        dec = RTTYITA2Decoder(sample_rate=fs, **cfg)
+        ring, text = np.zeros(int(0.6 * fs)), ""
+        for i in range(0, len(y), 8000):
+            blk = y[i:i + 8000]
+            ring = np.concatenate([ring, blk])[-len(ring):]
+            text += dec.feed_audio(blk, ring_buffer_2s=ring)[0]
+        msg = ("ZCZC FQXX60 EDZW 141200\nSEEWETTERBERICHT 33560 41/98 12345 NNNN\n" * 2 if cfg["baud"] == 50 else
+               "ZCZC WE12\nMETEO FRANCE BULLETIN COTE MEDITERRANEE VENT OUEST 5 A 6 MER AGITEE\nNNNN\n")
+        ref = msg.replace("\n", " ")
+        rate = cer(ref, text.replace("\r", "").replace("\n", " "))
+        check(f"{name} : texte lu (accord corrigé seul)", rate <= limit and abs(dec.center_hz - cfg["center_hz"] - off) < 8,
+              f"CER {rate * 100:.1f} % (≈ 100 % avant 2.23.0), centre {dec.center_hz:.1f} Hz")
+    noise = np.random.default_rng(0).normal(0, 0.3, fs * 20)
+    dec = RTTYITA2Decoder(sample_rate=fs, baud=50, shift_hz=450, center_hz=1900, protocol="RTTY_ITA2")
+    ring, junk = np.zeros(int(0.6 * fs)), ""
+    for i in range(0, len(noise), 8000):
+        blk = noise[i:i + 8000]
+        ring = np.concatenate([ring, blk])[-len(ring):]
+        junk += dec.feed_audio(blk, ring_buffer_2s=ring)[0]
+    check("Bruit seul : aucun caractère, l'accord ne part pas à la dérive", junk == "" and abs(dec.center_hz - 1900) < 1,
+          f"{len(junk)} caractère(s), centre {dec.center_hz:.1f} Hz")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5372,6 +5429,7 @@ def main():
             test_2221,
             test_2222,
             test_2224,
+            test_2230,
             test_scan,
             test_ui,
         )

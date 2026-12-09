@@ -153,6 +153,7 @@ class WefaxStreamDemodulator:
     def reset(self):
         """Réinitialise les filtres (nouvelle feuille, changement de fréquence). Conserve clock_ppm."""
         self.n = 0
+        self.lo_phase = 0.0
         self.zi_bb = np.zeros(len(self.h_bb) - 1, dtype=np.complex128)
         self.zi_num = np.zeros(len(self.h_vid) - 1)
         self.zi_den = np.zeros(len(self.h_vid) - 1)
@@ -222,10 +223,17 @@ class WefaxStreamDemodulator:
             x, self.zi_pre = sp_signal.sosfilt(self._sos_pre, x, zi=self.zi_pre)
 
         # 2. bande de base
+        # 2.23.0 — oscillateur local à phase continue. L'ancienne phase 2π·f0·k/fs (k = compteur absolu)
+        # sautait à chaque pas d'AFC (0,3 Hz de correction à k = 30 min : plusieurs tours de phase) et à la
+        # remise à zéro horaire du compteur : le filtre de bande de base mélangeait deux phases au début de
+        # chaque ligne, soit une strie verticale d'une vingtaine de pixels (écart-type 24 niveaux de gris sur
+        # une teinte unie, 0 après correction). La phase est désormais cumulée, quel que soit f0.
         f0 = center
-        k = np.arange(self.n, self.n + n, dtype=np.float64)
+        k = np.arange(n, dtype=np.float64)
+        w0 = 2.0 * np.pi * f0 / self.fs
+        lo = np.exp(-1j * (self.lo_phase + w0 * k))
+        self.lo_phase = float((self.lo_phase + w0 * n) % (2.0 * np.pi))
         self.n = (self.n + n) % (self.fs * 3600)
-        lo = np.exp(-2j * np.pi * f0 * k / self.fs)
         z, self.zi_bb = sp_signal.lfilter(self.h_bb, 1.0, x * lo, zi=self.zi_bb)
         bmask, self.zi_mask = sp_signal.lfilter(
             np.abs(self.h_bb) / np.sum(np.abs(self.h_bb)), 1.0, blank.astype(np.float64), zi=self.zi_mask

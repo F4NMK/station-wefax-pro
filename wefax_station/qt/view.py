@@ -202,10 +202,13 @@ class QtViewMixin:
     def show_sector_outlook(self, nc):
         # 2.22.0 — la frise 0 → 12 h au point de l'opérateur, en une ligne, quand elle existe
         ol = getattr(getattr(self, "hybrid_arbiter", None), "last_outlook", None)
-        if (ol and ol.get("no_position")) or nc.get("no_position"):  # 2.22.1
-            self.window.lbl_outlook.setText("📍 Position non renseignée : Réglages › Plan de réception")
+        missing = bool((ol and ol.get("no_position")) or nc.get("no_position"))
+        self._outlook_style("hint" if missing else "")
+        if missing:  # 2.22.1 ; 2.23.0 : pastille cliquable qui ouvre le bon onglet des réglages
+            self.window.lbl_outlook.setText("📍 Position non renseignée — cliquer pour la régler")
             self.window.lbl_outlook.setToolTip("Sans votre position (ou la zone à couvrir), le temps « chez vous » "
-                                               "n'est pas calculé. Locator ou latitude / longitude, une seule fois.")
+                                               "n'est pas calculé. Locator ou latitude / longitude, une seule fois "
+                                               "(Réglages › Plan de réception).")
             return
         if ol and any(c["cell"] for c in ol.get("cells", ())):
             from wefax_station.weather.outlook import dir_abbr, grade
@@ -229,6 +232,14 @@ class QtViewMixin:
         lvl = nc.get("level")
         txt = f"Secteur 3-6 h : {lvl} · fiab. {rel.get('score', '?')} % [{rel.get('grade', '?')}]" if lvl else "Secteur 3-6 h : pas de prévision reçue"
         self.window.lbl_outlook.setText(txt)
+
+    def _outlook_style(self, name):
+        lbl = self.window.lbl_outlook
+        if lbl.objectName() != name:
+            lbl.setObjectName(name)
+            lbl.setStyleSheet("" if name else "color:#cbd5e1; font-size:9pt; font-weight:bold;")
+            lbl.style().unpolish(lbl)
+            lbl.style().polish(lbl)
 
     def show_day_night(self):
         h = datetime.now(timezone.utc).hour

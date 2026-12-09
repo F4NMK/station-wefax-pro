@@ -68,6 +68,20 @@ QHeaderView::section { background: #2a2f33; color: #c3cacf; border: 0; border-ri
 QTableWidget, QTableView, QListWidget, QTreeWidget { background: #141719; alternate-background-color: #1a1e21;
     gridline-color: #2c3136; selection-background-color: #4a3c1e; selection-color: #ffe2a8; }
 QToolTip { background: #121416; color: #ffd28a; border: 1px solid #b9852f; padding: 4px; }
+QPushButton#primary { color: #fff3d6; font-weight: bold; border-top: 2px solid #ffb238;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #5a4524, stop:1 #3a2d18); }
+QPushButton#primary:checked { color: #9af2ad; border-top: 2px solid #3ddc5a;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #34443a, stop:1 #222c25); }
+QPushButton#warn { color: #fff; font-weight: bold; background: #b45309; }
+QPushButton#success { color: #fff; font-weight: bold; background: #047857; }
+QLabel#hint { color: #ffd28a; background: #3d3322; border: 1px solid #b9852f; border-radius: 10px; padding: 2px 10px;
+    font-size: 9pt; font-weight: bold; }
+QScrollBar:vertical { background: #15181a; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #3a4146; border-radius: 4px; min-height: 28px; }
+QScrollBar:horizontal { background: #15181a; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #3a4146; border-radius: 4px; min-width: 28px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 """
 
 # ------------------------------------------------------------------ afficheur à 7 segments (dessiné)

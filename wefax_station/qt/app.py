@@ -11,7 +11,7 @@ Lancement : python -m wefax_station.qt
 import os
 import sys
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
@@ -120,6 +120,21 @@ class ScreenFitter(QObject):
         return False
 
 
+class ClickableLabel(QLabel):
+    """2.23.0 — étiquette de la barre d'état qui réagit au clic (main en survol)."""
+
+    clicked = Signal()
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class StationWindow(QMainWindow):
     """Fenêtre principale : bandeau du poste, carte en cours, journal, téléscripteur, état de la réception."""
 
@@ -148,8 +163,13 @@ class StationWindow(QMainWindow):
         self.btn_connect = QPushButton("🔌 Connexion + scan")
         self.btn_rx = QPushButton("[ON] 🟢 Réception WEFAX")
         self.btn_rx.setCheckable(True)
+        # 2.23.0 — rôles de bouton du thème (au lieu de couleurs écrites bouton par bouton) : l'action principale
+        # se repère d'un coup d'œil, verte quand la réception tourne
+        self.btn_rx.setObjectName("primary")
+        self.btn_connect.setToolTip("Connexion au poste puis recherche de la meilleure fréquence (Ctrl+K)")
+        self.btn_rx.setToolTip("Démarrer / arrêter la réception des cartes (Ctrl+R)")
         self.btn_auto = QPushButton("⟳ Auto")
-        self.btn_auto.setStyleSheet("background:#b45309; color:#fff; font-weight:bold;")
+        self.btn_auto.setObjectName("warn")
         self.btn_auto.setToolTip("Rendre la main à l'automatique (choix de station ou pause de l'opérateur en cours)")
         self.btn_auto.setVisible(False)
         self.btn_archives = QPushButton("📂 Dossier des cartes")
@@ -198,7 +218,7 @@ class StationWindow(QMainWindow):
         self.lbl_consult = QLabel("")
         self.lbl_consult.setStyleSheet("background:#7c2d12; color:#fed7aa; padding:3px 8px; font-weight:bold;")
         self.btn_live = QPushButton("📡 Retour au direct")
-        self.btn_live.setStyleSheet("background:#0e7490; color:#fff; font-weight:bold;")
+        self.btn_live.setObjectName("primary")
         consult.addWidget(self.lbl_consult, 1)
         consult.addWidget(self.btn_live)
         self.consult_bar.hide()
@@ -208,7 +228,7 @@ class StationWindow(QMainWindow):
         self.lbl_winlink.setWordWrap(True)
         self.lbl_winlink.setStyleSheet("background:#0b1324; color:#e2e8f0; border:1px solid #334155; padding:8px;")
         self.btn_winlink_end = QPushButton("⏹  Terminer la session Winlink (retour météo)")
-        self.btn_winlink_end.setStyleSheet("background:#047857; color:#fff; font-weight:bold;")
+        self.btn_winlink_end.setObjectName("success")
         wl.addWidget(self.lbl_winlink, 1)
         wl.addWidget(self.btn_winlink_end)
         self.lbl_winlink.hide()
@@ -260,7 +280,7 @@ class StationWindow(QMainWindow):
         self.lbl_counter = QLabel("")
         self.lbl_archive = QLabel("")
         self.lbl_audio = QLabel("")
-        self.lbl_outlook = QLabel("")
+        self.lbl_outlook = ClickableLabel("")  # 2.23.0 — cliquable : réglage de la position ou bulletin
         for w in (self.lbl_busy, self.lbl_stage, self.lbl_counter):
             st.addWidget(w)
         st.addStretch(1)
@@ -313,6 +333,7 @@ class StationWindow(QMainWindow):
         self.btn_history.clicked.connect(self._history_dialog)
         self.btn_last.clicked.connect(lambda: station.consult_last_chart())
         self.btn_weather.clicked.connect(self.open_bulletin_desk)
+        self.lbl_outlook.clicked.connect(self._outlook_clicked)
         # 2.20.4 — la chute d'eau s'affiche dans l'afficheur de la façade quand il est assez large
         self.vfo.ham.lcd.waterfall = self.waterfall
         self.waterfall.listeners.append(self.vfo.ham.lcd.update)
@@ -323,6 +344,13 @@ class StationWindow(QMainWindow):
         self.txt_teleprinter.btn_clear.clicked.connect(self._tele_clear)
         self.btn_winlink_end.clicked.connect(self._winlink_end_from_banner)
         self.build_menus()
+
+    def _outlook_clicked(self):
+        """2.23.0 — l'invite « Position non renseignée » ouvre directement le bon onglet ; la frise, le bulletin."""
+        if self.lbl_outlook.objectName() == "hint":
+            self.open_settings("PLAN")
+        else:
+            self.open_bulletin_desk()
 
     # ------------------------------------------------------------------ préférences d'affichage (2.18.0)
     def ui_prefs_path(self):
@@ -546,7 +574,11 @@ class StationWindow(QMainWindow):
             return a
 
         m = bar.addMenu("Réception")
-        act(m, "one_click", "Démarrer en auto (connexion et meilleure fréquence)", st._one_click)
+        # 2.23.0 — raccourcis des actions de tous les jours (mêmes commandes que les boutons de la barre)
+        act(m, "one_click", "Démarrer en auto (connexion et meilleure fréquence)", st._one_click, "Ctrl+K")
+        act(m, "rx_toggle", "Démarrer / arrêter la réception des cartes", st._toggle_rx_decoding, "Ctrl+R")
+        act(m, "weather_desk", "Bulletin météo", self.open_bulletin_desk, "Ctrl+B")
+        act(m, "last_chart", "Dernière carte reçue", st.consult_last_chart, "Ctrl+L")
         act(m, "resume", "Reprendre en milieu de carte", st._resume_midchart)
         m.addSeparator()
         act(m, "scan", "Chercher la meilleure fréquence des cartes (scan WEFAX)", st._trigger_carrier_scan)
