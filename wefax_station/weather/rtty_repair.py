@@ -351,6 +351,89 @@ def repair_bulletin(text):
     return "\n".join(out), report
 
 
+# ------------------------------------------------------------------------------------------------------------------
+# 2.23.1 — inversion lettres / chiffres dans le TEXTE LIBRE (situation générale, avis, prévisions par zones)
+#
+# Un caractère d'inversion LTRS perdu fait imprimer les mots suivants dans la rangée des chiffres :
+# « SEEWETTERBERICHT » arrive « '3323554?348:#5 ». La réparation des tableaux (plus haut) ne touchait pas la prose.
+# Règles de sûreté, la copie brute (téléscripteur, archives) n'étant jamais modifiée :
+# * seul un mot contenant un signe propre à la rangée des chiffres (' $ ! & # ( ) ? + =) est candidat : un nombre,
+#   une heure, une position ou un groupe chiffré (que des chiffres, . , - / :) ne l'est jamais ;
+# * il n'est remplacé que si sa version en lettres est un mot CONNU du vocabulaire météo du programme (traductions
+#   anglaise et allemande, lieux, titres de bulletins) : rien n'est deviné.
+_FIGS_ONLY = set("'$!&#()?+=")
+_FIGS_ROW = set("0123456789-:$!&#'().,/=+?;")
+_VOCAB = None
+_BASE_WORDS = (
+    "GALE STORM WARNING WARNINGS FORECAST SYNOPSIS SYNOPTIC GENERAL SITUATION WIND WINDS SEA SEAS SWELL LOW HIGH "
+    "TROUGH RIDGE FRONT COLD WARM OCCLUSION PRESSURE MOVING EXPECTED BECOMING INCREASING DECREASING LOCALLY "
+    "OCCASIONALLY LATER VISIBILITY GOOD MODERATE POOR FOG RAIN SHOWERS THUNDERSTORMS SQUALLS GUSTS NORTH SOUTH "
+    "EAST WEST NORTHERLY SOUTHERLY EASTERLY WESTERLY VEERING BACKING ROUGH SLIGHT CALM ISSUED VALID UNTIL "
+    "SEEWETTERBERICHT VORHERSAGE WETTERLAGE AUSSICHTEN STURM STURMWARNUNG STARKWIND WARNUNG WIND TIEF HOCH "
+    "NORD SUED OST WEST SEEGANG SCHAUER BOEEN GEWITTER NEBEL REGEN DEUTSCHE BUCHT HERAUSGEGEBEN AMTLICHE"
+)
+
+
+def _vocabulary():
+    """Mots connus (majuscules, 3 lettres et plus) tirés des tables de traduction du programme."""
+    global _VOCAB
+    if _VOCAB is None:
+        words = set(_BASE_WORDS.split())
+        try:
+            from wefax_station.weather import marine_translate as _EN
+            from wefax_station.weather import marine_translate_de as _DE
+
+            for mod in (_EN, _DE):
+                for name, val in vars(mod).items():
+                    if name.startswith("__") or not isinstance(val, (dict, tuple, list, set, frozenset)):
+                        continue
+                    items = val.keys() if isinstance(val, dict) else val
+                    for it in items:
+                        if isinstance(it, str):
+                            words.update(w for w in re.findall(r"[A-Z]{3,}", it.upper()))
+        except Exception:  # vocabulaire de base seul : la réparation reste prudente
+            pass
+        words.update(re.findall(r"[A-Z]{3,}", " ".join(KNOWN_POINTS).upper()))
+        _VOCAB = frozenset(words)
+    return _VOCAB
+
+
+def _shifted_word(tok, vocab):
+    """Version en lettres d'un mot imprimé dans la rangée des chiffres, ou None."""
+    if len(tok) < 3 or not any(c in _FIGS_ONLY for c in tok) or not all(c in _FIGS_ROW for c in tok):
+        return None
+    for core, tail in ((tok, ""), (tok[:-1], tok[-1:])):  # ponctuation finale éventuelle (« GALE. »)
+        if len(core) < 3 or (tail and tail not in ".,:"):
+            continue
+        if not all(c in _F2L for c in core):
+            continue
+        letters = "".join(_F2L[c] for c in core)
+        if letters in vocab:
+            return letters + tail
+    return None
+
+
+def fix_shifted_words(text):
+    """Texte où les mots tombés dans la rangée des chiffres sont remis en lettres (voir règles ci-dessus).
+
+    Renvoie (texte, nombre de mots réparés). Les espaces et les fins de ligne sont conservés.
+    """
+    if not text:
+        return text, 0
+    vocab = _vocabulary()
+    count = 0
+
+    def sub(m):
+        nonlocal count
+        fixed = _shifted_word(m.group(0), vocab)
+        if fixed is None:
+            return m.group(0)
+        count += 1
+        return fixed
+
+    return re.sub(r"[^\s]+", sub, text), count
+
+
 def readability_summary(report):
     """Phrase courte pour les rapports."""
     if not report or not report.get("step_lines"):

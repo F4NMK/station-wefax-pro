@@ -3,7 +3,6 @@
 import json
 import re
 from pathlib import Path
-from wefax_station.rtty.segmenter import BulletinSegmenter
 from wefax_station.storage.atomic import atomic_json
 
 

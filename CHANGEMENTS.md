@@ -1,3 +1,55 @@
+# Version 2.23.1 (09/12/2026) — corrections de la revue appliquées
+
+Suite donnée point par point : `docs/REVUE_2.23.md`, § 5. Rien n'a été changé sans mesure avant / après sur
+le même banc.
+
+* **RTTY sous flutter (fading rapide)** : pour chaque polarité, un second décodeur lit la décision par
+  rapport (m−s)/(m+s), insensible au niveau ; il n'est choisi que si le décodeur habituel (ATC) lit moins de
+  75 % de caractères valides. CER : flutter 12 dB 45,8 → 31,1 % ; 20 dB 41,4 → 27,2 % ; fadings, QRN,
+  SNR faibles inchangés ; bruit seul : toujours 0 caractère. NAVTEX inchangé ;
+* **mots tombés dans la rangée des chiffres** (LTRS perdu : « )92 » au lieu de « LOW ») remis en lettres pour
+  la lecture et la traduction, seulement si le mot obtenu est du vocabulaire météo ; texte brut jamais
+  modifié ; nombres, positions et indicatifs jamais touchés ;
+* **APRS météo VHF (nouveau, hors réception en direct)** : paquet `aprs/` (démodulateur AFSK 1 200 Bd,
+  trames AX.25 contrôlées par CRC, relevés météo en unités métriques) et outil
+  `outils/decoder_aprs.py ENREGISTREMENT.wav` ;
+* **test rapide** `outils/test_rapide.py` (16 vérifications en 5 s, sans fenêtre ni poste) à lancer après
+  chaque modification ; autotest : tests 2231 et 2232 ;
+* analyse statique : 23 remarques (imports et variables inutilisés) → 0 ;
+* WEFAX START / STOP : mesuré sur les décisions (et non plus les lignes) : 12 / 12 jusqu'à SNR −4 dB et en
+  fading moyen 6 dB ; laissé tel quel. Le chiffre « STOP 5 sur 10 » du rapport 2.23.0 comptait des lignes.
+
+Non fait : NAVTEX choisi selon la position (lettres et horaires des stations non vérifiables ici : liste
+officielle nécessaire) ; couleurs Qt écrites en dur (changement visuel non vérifiable sans écran Windows).
+
+# Version 2.23.0 (09/12/2026) — revue : réception plus robuste, décodage plus léger, interface Qt modernisée
+
+Revue complète demandée par F4NMK (optimisation, robustesse WEFAX / RTTY, autres sources radio, interface).
+Rapport détaillé, mesures et sources radio recensées : `docs/REVUE_2.23.md`.
+
+* **WEFAX : strie verticale en début de ligne supprimée.** La phase de l'oscillateur local sautait à chaque
+  pas d'AFC (et une fois par heure) : une vingtaine de pixels abîmés en début de ligne (écart-type 24 → 0,15
+  niveau de gris sur une teinte unie). Banc : SNR 10 dB 0,865 → 0,885 ; QRN 0,891 → 0,907 ; accord +40 Hz
+  0,919 → 0,935 ; autres cas inchangés ;
+* **RTTY et NAVTEX : accord retrouvé seul jusqu'à ±250 Hz** (squelch fermé ; deux mesures concordantes
+  exigées ; une tonalité seule ne déplace rien). CER à 5 dB : RTTY +45 Hz 84 % → 3,6 % ; +60 Hz 97 % →
+  1,0 % ; −90 Hz 100 % → 3,6 % ; NAVTEX −90 Hz 33 % → 0,4 % ; bruit seul : 0 caractère, accord immobile ;
+* **décodage texte plus léger** : moyenne glissante du filtre adapté en somme cumulée (même résultat, temps
+  linéaire) et un seul spectre par évaluation. RTTY 5,8 → 3,5 % d'un cœur, NAVTEX 5,2 → 3,7 % ;
+* **banc HF** : le NAVTEX simulé (1 700 Hz) était décodé réglé sur 1 900 Hz, soit 200 Hz de désaccord non
+  voulu dans tous les résultats publiés. Corrigé ; cas « accord +60 / −90 Hz » et « flutter » ajoutés ;
+* **interface Qt** : thème complet (menus, listes, tableaux, onglets, champs, cases cochées, barres de
+  défilement des fenêtres de réglages), palette unique, boutons à rôle (*Réception* = action principale,
+  verte quand elle tourne) ; pastille « 📍 Position non renseignée » cliquable vers *Réglages › Plan de
+  réception* ; raccourcis Ctrl+K (connexion + scan), Ctrl+R (réception), Ctrl+B (bulletin), Ctrl+L (dernière
+  carte) ; présentation « radioamateur » complétée de même.
+
+Reste à faire (mesuré, non corrigé) : RTTY sous flutter (CER 39–46 % à 12–20 dB) ; START / STOP WEFAX sous
+fading moyen ; voir le rapport.
+
+Vérifié : bancs avant / après sur le même banc corrigé, autotest (nouveau test 2230), essai Qt, captures des
+fenêtres. Non vérifié : réception réelle sur l'air, PC Windows.
+
 # Version 2.22.5 (08/12/2026) — compilation en .exe par un fichier .bat
 
 * **`Compiler_Station_WEFAX_PRO_exe.bat`** (dossier du programme) : trouve Python 3.13 / 3.12, crée un

@@ -1,6 +1,5 @@
 """Archives : signature des cartes, sauvegardes, historique, consultation, logo opérateur."""
 
-import json
 import os
 import subprocess
 import sys

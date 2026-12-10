@@ -339,7 +339,6 @@ class WinlinkLinkMixin:
     def winlink_received_text(self):
         self.winlink_poll_gribs(quiet=False)
         files = sorted(self.winlink_grib_dir().glob("*.grb"), key=lambda p: p.name, reverse=True)
-        arb = getattr(self, "hybrid_arbiter", None)
         qth = self.winlink_qth()
         sec = self.winlink_grib_section(qth, 150, now=datetime.now(timezone.utc))
         L = []
@@ -353,7 +352,6 @@ class WinlinkLinkMixin:
     def winlink_finish_text(self):
         """Fin de session : message pour l'opérateur (GRIB reçus ou non)."""
         new = getattr(self, "_wl_last_new_gribs", [])
-        arb = getattr(self, "hybrid_arbiter", None)
         qth = self.winlink_qth()
         sec = self.winlink_grib_section(qth, 150) if new else None
         if sec:

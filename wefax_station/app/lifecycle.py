@@ -143,7 +143,7 @@ class LifecycleMixin:
             text = f"Météo & bulletin\n{self._OUTLOOK_DOTS.get(lvl, '')} 3-6 h · fiab. {rel['score']} % [{rel['grade']}]"
             bg = self._OUTLOOK_COLORS.get(lvl, "#334155")
         else:
-            text = f"Météo & bulletin\n3-6 h : pas de prévision reçue"
+            text = "Météo & bulletin\n3-6 h : pas de prévision reçue"
             bg = "#334155"
         try:
             btn.configure(text=text, bg=bg, fg="#ffffff", activebackground=bg, font=("Segoe UI", 8, "bold"))

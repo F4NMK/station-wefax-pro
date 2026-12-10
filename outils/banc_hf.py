@@ -73,7 +73,11 @@ TEXT_CASES = [
     ("fading fort 12 dB", dict(snr_db=12, fading="poor")),
     ("QRN 12 dB", dict(snr_db=12, impulses_per_s=20, impulse_amp=15)),
     ("accord +30 Hz", dict(snr_db=12, freq_offset_hz=30)),
+    # 2.23.0 — erreurs d'accord au-delà de la largeur des filtres adaptés (acquisition ±250 Hz)
+    ("accord +60 Hz", dict(snr_db=5, freq_offset_hz=60)),
+    ("accord -90 Hz", dict(snr_db=5, freq_offset_hz=-90)),
     ("horloge +200 ppm", dict(snr_db=12, ppm=200)),
+    ("flutter 12 dB", dict(snr_db=12, fading="flutter")),
 ]
 
 
@@ -123,7 +127,7 @@ def bench_text(kind):
     else:
         msg = "ZCZC WE12\nMETEO FRANCE BULLETIN COTE MEDITERRANEE VENT OUEST 5 A 6 MER AGITEE\nNNNN\n"
         sig = sitorb_signal(msg, FS)
-        cfg = dict(baud=100, shift_hz=170, center_hz=1900, protocol="NAVTEX_SITORB")
+        cfg = dict(baud=100, shift_hz=170, center_hz=1700, protocol="NAVTEX_SITORB")  # 2.23.0 : centre du signal simulé (1900 auparavant : 200 Hz de désaccord non voulu)
         print("\nNAVTEX (SITOR-B, 100 Bd, shift 170 Hz)")
     ref = msg.replace("\n", " ")
     for name, kw in TEXT_CASES:

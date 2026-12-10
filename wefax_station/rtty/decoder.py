@@ -107,6 +107,16 @@ class RTTYITA2Decoder:
         self.cached_q_eval = None
         self.reset()
 
+    RATIO_SUFFIX = "/R"
+    BRANCH_HYST = 0.15  # avance de trames valides exigée pour changer de polarité
+    RATIO_ONLY_BELOW = 0.75  # trames valides de l'ATC en dessous desquelles le rapport peut prendre la main
+    DECISION_HYST = 0.08  # même polarité, ATC <-> rapport (banc : flutter 32 -> 27 %, -5 dB 3,4 -> 2,2 %)
+
+    @classmethod
+    def polarity_name(cls, key):
+        """Polarité d'une branche (« NORM », « INV » ou « SITOR »), sans le mode de décision."""
+        return str(key).split(cls.RATIO_SUFFIX)[0]
+
     @property
     def is_navtex(self):
         return "NAVTEX" in self.protocol or "SITOR" in self.protocol
@@ -150,14 +160,17 @@ class RTTYITA2Decoder:
         self.fsk = FSKDemodulator(self.fs, self.baud, self.shift_hz, self.center_hz)
         if self.is_navtex:
             self.branches = {"SITOR": SitorBDecoder()}
-        elif self.auto_polarity:
-            self.branches = {
-                "NORM": ITA2AsyncDecoder(1.0, self.unshift_on_space),
-                "INV": ITA2AsyncDecoder(-1.0, self.unshift_on_space),
-            }
         else:
-            key = "INV" if self.inverted else "NORM"
-            self.branches = {key: ITA2AsyncDecoder(-1.0 if self.inverted else 1.0, self.unshift_on_space)}
+            # 2.23.1 — chaque polarité est décodée deux fois : décision ATC (suivi des crêtes, la meilleure en fading
+            # sélectif) et décision par rapport des voies (suffixe RATIO_SUFFIX, la meilleure en flutter). La branche
+            # qui donne le plus de trames valides est retenue, comme pour la polarité.
+            pols = (("NORM", 1.0), ("INV", -1.0)) if self.auto_polarity else (
+                (("INV", -1.0),) if self.inverted else (("NORM", 1.0),))
+            self.branches = {}
+            for key, pol in pols:
+                self.branches[key] = ITA2AsyncDecoder(pol, self.unshift_on_space)
+            for key, pol in pols:
+                self.branches[key + self.RATIO_SUFFIX] = ITA2AsyncDecoder(pol, self.unshift_on_space)
         self.selected = next(iter(self.branches))
         self.preroll = {k: [] for k in self.branches}
         self.squelch_open = False
@@ -169,6 +182,7 @@ class RTTYITA2Decoder:
         self.navtex_messages = []
         self.spectral_eval_decim = 0
         self.cached_q_eval = None
+        self._acq_candidate = None
         self.last_metrics = self._metrics(None)
 
     @classmethod
@@ -303,19 +317,78 @@ class RTTYITA2Decoder:
             self.cached_q_eval = self.evaluate_rtty_quality_on_chunk(
                 x, self.fs, center_hz=self.nominal_center_hz, shift_hz=self.shift_hz
             )
-            est = self._estimate_center(x)
-            if est is not None and self.squelch_open:
-                step = float(np.clip(0.3 * (est - self.center_hz), -10.0, 10.0))
-                self.center_hz = float(
-                    np.clip(
-                        self.center_hz + step, self.nominal_center_hz - 60.0, self.nominal_center_hz + 60.0
-                    )
-                )
-                self.fsk.center_hz = self.center_hz
+            spec = self._spectrum(x)  # 2.23.0 — un seul spectre pour le suivi, l'acquisition et l'affinage
+            if self.squelch_open:
+                est = self._estimate_center(x, spec)
+                if est is not None:
+                    step = float(np.clip(0.3 * (est - self.center_hz), -10.0, 10.0))
+                    self._set_center(self.center_hz + step)
+            else:
+                # 2.23.0 — acquisition : squelch fermé, la paire de tonalités est cherchée sur ±ACQ_RANGE_HZ.
+                # Les filtres adaptés ne font que ±baud de large : 45 Hz d'erreur d'accord suffisaient à
+                # perdre tout le texte (banc : CER 84 % en RTTY, 100 % en NAVTEX) et l'AFC de suivi
+                # n'agissait qu'une fois le squelch ouvert.
+                # Saut seulement si deux évaluations successives trouvent la même paire (à 0,3 débit près) :
+                # un tampon encore à moitié vide ou une rafale de bruit ne déplacent pas l'accord.
+                est = self._acquire_center(x, spec)
+                prev, self._acq_candidate = self._acq_candidate, est
+                if est is not None and prev is not None and abs(est - prev) <= 0.3 * self.baud:
+                    self._set_center(0.5 * (est + prev))
+                    self._acq_candidate = None
         return self.cached_q_eval
 
-    def _estimate_center(self, x):
-        f, p = sp_signal.welch(x - np.mean(x), fs=self.fs, nperseg=min(len(x), 16384))
+    ACQ_RANGE_HZ = 250.0  # recherche de la paire mark / space autour du centre nominal
+    ACQ_MIN_JUMP_BAUD = 0.12  # saut minimal, en fraction du débit (en dessous, l'AFC de suivi suffit)
+    ACQ_MIN_TONE_RATIO = 6.0  # puissance de chaque tonalité / plancher de bruit, dans sa bande
+
+    def _set_center(self, center_hz):
+        lim = self.ACQ_RANGE_HZ
+        self.center_hz = float(np.clip(center_hz, self.nominal_center_hz - lim, self.nominal_center_hz + lim))
+        self.fsk.center_hz = self.center_hz
+
+    def _spectrum(self, x):
+        return sp_signal.welch(x - np.mean(x), fs=self.fs, nperseg=min(len(x), 16384))
+
+    def _acquire_center(self, x, spec=None):
+        """Centre de la paire de tonalités FSK la plus nette sur ±ACQ_RANGE_HZ, ou None.
+
+        Puissance de chaque tonalité intégrée sur ±0,6 débit ; score = la plus FAIBLE des deux (les deux
+        tonalités doivent être présentes : un repos sur mark ou une porteuse isolée ne déplace rien).
+        """
+        if len(x) < 4096:
+            return None
+        f, p = spec if spec is not None else self._spectrum(x)
+        df = float(f[1] - f[0])
+        band = (f > 300) & (f < 3500)
+        if not np.any(band):
+            return None
+        floor = float(np.median(p[band])) + 1e-30
+        half = max(1, int(round(0.6 * self.baud / df)))
+        cs = np.concatenate([[0.0], np.cumsum(p)])
+
+        def tone_power(fc):
+            i = np.clip(np.round(fc / df).astype(int), half, len(p) - half - 1)
+            return (cs[i + half + 1] - cs[i - half]) / ((2 * half + 1) * floor)
+
+        centers = np.arange(
+            self.nominal_center_hz - self.ACQ_RANGE_HZ, self.nominal_center_hz + self.ACQ_RANGE_HZ + df, df
+        )
+        score = np.minimum(tone_power(centers + 0.5 * self.shift_hz), tone_power(centers - 0.5 * self.shift_hz))
+        k = int(np.argmax(score))
+        if score[k] < self.ACQ_MIN_TONE_RATIO:
+            return None
+        # affinage par le barycentre de chaque tonalité (même méthode que le suivi)
+        saved = self.center_hz
+        self.center_hz = float(centers[k])
+        fine = self._estimate_center(x, (f, p))
+        self.center_hz = saved
+        c = fine if fine is not None else float(centers[k])
+        if abs(c - self.center_hz) <= self.ACQ_MIN_JUMP_BAUD * self.baud:
+            return None
+        return c
+
+    def _estimate_center(self, x, spec=None):
+        f, p = spec if spec is not None else self._spectrum(x)
         win = min(60.0, 0.45 * self.shift_hz)
         tones = []
         floor = float(np.median(p[(f > 300) & (f < 3500)])) + 1e-30
@@ -339,16 +412,24 @@ class RTTYITA2Decoder:
             return "", self.last_metrics
         q = self._quality(ring_buffer_2s)
         d, _amp = self.fsk.process(x - np.mean(x))
-        decoded = {k: br.feed(d) for k, br in self.branches.items()}
+        r = self.fsk.last_ratio
+        decoded = {k: br.feed(r if k.endswith(self.RATIO_SUFFIX) else d) for k, br in self.branches.items()}
         # sélection de branche (polarité) par taux de trames valides, avec hystérésis
         if len(self.branches) > 1:
             best = max(self.branches, key=lambda k: self.branches[k].valid_ema)
+            # changer de décision (même polarité) est sans conséquence ; changer de polarité demande plus de preuves
+            same_pol = self.polarity_name(best) == self.polarity_name(self.selected)
+            margin = self.DECISION_HYST if same_pol else self.BRANCH_HYST
+            # l'ATC reste la décision de référence : on ne la quitte pour le rapport que si elle décode mal
+            leave_atc = best.endswith(self.RATIO_SUFFIX) and not self.selected.endswith(self.RATIO_SUFFIX)
+            if leave_atc and self.branches[self.selected].valid_ema >= self.RATIO_ONLY_BELOW:
+                best = self.selected
             if (
                 best != self.selected
-                and self.branches[best].valid_ema > self.branches[self.selected].valid_ema + 0.15
+                and self.branches[best].valid_ema > self.branches[self.selected].valid_ema + margin
             ):
                 self.selected = best
-        self.effective_polarity = self.selected + (" (Auto)" if len(self.branches) > 1 else "")
+        self.effective_polarity = self.polarity_name(self.selected) + (" (Auto)" if self.auto_polarity and not self.is_navtex else "")
         br = self.branches[self.selected]
         validity = br.valid_ema
         if not self.is_navtex:
@@ -403,7 +484,7 @@ class RTTYITA2Decoder:
             "center_hz": round(self.center_hz, 1),
             "f_mark_hz": round(self.center_hz + 0.5 * self.shift_hz, 1),
             "f_space_hz": round(self.center_hz - 0.5 * self.shift_hz, 1),
-            "inverted": self.selected == "INV",
+            "inverted": self.polarity_name(self.selected) == "INV",
             "polarity_used": getattr(self, "effective_polarity", "Auto"),
             "signal_compatible": bool(getattr(self, "squelch_open", False)),
             "bit_clock_locked": bool(getattr(self, "squelch_open", False) and validity >= 0.7),

@@ -10,7 +10,6 @@
 """
 
 import numpy as np
-from scipy import signal as sp_signal
 
 SPS = 16  # échantillons par bit après décimation
 
@@ -32,8 +31,8 @@ class FSKDemodulator:
     def reset(self):
         self.ph_m = 0.0
         self.ph_s = 0.0
-        self.zi_m = np.zeros(self.L - 1, dtype=np.complex128)
-        self.zi_s = np.zeros(self.L - 1, dtype=np.complex128)
+        self.tail_m = np.zeros(self.L - 1, dtype=np.complex128)  # L-1 derniers échantillons (moyenne glissante)
+        self.tail_s = np.zeros(self.L - 1, dtype=np.complex128)
         self.t_next = 0.0  # position (en échantillons d'entrée) du prochain échantillon décimé
         self.prev_m = 0.0
         self.prev_s = 0.0
@@ -43,6 +42,7 @@ class FSKDemodulator:
         self.snr_s_db = 0.0
         self.hist_m = np.zeros(0)
         self.hist_s = np.zeros(0)
+        self.last_ratio = np.zeros(0)
 
     @property
     def f_mark(self):
@@ -64,8 +64,8 @@ class FSKDemodulator:
         lo_s = np.exp(-1j * (self.ph_s + ws * k))
         self.ph_m = (self.ph_m + wm * n) % (2 * np.pi)
         self.ph_s = (self.ph_s + ws * n) % (2 * np.pi)
-        zm, self.zi_m = sp_signal.lfilter(self.h, 1.0, x * lo_m, zi=self.zi_m)
-        zs, self.zi_s = sp_signal.lfilter(self.h, 1.0, x * lo_s, zi=self.zi_s)
+        zm, self.tail_m = self._boxcar(x * lo_m, self.tail_m)
+        zs, self.tail_s = self._boxcar(x * lo_s, self.tail_s)
         em = np.abs(zm)
         es = np.abs(zs)
         # décimation fractionnaire (interpolation linéaire, l'enveloppe est déjà filtrée)
@@ -81,7 +81,26 @@ class FSKDemodulator:
         keep = int(2.0 * SPS * self.baud)
         self.hist_m = np.concatenate([self.hist_m, m])[-keep:]
         self.hist_s = np.concatenate([self.hist_s, s])[-keep:]
+        # 2.23.1 — seconde décision, par rapport des deux voies : insensible à un fading rapide qui éteint les deux
+        # tonalités ensemble (flutter), là où l'ATC, qui suit les crêtes, prend du retard. Le décodeur RTTY la fait
+        # tourner à côté de l'ATC et garde celle qui donne le plus de trames valides.
+        self.last_ratio = (m - s) / (m + s + 1e-12)
         return self._atc(m, s), np.maximum(m, s)
+
+    def _boxcar(self, v, tail):
+        """Moyenne glissante sur L échantillons, continue d'un bloc à l'autre (2.23.0).
+
+        Même résultat que le filtre RIF rectangulaire de L coefficients (lfilter), en temps linéaire : la somme
+        cumulée est repartie de zéro à chaque bloc, l'erreur d'arrondi ne s'accumule pas. À 48 kHz et 50 Bd
+        (L = 960), le filtre RIF prenait près d'un tiers du temps de décodage.
+        """
+        ext = np.concatenate([tail, v])
+        cs = np.concatenate([[0.0 + 0.0j], np.cumsum(ext)])
+        n_tail = len(tail)
+        out = (cs[n_tail + 1:] - cs[:len(v)]) / self.L if n_tail == self.L - 1 else None
+        if out is None:  # L = 1 (débit très élevé) : pas de mémoire
+            out = v.copy()
+        return out, ext[-(self.L - 1):] if self.L > 1 else tail
 
     def contrast_db(self):
         """Contraste marche/arrêt de chaque tonalité sur 2 s : 20·log10(P90 / P25) de l'enveloppe.
