@@ -124,8 +124,9 @@ class SessionMarker:
             self.state["sante"] = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in health.items()}
         self._write()
 
-    def closed(self):
+    def closed(self, reason="operateur"):
         self.state["fermee"] = True
+        self.state["fin"] = reason
         self.state["vivant"] = _iso(_now())
         self._write()
 
@@ -178,14 +179,47 @@ def _wevtutil(log, xpath, count=80):
     if sys.platform != "win32":
         return []
     try:
-        out = subprocess.run(
-            ["wevtutil", "qe", log, f"/q:{xpath}", "/f:xml", f"/c:{count}", "/rd:true"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        raw = subprocess.run(
+            ["wevtutil", "qe", log, f"/q:{xpath}", "/f:xml", f"/c:{count}", "/rd:true", "/uni:true"],
+            capture_output=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return []
-    return parse_events_xml(out)
+    return parse_events_xml(decode_console(raw))
+
+
+def decode_console(raw):
+    """Sortie d'un outil Windows en texte. 2.24.1 — « Red�marrer » (11/12) : la sortie était lue en UTF-8 alors
+    qu'elle était dans la page de code de la console. On demande l'Unicode (/uni:true, UTF-16) et, à défaut, on
+    essaie UTF-8 puis la page de code OEM puis ANSI."""
+    if not raw:
+        return ""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff") or (len(raw) > 3 and raw[1:2] == b"\x00" and raw.count(b"\x00") > len(raw) // 4):
+        try:
+            return raw.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    for cp in _console_codepages():
+        try:
+            return raw.decode(cp)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("latin-1")
+
+
+def _console_codepages():
+    cps = []
+    if sys.platform == "win32":
+        try:
+            cps.append(f"cp{ctypes.windll.kernel32.GetOEMCP()}")
+            cps.append(f"cp{ctypes.windll.kernel32.GetACP()}")
+        except Exception:
+            pass
+    return cps + ["cp850", "cp1252"]
 
 
 def parse_events_xml(text):
@@ -334,6 +368,12 @@ def report_previous_session(marker, crash_dir, log, lookback_days=7):
                 log("🩺   " + describe_event(e))
         return
     if not marker.previous_crashed():
+        if prev.get("fin") == "windows":  # 2.24.1
+            end = _parse_iso(prev.get("vivant"))
+            evs = windows_events_since((end or _now()) - timedelta(minutes=10))
+            why = next((describe_event(e).split(" — ", 1)[1] for e in evs if (e["provider"], e["id"]) == ("User32", "1074")), "")
+            log("🪟 La session précédente a été fermée proprement par Windows"
+                + (f" le {end:%d/%m à %H:%M UTC}" if end else "") + (f" ({why})" if why else "") + ".")
         return
     start = _parse_iso(prev.get("debut")) or (_now() - timedelta(days=1))
     alive = _parse_iso(prev.get("vivant"))
@@ -356,3 +396,70 @@ def report_previous_session(marker, crash_dir, log, lookback_days=7):
         log("🩺 Aucune cause dans le journal de Windows : programme arrêté sans rapport (fermé de force ?).")
     for e in evs[-8:]:
         log("🩺   " + describe_event(e))
+
+
+# ------------------------------------------------------------------ 2.24.1 : Windows Update
+# F4NMK, 10 et 11/12/2026 : les deux « plantages » étaient des redémarrages de Windows Update (13:07 et 04:53 UTC,
+# MoUsoCoreWorker.exe, « Service pack (planifié) »), une minute après le dernier signe de vie de la station.
+def windows_reboot_pending():
+    """Vrai si Windows a installé une mise à jour et attend de redémarrer (registre, lecture seule)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+
+        for path in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired",
+                     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending"):
+            try:
+                winreg.CloseKey(winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path))
+                return True
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return False
+
+
+def windows_active_hours():
+    """(début, fin) des heures d'activité de Windows Update, en heures locales, ou None (lecture seule)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings") as k:
+            a = int(winreg.QueryValueEx(k, "ActiveHoursStart")[0])
+            b = int(winreg.QueryValueEx(k, "ActiveHoursEnd")[0])
+            return a, b
+    except Exception:
+        return None
+
+
+def reboot_pending_message(hours=None):
+    h = hours if hours is not None else windows_active_hours()
+    when = (f"hors de vos heures d'activité ({h[0]} h – {h[1]} h, heure locale)" if h
+            else "hors de vos heures d'activité")
+    return ("🪟 Windows a installé une mise à jour et va redémarrer l'ordinateur " + when + " : la station sera "
+            "interrompue. Pour choisir le moment : redémarrez vous-même entre deux cartes, ou réglez Paramètres › "
+            "Windows Update › Options avancées › Heures d'activité. Après le redémarrage, la station est relancée "
+            "par Windows si « Redémarrer mes applications » est activé (Paramètres › Comptes › Options de "
+            "connexion).")
+
+
+def register_windows_restart(argv=None):
+    """Demande à Windows de relancer la station après un redémarrage pour mise à jour (Restart Manager), pas
+    après un plantage (le gardien du lanceur s'en charge). Effet seulement si l'option Windows « Enregistrer
+    automatiquement mes applications redémarrables et les redémarrer lorsque je me reconnecte » est active.
+    Renvoie la ligne de commande inscrite, ou "" (rien n'est modifié dans les réglages de Windows)."""
+    if sys.platform != "win32":
+        return ""
+    args = [a for a in (sys.argv[1:] if argv is None else argv) if a != "--enfant"]
+    if not getattr(sys, "frozen", False):
+        args = [str(Path(sys.argv[0]).resolve())] + args
+    cmd = " ".join(f'"{a}"' if " " in a or not a else a for a in args)
+    try:
+        RESTART_NO_CRASH, RESTART_NO_HANG = 1, 2
+        hr = ctypes.windll.kernel32.RegisterApplicationRestart(ctypes.c_wchar_p(cmd), RESTART_NO_CRASH | RESTART_NO_HANG)
+        return cmd if hr == 0 else ""
+    except Exception:
+        return ""

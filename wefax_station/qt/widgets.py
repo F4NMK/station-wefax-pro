@@ -621,6 +621,49 @@ class ChartView(QWidget):
         p.end()
 
 
+class ElidedLabel(QLabel):
+    """Titre sur une ligne raccourci par « … » quand la place manque, texte complet en infobulle.
+
+    2.24.1 — chez F4NMK, le titre du spectre (avec le nom Windows de l'entrée audio, « 1: Microphone (…) »)
+    imposait sa largeur à toute la colonne de droite en affichage standard (lettres espacées) : la colonne
+    débordait de son cadre et les boutons du bord droit (ATT −20, Stations, Contraste, Réglages) étaient
+    coupés. Un titre ne doit jamais élargir la colonne qui le contient."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
+        self._full = ""
+        self.setText(text)
+
+    def setText(self, text):
+        self._full = str(text)
+        self.setToolTip(self._full)
+        self._elide()
+
+    def full_text(self):
+        return self._full
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def sizeHint(self):
+        return QSize(0, super().sizeHint().height())
+
+    def _elide(self):
+        m = self.contentsMargins()
+        width = max(0, self.width() - m.left() - m.right() - 2)
+        shown = QFontMetrics(self.font()).elidedText(self._full, Qt.ElideRight, width) if width else self._full
+        QLabel.setText(self, shown)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._elide()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (event.Type.FontChange, event.Type.StyleChange):
+            self._elide()
+
+
 class SpectrumWidget(QWidget):
     """Spectre BF 0-3 000 Hz avec les repères du mode (WEFAX : 1500 / 1900 / blanc ; RTTY : S / M)."""
 

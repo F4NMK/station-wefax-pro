@@ -328,6 +328,7 @@ class StationCoreMixin:
             self._health_warned_at = 0.0
             threading.Thread(target=pm.report_previous_session, args=(self._session_marker, folder, self.log_event),
                              daemon=True, name="bilan-session-precedente").start()
+            self._restart_cmd = pm.register_windows_restart()  # 2.24.1 — relance par Windows après une mise à jour
             info = os.environ.get("WEFAX_RELANCE_INFO", "")
             if info.count(";") == 2:  # 2.24.0 — relancée par le gardien du lanceur
                 n, code, when = info.split(";")
@@ -350,6 +351,12 @@ class StationCoreMixin:
 
         h = pm.process_health()
         marker.alive(h)
+        # 2.24.1 — mise à jour de Windows en attente de redémarrage : prévenu une fois toutes les 6 h
+        if now - getattr(self, "_reboot_checked_at", -1e9) >= 3600:
+            self._reboot_checked_at = now
+            if pm.windows_reboot_pending() and now - getattr(self, "_reboot_warned_at", -1e9) >= 6 * 3600:
+                self._reboot_warned_at = now
+                self.log_event(pm.reboot_pending_message())
         warn = pm.health_warnings(h)
         if warn and now - getattr(self, "_health_warned_at", 0.0) >= 1800:
             self._health_warned_at = now
@@ -660,7 +667,21 @@ class StationCoreMixin:
         self.log_event(f"⚠️ [ALERTE OPTIMUM] {warning_msg}")
         self.show_status(f"⚠️ ATTENTION RÉGLAGE SOUS-OPTIMAL : {warning_msg}", "#fbbf24")
 
-    def close_station(self):
+    def windows_session_ending(self):
+        """2.24.1 — Windows ferme la session (arrêt, redémarrage pour mise à jour) : fermeture propre au lieu d'un
+        arrêt sec (10 et 11/12 : deux redémarrages de Windows Update, la station tuée sans rien enregistrer)."""
+        if getattr(self, "closing", False):
+            return
+        self.log_event("🪟 Windows ferme la session (arrêt ou redémarrage, mise à jour possible) : fermeture propre "
+                       "de la station.")
+        try:
+            if self.rx_current_line > 25 and self.saved_generation != self.generation:
+                self.finish_current_chart("Arrêt de Windows ; fragment")
+        except Exception as exc:
+            self.log_event("Carte en cours non enregistrée : " + repr(exc))
+        self.close_station(reason="windows")
+
+    def close_station(self, reason="operateur"):
         """Arrêt propre (après les confirmations de l'interface) : préférences, brouillon, veille, audio, poste."""
         self.save_preferences()
         try:
@@ -693,7 +714,7 @@ class StationCoreMixin:
             pass
         marker = getattr(self, "_session_marker", None)
         if marker is not None:
-            marker.closed()  # 2.23.2 — fermeture normale : rien à chercher au prochain démarrage
+            marker.closed(reason)  # 2.23.2 — fermeture normale : rien à chercher au prochain démarrage
         job = self.__dict__.get("_live_job")
         if job is not None:
             job.shutdown()  # 2.15.12 : fil de calcul de l'aperçu

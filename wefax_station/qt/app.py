@@ -52,6 +52,7 @@ from wefax_station.qt.widgets import (
     THEMES,
     BargraphWidget,
     ChartView,
+    ElidedLabel,
     OptionChips,
     SpectrumWidget,
     VfoHeader,
@@ -243,7 +244,7 @@ class StationWindow(QMainWindow):
         side = QVBoxLayout()
         side.setContentsMargins(0, 0, 4, 0)
         side.setSpacing(4)
-        self.lbl_spectrum = QLabel("SPECTRE BF")
+        self.lbl_spectrum = ElidedLabel("SPECTRE BF")  # 2.24.1 — ne doit plus élargir la colonne
         self.lbl_spectrum.setObjectName("sidetitle")
         side.addWidget(self.lbl_spectrum)
         self.spectrum = SpectrumWidget()
@@ -982,6 +983,23 @@ class QtStationApp(
         # 3. toutes les tâches périodiques (mêmes délais que la version Tkinter)
         self.start_station_loops()
         self.call_later(2500, self.maybe_welcome)  # 2.24.0 — accueil si indicatif ou position manquent
+        # 2.24.1 — arrêt / redémarrage de Windows (mise à jour) : fermeture propre (WM_QUERYENDSESSION)
+        try:
+            from PySide6.QtGui import QGuiApplication
+
+            QGuiApplication.instance().commitDataRequest.connect(lambda _mgr: self._qt_session_end())
+        except Exception as exc:
+            self.log_event("Fin de session Windows non suivie : " + repr(exc))
+
+    def _qt_session_end(self):
+        if getattr(self, "closing", False):
+            return
+        try:
+            self.window.save_ui_prefs()
+        except Exception:
+            pass
+        self.windows_session_ending()
+        self._qt_closed = True
 
     def maybe_welcome(self):
         """Accueil du premier lancement : seulement s'il manque l'indicatif ou la position (jamais hors écran)."""

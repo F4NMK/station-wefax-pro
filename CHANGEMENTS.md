@@ -1,3 +1,33 @@
+# Version 2.24.1 (11/12/2026) — les « plantages » étaient des redémarrages de Windows Update
+
+Bilan 🩺 de la 2.23.2 au premier démarrage chez F4NMK : le 10/12, redémarrage demandé par MoUsoCoreWorker.exe
+(Windows Update, « Service pack (planifié) ») à 13:07:02 UTC — dernier signe de vie de la station 13:06:05 ;
+le 11/12, même cause à 04:53:43 — dernier signe de vie 04:52:51. L'application n'avait pas planté : Windows
+l'a fermée sans qu'elle s'en aperçoive. (Le 11/12 à 06:34 : arrêt demandé depuis le menu Démarrer.)
+
+* **accents** : la sortie de wevtutil était lue en UTF-8 (« Red�marrer ») ; elle est demandée en Unicode
+  (/uni:true), avec repli UTF-8, page de code OEM puis ANSI ;
+* **fermeture propre quand Windows ferme la session** (arrêt, redémarrage pour mise à jour) : carte en cours
+  enregistrée, préférences, gain RF de l'opérateur rendu, liaison fermée, journal « 🪟 Windows ferme la
+  session » ; Qt (commitDataRequest) et Tkinter (WM_SAVE_YOURSELF). Au démarrage suivant : « la session
+  précédente a été fermée proprement par Windows (… Windows Update …) » au lieu d'un faux plantage ;
+* **relance par Windows après une mise à jour** : la station s'inscrit auprès du gestionnaire de redémarrage de
+  Windows (RegisterApplicationRestart ; pas pour les plantages, déjà relancés par le gardien). Effet seulement
+  si l'option Windows « Enregistrer automatiquement mes applications redémarrables et les redémarrer lorsque je
+  me reconnecte » est active et que la session se rouvre ; aucun réglage de Windows n'est modifié ;
+* **redémarrage en attente signalé** : toutes les heures, le registre est lu (sans rien modifier) ; si une mise
+  à jour attend de redémarrer, le journal le dit (au plus toutes les 6 h) avec les heures d'activité et la
+  façon de choisir le moment.
+* **boutons coupés à droite en affichage standard** (capture de F4NMK, 11/12) : le titre du spectre contient le
+  nom Windows de l'entrée audio (« 1: Microphone (…) ») ; en affichage standard (lettres espacées) il était plus
+  large que la colonne de droite, qui débordait alors de son cadre : ATT −20, Stations, Contraste, Corriger,
+  Réglages coupés. Le titre est désormais raccourci par « … » (texte complet en infobulle) et n'élargit plus la
+  colonne ; l'affichage radioamateur, aux lettres non espacées, n'était pas touché.
+
+Vérifié : essai Qt « colonne de droite » (titre de 100 caractères, deux affichages : aucun bouton hors cadre), test 2241 (accents dans 4 encodages ; arrêt de Windows : fermeture propre, session suivante non
+comptée comme plantage ; message), fin de session Qt hors écran, autotest complet, essai Qt. Non vérifié sur
+Windows : la relance par Windows après une vraie mise à jour (dépend du réglage de l'opérateur).
+
 # Version 2.24.0 (11/12/2026) — station qui repart seule, interface plus légère, accueil du premier lancement
 
 Demande de F4NMK : optimiser et ajouter des ajustements utiles.

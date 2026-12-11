@@ -156,6 +156,8 @@ class StationWefaxApp(
         self.rx_sheet_initialized_for_live = False
         self.lbl_freq_display.configure(font=("Consolas", 13, "bold"), wraplength=680, justify="left")
         self.root.protocol("WM_DELETE_WINDOW", self._close)
+        # 2.24.1 — arrêt / redémarrage de Windows (mise à jour) : fermeture propre de la station
+        self.root.protocol("WM_SAVE_YOURSELF", self.windows_session_ending)
 
     def _init_preferences_and_schedules(self):
         self.root.title(SOFTWARE_BRAND)

@@ -5509,6 +5509,43 @@ def test_2240(app, root):
         app.roi_placed = saved_placed
 
 
+def test_2241(app, root):
+    """2.24.1 — Windows Update : accents lus, fermeture propre à l'arrêt de Windows, redémarrage en attente signalé."""
+    print("2.24.1 — redémarrages de Windows Update : fermeture propre, avertissement, bilan sans faux plantage")
+    import tempfile
+
+    from wefax_station.app import post_mortem as pm
+
+    s = "Système d’exploitation : Redémarrer (planifié)"
+    check("Sortie de wevtutil lue avec ses accents (Unicode demandé ; sinon UTF-8, OEM, ANSI)",
+          pm.decode_console(s.encode("utf-16")) == s and pm.decode_console(s.encode("utf-16-le")) == s
+          and pm.decode_console(s.encode("utf-8")) == s
+          and pm.decode_console("Redémarrer (planifié)".encode("cp850")) == "Redémarrer (planifié)")
+
+    calls, logs = [], []
+    saved = (app.close_station, app.log_event, getattr(app, "closing", False))
+    try:
+        app.close_station = lambda reason="operateur": calls.append(reason)
+        app.log_event = logs.append
+        app.closing = False
+        app.windows_session_ending()
+    finally:
+        app.close_station, app.log_event, app.closing = saved
+    d = Path(tempfile.mkdtemp())
+    m = pm.SessionMarker(d, "x")
+    m.closed("windows")
+    m2 = pm.SessionMarker(d, "x")
+    out = []
+    pm.report_previous_session(m2, d, out.append)
+    msg = pm.reboot_pending_message((7, 19))
+    check("Arrêt de Windows : fermeture propre (motif « windows »), session suivante non comptée comme plantage ; "
+          "redémarrage en attente expliqué (heures d'activité, relance par Windows)",
+          calls == ["windows"] and any("Windows ferme la session" in x for x in logs)
+          and not m2.previous_crashed() and any("fermée proprement par Windows" in x for x in out)
+          and "7 h – 19 h" in msg and "Heures d'activité" in msg and "Redémarrer mes applications" in msg,
+          " | ".join(out))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5633,6 +5670,7 @@ def main():
             test_2232,
             test_2233,
             test_2240,
+            test_2241,
             test_scan,
             test_ui,
         )

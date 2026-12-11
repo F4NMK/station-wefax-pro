@@ -266,6 +266,27 @@ def exercise_all(st, win, app):
 
     run("réglages (4 onglets)", settings)
 
+    def side_column():
+        # 2.24.1 — titre du spectre avec un long nom d'entrée audio Windows : la colonne de droite ne déborde plus
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QPushButton
+
+        long_title = "SPECTRE BF [WEFAX 120 RPM · 1500N / 2300B] (1: Microphone (Realtek(R) Audio) — USB Audio CODEC)"
+        for mode in ("standard", "radioamateur"):
+            win.set_presentation(mode, save=False)
+            win.lbl_spectrum.setText(long_title)
+            app.processEvents()
+            vp, inner = win.side_box.viewport(), win.side_box.widget()
+            cut = [b.text() for b in inner.findChildren(QPushButton)
+                   if b.isVisible() and b.mapTo(vp, QPoint(b.width(), 0)).x() > vp.width()]
+            lab = win.lbl_spectrum  # le rafraîchissement de la station peut réécrire le titre entre-temps
+            expect(inner.minimumSizeHint().width() <= vp.width() and not cut
+                   and lab.toolTip() == lab.full_text() and lab.fontMetrics().horizontalAdvance(lab.text()) <= lab.width(),
+                   f"colonne de droite ({mode}) : {cut} {inner.minimumSizeHint().width()}/{vp.width()}")
+        win.set_presentation("standard", save=False)
+
+    run("colonne de droite (titre long)", side_column)
+
     def image_tools():
         n = 400
         st.raw_wefax_img[:n] = st.reference_sim_chart[:n]
