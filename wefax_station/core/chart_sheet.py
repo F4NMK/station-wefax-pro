@@ -41,6 +41,9 @@ class ChartSheet:
         self.phase_offset_px = 0
         self.jump_detector = LineJumpDetector()
         self.jumps_fixed = 0
+        # 2.25.0 — audio de chaque ligne tracée (int16, ~11 kHz) pour la seconde passe ; suit les recadrages
+        self.audio = []
+        self.audio_fs = None
 
     @property
     def height(self) -> int:
@@ -53,9 +56,14 @@ class ChartSheet:
         self.processed = np.vstack((self.processed, pad.copy()))
         self.conf = np.vstack((self.conf, np.zeros((GROW, self.width), np.uint8)))
 
-    def add_line(self, px_row, conf_row=None):
+    def add_line(self, px_row, conf_row=None, audio=None, audio_fs=None):
         """Ajoute une ligne démodulée (largeur self.width), calée sur l'origine de ligne. Renvoie la ligne
-        effectivement écrite (après calage) et sa confiance (0..1)."""
+        effectivement écrite (après calage) et sa confiance (0..1). `audio` : l'audio de la ligne, gardé pour
+        la seconde passe (une ligne sans audio rend la seconde passe impossible pour cette carte)."""
+        if len(self.audio) == self.line:
+            self.audio.append(audio)
+            if audio_fs:
+                self.audio_fs = float(audio_fs)
         px = np.asarray(px_row)
         if self.line >= self.raw.shape[0]:
             self._grow()
@@ -72,6 +80,14 @@ class ChartSheet:
         self.line += 1
         return px, c
 
+    def chart_audio(self):
+        """Audio des lignes tracées, s'il est complet (une entrée par ligne), sinon None."""
+        n = int(self.line)
+        a = self.audio[:n]
+        if n == 0 or len(a) != n or any(x is None for x in a):
+            return None
+        return list(a)
+
     # ------------------------------------------------------------------ recadrages
     def crop(self, top: int, bottom: int):
         """Ne garde que les lignes [top, bottom) (image, vue retraitée, confiance)."""
@@ -80,6 +96,7 @@ class ChartSheet:
             arr = getattr(self, name)
             if arr is not None and len(arr) >= bottom:
                 setattr(self, name, np.ascontiguousarray(arr[top:bottom]))
+        self.audio = self.audio[top:bottom] if len(self.audio) >= bottom else []
         self.line = int(bottom - top)
         self.jump_detector = LineJumpDetector()  # numéros de ligne changés
 

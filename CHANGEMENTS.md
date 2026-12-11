@@ -1,3 +1,44 @@
+# Version 2.25.0 (11/12/2026) — WEFAX plus robuste au signal faible, seconde passe, NAVTEX combiné
+
+Demandé par F4NMK (idées 1, 2, 5 et 6 de la liste du 11/12). Mesures sur le banc simulé (outils/banc_hf.py,
+corrélation carte décodée / carte émise, 3 tirages par condition) et sur 5 enregistrements réels de F4NMK
+(DDH3, DDK3, DDK6, GYA3, 01-02/12, copiés en lecture seule).
+
+* **Boucle à verrouillage de phase quand le signal est faible** (dsp/wefax_demod.py) : sous ~16 dB, une
+  boucle du 2e ordre suit la fréquence au lieu du discriminateur par différence de phase, qui « décroche »
+  dans le bruit (le grain des cartes faibles). Jamais pendant START, phasage et STOP (mesure d'horloge et
+  détection inchangées) ; repli automatique quand une porteuse fixe est repérée dans le canal (un brouilleur
+  capture la boucle : essayé à 1800 Hz -3 dB, la carte passait de 0,739 à 0,522 et de faux START
+  apparaissaient). Banc : SNR 10 dB 0,885 → 0,916 · 6 dB 0,748 → 0,834 · 3 dB 0,593 → 0,724 · 0 dB 0,403 →
+  0,519 · flutter 8 dB 0,561 → 0,652 · fading fort 10 dB 0,493 → 0,558 · QRN 15 dB 0,907 → 0,925 · propre et
+  brouilleurs inchangés. Enregistrements réels : sans carte de référence, pas de chiffre honnête ; à l'œil,
+  fond nettement plus blanc et moins de stries sur DDH3 de nuit, gain douteux sur GYA3 très faible.
+  Coût : ~3 ms de plus par ligne de 500 ms.
+* **Seconde passe** (dsp/second_pass.py) : la feuille garde l'audio de chaque ligne tracée (11 kHz, 16 bits,
+  ~30 Mo pour 2 800 lignes, recadrages suivis). Une fois la carte archivée, un fil séparé la redémodule avec
+  l'accord final dès la première ligne et une boucle passée dans les deux sens du temps (moyenne avant +
+  arrière : plus de retard sur les traits, raccrochage après les creux). Le résultat, recalé sur la première
+  passe et restauré de la même façon, est archivé à côté (…_2e_passe_carte.png, visible dans l'historique,
+  sa propre fiche .json avec le bilan) ; la carte d'origine et sa copie Winlink ne sont jamais modifiées.
+  Banc, direct → seconde passe : SNR 6 dB 0,839 → 0,893 · 3 dB 0,724 → 0,833 · flutter 8 dB 0,652 → 0,743 ·
+  fading fort 10 dB 0,558 → 0,617 · propre 0,965 → 0,971 · QRN 15 dB 0,925 → 0,914. Sur DDK3 réel avec bruit
+  ajouté (6 dB) : « H » et chiffres sans traînée, fond plus propre. ~10 ms par ligne en arrière-plan
+  (≈ 25 s pour une carte de 20 min), avec des pauses pour l'interface.
+* **NAVTEX : rediffusions combinées** (rtty/navtex_merge.py) : chaque copie d'un message est gardée 96 h
+  (configuration/navtex_copies.json) ; à la deuxième copie du même identifiant, les copies sont alignées et
+  combinées par vote, pondéré par leur taux d'erreur. Un caractère illisible dans toutes les copies reste
+  « * ». Numéro 00 (urgent, non numéroté) jamais combiné. Message combiné dans bulletins/NAVTEX_…_combine.txt.
+  Simulation SITOR-B (flutter -2 dB) : 2 caractères illisibles → 0 ; erreurs simulées de 20 % : 80 % de
+  caractères justes avec une copie, 93 % avec deux, 97 % avec trois.
+* **RTTY : pondération des deux tonalités par leur niveau — essayée, non livrée.** Banc RTTY (6 tirages,
+  fading sélectif, pente de filtre de 10 à 20 dB, accord en bord de bande) : aucun gain mesurable, et le
+  flutter se dégradait (28,8 % → 37,0 % d'erreurs). L'ATC actuelle place déjà le seuil sur la tonalité
+  forte. À reprendre sur de vrais enregistrements RTTY.
+
+Vérifié : banc simulé (ci-dessus), tests 2250 et 2251 (relecture d'une carte à 8 dB dans la station : seconde
+passe archivée, même taille, au moins aussi fidèle ; NAVTEX simulé de bout en bout), autotest complet, essai Qt.
+Non vérifié : en réception réelle chez F4NMK (Windows, IC-705).
+
 # Version 2.24.1 (11/12/2026) — les « plantages » étaient des redémarrages de Windows Update
 
 Bilan 🩺 de la 2.23.2 au premier démarrage chez F4NMK : le 10/12, redémarrage demandé par MoUsoCoreWorker.exe

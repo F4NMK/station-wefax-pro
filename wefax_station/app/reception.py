@@ -52,6 +52,23 @@ class ReceptionMixin:
     # ------------------------------------------------ feuille de réception (2.15.0 : core/chart_sheet.py)
     # La carte en cours vit dans un objet sans interface (self.sheet). Les anciens noms restent valables
     # pour tout le reste de l'application : ce sont des raccourcis vers la feuille.
+    def _keep_line_audio(self, line_audio):
+        """2.25.0 — audio de la ligne décimé à ~11 kHz (continu d'une ligne à l'autre), gardé par la feuille
+        pour la seconde passe. None si la seconde passe est coupée ou en cas d'erreur (la réception continue)."""
+        if not getattr(self, "second_pass_active", True) or not self.rx_decoding_active:
+            return None
+        try:
+            fs = int(getattr(self.dsp, "fs", 0) or getattr(self, "audio_fs", 0) or 0)
+            dec = self.__dict__.get("_line_decimator")
+            if dec is None or dec.fs != fs:
+                from wefax_station.dsp.second_pass import LineDecimator
+
+                dec = self.__dict__["_line_decimator"] = LineDecimator(fs)
+            return dec.push(line_audio)
+        except Exception as exc:
+            self.report_loop_error("audio de la seconde passe", exc)
+            return None
+
     def _sheet_obj(self):
         s = self.__dict__.get("sheet")
         if s is None:
@@ -305,6 +322,7 @@ class ReceptionMixin:
             slicer = self._slicer()
             while slicer.ready(exact_samples_per_line):
                 line_audio = slicer.next_line(exact_samples_per_line)
+                kept_audio = self._keep_line_audio(line_audio)  # 2.25.0 — pour la seconde passe
 
                 signal_above_squelch = (self.current_snr_db >= self.snr_squelch_threshold_db) or (
                     not self.audio_live_connected
@@ -478,7 +496,8 @@ class ReceptionMixin:
                             self._set_wefax_protocol_stage("IMAGE")
                         # ligne calée sur l'origine et écrite dans la feuille (core/chart_sheet.py)
                         px_row, _conf = self._sheet_obj().add_line(
-                            px_row, getattr(self.dsp, "last_row_confidence", None)
+                            px_row, getattr(self.dsp, "last_row_confidence", None), kept_audio,
+                            getattr(self.__dict__.get("_line_decimator"), "out_fs", None),
                         )
                         self._listening_clock().line_traced()
                         lines_decoded_this_tick += 1
@@ -1297,6 +1316,7 @@ class ReceptionMixin:
                 self.last_saved_path = files[-1]
                 self.current_metadata_path = Path(str(stem) + ".json")
                 self.log_event("SAUVEGARDE VERIFIEE : " + str(files[-1]))
+                self._launch_second_pass(stem, raw, slope, meta, stamp, trigger_reason)
                 if compact_path:
                     self.log_event(
                         f"Copie compacte Winlink : {Path(compact_path).name} "
@@ -1311,6 +1331,83 @@ class ReceptionMixin:
             self.notify_error("Sauvegarde", str(exc) + "\nCarte conservée en mémoire : Exporter PNG.")
         self._set_wefax_protocol_stage("FIN")
         self.refresh_image_view()
+
+    # ----------------------------------------------- seconde passe (2.25.0)
+    SECOND_PASS_MIN_LINES = 200
+
+    def _launch_second_pass(self, stem, raw, slope, meta, stamp, reason):
+        """Redémodule la carte qui vient d'être archivée à partir de son audio (dsp/second_pass.py), dans un
+        fil séparé ; le résultat est archivé à côté (…_2e_passe_carte.png, visible dans l'historique)."""
+        if not getattr(self, "second_pass_active", True):
+            return
+        sheet = self._sheet_obj()
+        audio = sheet.chart_audio()
+        n = len(raw)
+        if n < self.SECOND_PASS_MIN_LINES:
+            return
+        if audio is None or len(audio) != n or not sheet.audio_fs:
+            self.log_event("🔁 Seconde passe non faite : audio de la carte incomplet (ligne tracée sans audio).")
+            return
+        import threading
+
+        from wefax_station.dsp.second_pass import build_second_pass
+        from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+
+        params = dict(
+            raw=np.asarray(raw).copy(),
+            audio=audio,
+            fs=float(sheet.audio_fs),
+            shift=float(getattr(self.dsp, "fm_shift_hz", 800.0)),
+            afc_hz=float(getattr(self.dsp.stream, "afc_hz", 0.0)),
+            slope_px_per_line=float(slope),
+            rotation_quarters=int(self.rotation_quarters or 0),
+            qrn_blanker=bool(self.qrn_blanker_var.get()),
+            conditioner=bool(self.upstream_hf_cond_active),
+            sharpness=str(WefaxStreamDemodulator.SHARPNESS),
+            restore=(bool(self.fft_notch_var.get()), bool(self.tensor_var.get()), bool(self.adapt_bin_var.get())),
+            cancel=lambda: bool(getattr(self, "closing", False)),
+        )
+        self.log_event(f"🔁 Seconde passe lancée ({n} lignes, en arrière-plan) : accord et suivi de fréquence "
+                       "affinés sur toute la carte.")
+
+        def work():
+            try:
+                res = build_second_pass(**params)
+            except Exception as exc:
+                self.log_event("🔁 Seconde passe impossible : " + repr(exc))
+                return
+            if res is not None:
+                self.run_on_ui_thread(lambda: self._second_pass_done(stem, res, meta, stamp, reason))
+
+        threading.Thread(target=work, name="seconde_passe", daemon=True).start()
+
+    def _second_pass_done(self, stem, res, meta, stamp, reason):
+        try:
+            b = res["bilan"]
+            body = res["corps"]
+            signed = self.signed_chart(body, stamp, reason)
+            stem2 = Path(str(stem) + "_2e_passe")
+            meta2 = dict(meta or {})
+            meta2.update(
+                {
+                    "seconde_passe": b,
+                    "pixels_fiables_pct": reliable_pixels_pct(res["confiance"]),
+                    "source": "seconde passe : audio de la carte redémodulé (accord final, boucle avant + arrière)",
+                }
+            )
+            files, _ = write_chart_files(
+                stem2, res["decodee"], res["confiance"], signed, body.shape[0], "OFF", meta2,
+                on_warning=self.log_event,
+            )
+            self.last_second_pass_path = files[-1]
+            self.log_event(
+                f"🔁 Seconde passe terminée en {b.get('duree_s', 0):.0f} s : bruit du fond de carte "
+                f"{b.get('bruit_fond_passe1', 0):.1f} → {b.get('bruit_fond_passe2', 0):.1f} (plus bas = plus propre), "
+                f"{b.get('lignes_boucle', 0)} lignes sur {b.get('lignes', 0)} suivies par la boucle. "
+                f"Carte : {files[-1].name} (historique)."
+            )
+        except Exception as exc:
+            self.log_event("🔁 Seconde passe non enregistrée : " + repr(exc))
 
     # ----------------------------------------------- image de démonstration
     def _update_image_evidence(self, px_row, apt_tone=None):
@@ -1413,7 +1510,38 @@ class ReceptionMixin:
                 f"erreurs {m['error_rate'] * 100:.1f} %"
                 + (" · doublon déjà reçu correctement" if m.get("duplicate") else "")
             )
+            self._merge_navtex_copy(m)
         self._navtex_logged = len(msgs)
+
+    def _navtex_store(self):
+        st = self.__dict__.get("_navtex_copies")
+        if st is None:
+            from wefax_station.rtty.navtex_merge import NavtexCopyStore
+
+            ws = getattr(self, "portable_ws", None)
+            base = ws.root_dir / "configuration" if ws is not None else Path(self.archive_dir)
+            st = self.__dict__["_navtex_copies"] = NavtexCopyStore(Path(base) / "navtex_copies.json")
+        return st
+
+    def _merge_navtex_copy(self, m):
+        """2.25.0 — rediffusion d'un message NAVTEX déjà reçu : les copies sont combinées (rtty/navtex_merge.py)."""
+        try:
+            res = self._navtex_store().add(m)
+            if res is None or res["illisibles_apres"] >= res["illisibles_avant"]:
+                return
+            ws = getattr(self, "portable_ws", None)
+            day = ws.reception_day_dir() if ws is not None else Path(self.archive_dir).parent
+            out = layout.bulletins_dir(day)
+            out.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%SZ")
+            path = out / f"NAVTEX_{res['cle']}_{stamp}_combine.txt"
+            path.write_text(res["texte"], encoding="utf-8")
+            self.log_event(
+                f"📠 NAVTEX {res['cle']} : {res['copies']} copies combinées, caractères illisibles "
+                f"{res['illisibles_avant']} → {res['illisibles_apres']}. Message : {path.name}"
+            )
+        except Exception as exc:
+            self.report_loop_error("combinaison NAVTEX", exc)
 
     # ------------------------------------------------ horloge de la carte son
     def _clock_store_path(self):

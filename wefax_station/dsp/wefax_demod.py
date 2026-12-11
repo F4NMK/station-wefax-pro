@@ -10,7 +10,8 @@ Chaîne de traitement, appliquée en continu d'une ligne à l'autre (aucune rupt
    dépasse nettement le niveau robuste est neutralisé (zéro) avec une garde de 0,5 ms.
 2. Transposition en bande de base complexe autour de 1900 Hz (+ correction d'accord AFC) et filtre
    passe-bas RIF à phase linéaire : seul le canal WEFAX est conservé, le bruit hors canal est rejeté.
-3. Discriminateur de fréquence par différence de phase, continu entre les lignes.
+3. Discriminateur de fréquence par différence de phase, continu entre les lignes ; quand le signal est faible
+   (2.25.0), boucle à verrouillage de phase à la place, voir _discriminate.
 4. Pondération de confiance par échantillon : (enveloppe / référence)², nulle sur les impulsions
    neutralisées et hors excursion. Le bruit du discriminateur explose dans les creux de fading ;
    ces échantillons ne doivent pas peser.
@@ -22,8 +23,11 @@ Chaîne de traitement, appliquée en continu d'une ligne à l'autre (aucune rupt
    de 5 %), avec mesure de l'erreur d'horloge de la carte son (ppm) pendant le phasage.
 """
 
+import math
+
 import numpy as np
 from scipy import signal as sp_signal
+from scipy.ndimage import median_filter
 
 LINE_S = 0.5  # 120 lignes / min
 
@@ -174,6 +178,107 @@ class WefaxStreamDemodulator:
         self.cal_points = []
         self.line_index = 0
         self._ppm_lines = []
+        # 2.25.0 — boucle à verrouillage de phase (signal faible) et veille de porteuse brouilleuse
+        self.pll_theta = 0.0
+        self.pll_omega = 0.0
+        self.pll_aref = None
+        self.pll_prev_flag = None
+        self.pll_lines_since_flag = 99
+        self.carrier_ema = None
+        self.carrier_hist = []
+        self.carrier_hz = None
+        self.demod_used = "PHASE"
+        self.last_shift = 800.0
+
+    # 2.25.0 — boucle à verrouillage de phase (PLL) quand le signal est faible.
+    # Le discriminateur par différence de phase « décroche » sous ~12 dB : chaque fois que le bruit fait faire
+    # un tour à la phase, il sort une impulsion de fréquence (le grain de la carte). Une boucle du 2e ordre
+    # (ζ = 0,707, fréquence propre 250 Hz), calculée à 8 kHz, suit la fréquence sans ces sauts. Elle est un peu
+    # moins vive sur les transitions : on ne l'utilise que sous PLL_SWITCH_DB, jamais pendant START, phasage et
+    # STOP (mesure d'horloge et détection inchangées), et jamais en présence d'une porteuse fixe dans le canal
+    # (un brouilleur la capture). Banc (outils/banc_hf.py, corrélation carte décodée / émise, 3 tirages) :
+    #   SNR 10 dB 0,885 → 0,916 · 6 dB 0,748 → 0,834 · 3 dB 0,593 → 0,724 · 0 dB 0,403 → 0,519
+    #   flutter 8 dB 0,561 → 0,652 · fading fort 10 dB 0,493 → 0,558 · QRN 15 dB 0,907 → 0,925
+    #   propre 0,965 → 0,965 · porteuses brouilleuses dans le canal : inchangé (repli sur le discriminateur).
+    # Enregistrements réels de F4NMK (01-02/12) : pas de carte de référence, donc pas de chiffre ; à l'œil,
+    # fond nettement plus blanc et moins de stries grises sur DDH3 de nuit, gain douteux sur GYA3 très faible.
+    THRESHOLD_EXT = True
+    PLL_SWITCH_DB = 16.0  # SNR estimé (dans 3 kHz) sous lequel la boucle remplace le discriminateur
+    PLL_WN_HZ = 250.0
+    PLL_ZETA = 0.707
+    PLL_RATE_HZ = 8000
+    CARRIER_DB = 18.0  # raie fixe au-dessus du fond du canal (hors noir et blanc) : brouilleur
+    CARRIER_LINES = (10, 15)  # présente sur 10 des 15 dernières lignes, à ±6 Hz
+
+    def _discriminate(self, z, f0):
+        """Fréquence instantanée (Hz) du signal de bande de base z, continue d'une ligne à l'autre."""
+        zz = np.concatenate([[self.prev_z if self.prev_z is not None else z[0]], z])
+        self.prev_z = z[-1]
+        f_phase = np.angle(zz[1:] * np.conj(zz[:-1])) * self.fs / (2 * np.pi) + f0
+        if not self.THRESHOLD_EXT or len(z) < 512:
+            self.demod_used = "PHASE"
+            return f_phase
+        dec = max(1, self.fs // self.PLL_RATE_HZ)
+        zd = z[::dec]
+        fsd = self.fs / dec
+        self._watch_carrier(zd, fsd)
+        f_pll = self._pll(zd, fsd, dec, len(z), f0)  # tourne toujours : la boucle reste accrochée
+        s = self.snr_env_db
+        sync = self.pll_lines_since_flag < 3  # START, phasage, STOP : discriminateur (horloge, détection)
+        use = s is not None and s < self.PLL_SWITCH_DB and not sync and self.carrier_hz is None
+        self.demod_used = "PLL" if use else "PHASE"
+        return f_pll if use else f_phase
+
+    def _pll(self, zd, fsd, dec, n_out, f0):
+        wn = 2.0 * math.pi * self.PLL_WN_HZ / fsd
+        kp, ki = 2.0 * self.PLL_ZETA * wn, wn * wn
+        a = np.abs(zd)
+        aref = float(np.percentile(a, 75)) + 1e-12
+        self.pll_aref = aref if self.pll_aref is None else 0.8 * self.pll_aref + 0.2 * aref
+        g = np.clip(a / self.pll_aref, 0.0, 1.0).tolist()  # creux de fading : la boucle garde sa fréquence
+        lim = 2.0 * math.pi * 900.0 / fsd
+        th, om = self.pll_theta, self.pll_omega
+        zr, zi = zd.real.tolist(), zd.imag.tolist()
+        out = [0.0] * len(zr)
+        cos, sin, atan2 = math.cos, math.sin, math.atan2
+        for k in range(len(zr)):
+            c, s = cos(th), sin(th)
+            e = atan2(zi[k] * c - zr[k] * s, zr[k] * c + zi[k] * s) * g[k]
+            inc = om + kp * e
+            out[k] = inc
+            th += inc
+            om += ki * e
+            if om > lim:
+                om = lim
+            elif om < -lim:
+                om = -lim
+        self.pll_theta, self.pll_omega = th % (2.0 * math.pi), om
+        fd = np.asarray(out) * fsd / (2.0 * math.pi) + f0
+        return np.interp(np.arange(n_out) / dec, np.arange(len(fd)), fd)
+
+    def _watch_carrier(self, zd, fsd):
+        """Porteuse fixe dans le canal (station voisine, battement, parasite d'appareil) : self.carrier_hz."""
+        n = len(zd)
+        p = np.abs(np.fft.fftshift(np.fft.fft(zd * np.hanning(n)))) ** 2
+        f = np.fft.fftshift(np.fft.fftfreq(n, 1.0 / fsd))
+        self.carrier_ema = p if self.carrier_ema is None or len(self.carrier_ema) != n else 0.7 * self.carrier_ema + 0.3 * p
+        bg = median_filter(self.carrier_ema, size=max(11, int(200.0 / (fsd / n))) | 1, mode="nearest") + 1e-30
+        r = 10.0 * np.log10(self.carrier_ema / bg)
+        half = self.last_shift / 2.0
+        inside = np.abs(f) < half + 60.0  # z est déjà centré sur le centre corrigé de l'AFC
+        for edge in (-half, half):  # le blanc du fond de carte et le noir sont, eux, des raies normales
+            inside &= np.abs(f - edge) > 90.0
+        k = int(np.argmax(np.where(inside, r, -99.0)))
+        self.carrier_hist = (self.carrier_hist + [(float(r[k]), float(f[k]))])[-self.CARRIER_LINES[1]:]
+        if self.pll_lines_since_flag < 3:
+            return  # START / phasage : raies de commutation, pas un brouilleur
+        strong = [fk for rk, fk in self.carrier_hist if rk > self.CARRIER_DB]
+        if len(strong) >= self.CARRIER_LINES[0]:
+            med = float(np.median(strong))
+            if sum(abs(fk - med) <= 6.0 for fk in strong) >= self.CARRIER_LINES[0]:
+                self.carrier_hz = med
+                return
+        self.carrier_hz = None
 
     def samples_per_line(self, fs=None):
         return LINE_S * float(fs or self.fs) * (1.0 + self.clock_ppm * 1e-6)
@@ -206,6 +311,7 @@ class WefaxStreamDemodulator:
         center = center + afc  # niveaux noir / blanc corrigés de l'erreur d'accord estimée
         black = center - shift / 2.0
         white = center + shift / 2.0
+        self.last_shift = float(shift)
 
         # 1. suppresseur d'impulsions
         med = float(np.median(np.abs(x))) + 1e-12
@@ -240,9 +346,7 @@ class WefaxStreamDemodulator:
         )
 
         # 3. discriminateur continu
-        zz = np.concatenate([[self.prev_z if self.prev_z is not None else z[0]], z])
-        self.prev_z = z[-1]
-        freq = np.angle(zz[1:] * np.conj(zz[:-1])) * self.fs / (2 * np.pi) + f0
+        freq = self._discriminate(z, f0)
 
         # 4. confiance
         env = np.abs(z)
@@ -366,6 +470,9 @@ class WefaxStreamDemodulator:
                 row = np.where(bad, self.prev_row if self.prev_row is not None else 128.0, row)
         out = np.clip(np.nan_to_num(row, nan=128.0), 0, 255).astype(np.uint8)
         self.prev_row = out.astype(np.float64)
+        self.pll_lines_since_flag = 0 if flag is not None else self.pll_lines_since_flag + 1
+        obs["demod"] = self.demod_used
+        obs["carrier_hz"] = None if self.carrier_hz is None else round(self.carrier_hz + center, 1)
         return out, flag, pix_conf, obs
 
     # (drapeau, fréquence de commutation, IOC, amplitude relative mesurée sur signal propre après filtrage)

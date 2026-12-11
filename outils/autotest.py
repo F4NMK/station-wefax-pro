@@ -5546,6 +5546,139 @@ def test_2241(app, root):
           " | ".join(out))
 
 
+def test_2250(app, root):
+    """2.25.0 — boucle à verrouillage de phase (signal faible) et seconde passe sur l'audio de la carte."""
+    print("2.25.0 — WEFAX faible : boucle à verrouillage de phase, seconde passe archivée à côté de la carte")
+    from wefax_station.sim.signals import wefax_broadcast
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.metrics import image_score
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from PIL import Image
+    import cv2
+    import json
+
+    fs = 44100
+    chart = cv2.resize(np.asarray(app._generate_realistic_test_wefax("ANA"), np.uint8), (1809, 1200))[:320]
+    audio, _ = wefax_broadcast(chart, fs=fs, shift_hz=850.0, phasing_lines=60, black_tail_s=10.0)
+    # banc rapide : discriminateur seul / boucle, même signal à 6 dB
+    y6 = apply_channel(audio, fs, snr_db=6, seed=5)
+    L = int(0.5 * fs)
+
+    def decode(ext):
+        d = WefaxStreamDemodulator(fs)
+        d.THRESHOLD_EXT = ext
+        rows, used = [], 0
+        for i in range(0, len(y6) - L, L):
+            r, f, c, o = d.process_line(y6[i : i + L], shift=850.0)
+            rows.append(r)
+            used += o.get("demod") == "PLL"
+        return np.array(rows), used
+
+    w = 1809
+    exp = np.full((len(chart), w), 255.0)
+    frac = np.arange(w) / w
+    body = frac >= 0.05
+    pos = (frac[body] - 0.05) / 0.95 * (w - 1)
+    for i, r in enumerate(chart):
+        exp[i, body] = np.interp(pos, np.arange(w), r)
+
+    def best_corr(dec):
+        best = 0.0
+        for start in range(0, max(1, len(dec) - 200), 2):
+            best = max(best, image_score(exp[10:190], dec[start : start + 180])["corr"])
+        return best
+
+    a, _ = decode(False)
+    b, used = decode(True)
+    ca, cb = best_corr(a), best_corr(b)
+    check("Signal faible (6 dB) : la boucle à verrouillage de phase prend le relais et améliore la carte",
+          used > 100 and cb > ca + 0.03, f"discriminateur {ca:.3f} → boucle {cb:.3f} ({used} lignes)")
+
+    y = apply_channel(audio, fs, snr_db=8, seed=7)
+    path = TMP / "test_2e_passe.wav"
+    write_wav(path, y, fs, {"mode": "WEFAX", "station": "DDK3", "frequence_khz": 7880.0, "horloge_audio_ppm": 0.0})
+    LOG.clear()
+    app.dsp.clock_ppm = 0.0
+    app.last_saved_path = None
+    app.last_second_pass_path = None
+    replay_until(app, root, path, speed=4.0, timeout_s=200)
+    t0 = time.time()
+    while getattr(app, "last_second_pass_path", None) is None and time.time() - t0 < 120:
+        root.update()
+        time.sleep(0.01)
+    saved = Path(str(app.last_saved_path)) if app.last_saved_path else None
+    p2 = getattr(app, "last_second_pass_path", None)
+    text = "\n".join(LOG)
+    ok_files = saved is not None and p2 is not None and Path(p2).is_file()
+    detail = ""
+    if ok_files:
+        det = saved.parent / "details"
+        d1 = np.asarray(Image.open(det / saved.name.replace("_carte.png", "_decodee.png")).convert("L"), float)
+        d2 = np.asarray(Image.open(det / Path(p2).name.replace("_carte.png", "_decodee.png")).convert("L"), float)
+        meta2 = json.loads(Path(str(p2).replace("_carte.png", ".json")).read_text(encoding="utf-8"))
+        c1, c2 = best_corr(d1), best_corr(d2)
+        same = d1.shape == d2.shape
+        detail = f"passe 1 {c1:.3f} → passe 2 {c2:.3f} ; {meta2.get('seconde_passe')}"
+        ok_files = same and c2 >= c1 - 0.01 and meta2.get("seconde_passe", {}).get("avant_arriere") is True
+        listed = [p.name for p, _ in app.archive_chart_list()]
+        ok_files = ok_files and Path(p2).name in listed
+    check("Seconde passe : carte redémodulée archivée à côté (…_2e_passe_carte.png, historique), même taille, "
+          "au moins aussi fidèle", ok_files and "Seconde passe terminée" in text, detail)
+
+
+def test_2251(app, root):
+    """2.25.0 — NAVTEX : les rediffusions d'un même message sont combinées."""
+    print("2.25.0 — NAVTEX : deux copies abîmées du même message combinées par vote")
+    from wefax_station.rtty.decoder import RTTYITA2Decoder
+    from wefax_station.rtty.navtex_merge import merge_copies
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.signals import sitorb_signal
+
+    fs = 44100
+    msg = "ZCZC WE12\nMETEO FRANCE BULLETIN COTE MEDITERRANEE VENT OUEST 5 A 6 MER AGITEE\nNNNN\n"
+    sig = sitorb_signal(msg, fs)
+
+    def receive(seed):
+        y = apply_channel(sig, fs, seed=seed, snr_db=-2, fading="flutter")
+        d = RTTYITA2Decoder(sample_rate=fs, baud=100, shift_hz=170, center_hz=1700, protocol="NAVTEX_SITORB")
+        ring = np.zeros(int(0.6 * fs))
+        for i in range(0, len(y), 8000):
+            blk = y[i : i + 8000]
+            ring = np.concatenate([ring, blk])[-len(ring) :]
+            d.feed_audio(blk, ring_buffer_2s=ring)
+        return d.navtex_messages[-1] if d.navtex_messages else None
+
+    m1, m2 = receive(11), receive(13)
+    ok = m1 is not None and m2 is not None
+    detail = ""
+    if ok:
+        merged, before, after = merge_copies([(m1["text"], m1["error_rate"]), (m2["text"], m2["error_rate"])])
+        detail = f"illisibles {before} → {after}"
+        ok = before > 0 and after < before
+    a, b, c = merge_copies([("ZCZC AB01 V*NT **", 0.2), ("ZCZC AB01 VE*T 5*", 0.2)])
+    check("Copies alignées et combinées (deux réceptions SITOR-B simulées, flutter -2 dB) ; rien d'inventé",
+          ok and a == "ZCZC AB01 VENT 5*" and c == 1, detail + f" ; essai : {a!r}")
+
+    LOG.clear()
+    app.__dict__.pop("_navtex_copies", None)
+    store_path = app._navtex_store().path
+    if store_path.exists():
+        store_path.unlink()
+    app.__dict__.pop("_navtex_copies", None)
+    base = {"b1": "W", "b2": "E", "serial": "12", "subject": "test"}
+    app._merge_navtex_copy(dict(base, text="ZCZC WE12 V*NT **\nNNNN", error_rate=0.2))
+    first_quiet = not any("copies combinées" in x for x in LOG)
+    app._merge_navtex_copy(dict(base, text="ZCZC WE12 VE*T 5*\nNNNN", error_rate=0.2))
+    line = next((x for x in LOG if "copies combinées" in x), "")
+    files = list(Path(app.portable_ws.reception_day_dir()).glob("bulletins/NAVTEX_WE12_*_combine.txt"))
+    app._merge_navtex_copy({"b1": "W", "b2": "A", "serial": "00", "text": "ZCZC WA00 *", "error_rate": 0.5})
+    app._merge_navtex_copy({"b1": "W", "b2": "A", "serial": "00", "text": "ZCZC WA00 X", "error_rate": 0.5})
+    no00 = not any("WA00" in x for x in LOG)
+    check("Station : 2e copie combinée, message écrit dans « bulletins », copies gardées ; numéro 00 jamais combiné",
+          first_quiet and "2 copies combinées" in line and files and "VENT 5" in files[-1].read_text(encoding="utf-8")
+          and store_path.is_file() and no00, line)
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5671,6 +5804,8 @@ def main():
             test_2233,
             test_2240,
             test_2241,
+            test_2250,
+            test_2251,
             test_scan,
             test_ui,
         )
