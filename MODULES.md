@@ -77,6 +77,7 @@ l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`
 | `version.py` | `SOFTWARE_VERSION`, titres, chemins du projet | part01 |
 | `deps.py` | pyserial / sounddevice optionnels | part01 |
 | `app/station_core.py`, `chart_stamp.py`, `audio_recording.py` | Socle commun sans interface : état, journal, tâches périodiques, préférences, cartouche, zone d'analyse, enregistrement / relecture (2.16.0) | nouveau |
+| `app/post_mortem.py` | Arrêts brutaux : marqueur de session, trace faulthandler gardée, santé du processus, cause lue dans le journal de Windows (2.23.2) | nouveau |
 | `qt/app.py`, `qt/view.py`, `qt/widgets.py`, `qt/dialogs.py`, `qt/settings.py`, `qt/bulletins.py`, `qt/winlink.py`, `qt/history.py` | Interface Qt (PySide6) : 2.16.0, toutes les fenêtres en 2.17.0 | nouveau |
 | `qt/quick_panel.py`, `qt/ham_panel.py`, `qt/tele_panel.py` | Commandes rapides (2.18.0) ; façade de transceiver de la présentation « radioamateur » (2.19.0, logo 2.20.0) ; téléscripteur de la fenêtre principale (2.20.0) | nouveau |
 | `core/options.py` | `Option` (get / set / observateurs) et liste des réglages lus par la logique (2.15.14) | nouveau |

@@ -277,6 +277,7 @@ class StationCoreMixin:
 
     def start_station_loops(self):
         """Lance toutes les tâches périodiques de la station (une fois l'interface construite)."""
+        self._post_mortem_start()  # 2.23.2 — arrêts brutaux : session précédente, journal de Windows
         self._freeze_watch_start()  # 2.14.7 — enregistreur de gel
         self._spectral_watch_start()  # 2.8.9 — niveau des autres stations lu sur le spectre du poste
         for delay, name in self.STATION_LOOPS:
@@ -315,6 +316,41 @@ class StationCoreMixin:
         self._freeze_last_stamp = 0.0
         self._freeze_heartbeat()
 
+    def _post_mortem_start(self):
+        """2.23.2 — marqueur de session ; si la session précédente ne s'est pas fermée normalement, sa cause est
+        cherchée (trace gardée, journal de Windows lu) dans un fil de travail et écrite au journal."""
+        try:
+            import wefax_station.app.post_mortem as pm
+            from wefax_station.version import SOFTWARE_VERSION
+
+            folder = Path(self.base_root_dir) / "configuration" / "demarrage"
+            self._session_marker = pm.SessionMarker(folder, SOFTWARE_VERSION)
+            self._health_warned_at = 0.0
+            threading.Thread(target=pm.report_previous_session, args=(self._session_marker, folder, self.log_event),
+                             daemon=True, name="bilan-session-precedente").start()
+        except Exception as exc:
+            self._session_marker = None
+            self.log_event("Bilan de la session précédente impossible : " + repr(exc))
+
+    def _health_beat(self, f, now, stamp_due):
+        """Santé du processus : marqueur de session (1 fois par minute), ligne au fichier « vivant » (toutes les
+        10 min), alerte au journal si une ressource approche d'une limite (au plus 1 fois par 30 min)."""
+        marker = getattr(self, "_session_marker", None)
+        if marker is None:
+            return ""
+        if not stamp_due and now - getattr(self, "_health_last", 0.0) < 60:
+            return ""
+        self._health_last = now
+        import wefax_station.app.post_mortem as pm
+
+        h = pm.process_health()
+        marker.alive(h)
+        warn = pm.health_warnings(h)
+        if warn and now - getattr(self, "_health_warned_at", 0.0) >= 1800:
+            self._health_warned_at = now
+            self.log_event("⚠️ Ressources du programme : " + " ; ".join(warn) + " — " + pm.health_text(h))
+        return pm.health_text(h) if stamp_due else ""
+
     def _freeze_target(self):
         """Fichier du dossier journaux en cours (il change au choix de l'opérateur et au changement de jour)."""
         path = Path(self.csv_path).parent / "blocages_interface.txt"
@@ -343,9 +379,15 @@ class StationCoreMixin:
                 f.write(f"reprise à {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} UTC après {now - last:.0f} s sans réponse\n")
                 f.flush()
             self._freeze_last_beat = now
-            if now - self._freeze_last_stamp >= 600:
+            due = now - self._freeze_last_stamp >= 600
+            try:
+                health = self._health_beat(f, now, due)
+            except Exception:
+                health = ""
+            if due:
                 self._freeze_last_stamp = now
-                f.write(f"vivant {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} UTC\n")
+                f.write(f"vivant {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
+                        + (f" | {health}" if health else "") + "\n")
                 f.flush()
             self._freeze_fh.dump_traceback_later(self.FREEZE_DUMP_S, repeat=True, file=f, exit=False)
         except Exception:
@@ -644,6 +686,9 @@ class StationCoreMixin:
             self._freeze_fh.cancel_dump_traceback_later()
         except Exception:
             pass
+        marker = getattr(self, "_session_marker", None)
+        if marker is not None:
+            marker.closed()  # 2.23.2 — fermeture normale : rien à chercher au prochain démarrage
         job = self.__dict__.get("_live_job")
         if job is not None:
             job.shutdown()  # 2.15.12 : fil de calcul de l'aperçu

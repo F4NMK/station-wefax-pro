@@ -1,0 +1,358 @@
+"""Arrêts brutaux du programme : traces conservées, santé du processus, cause lue dans le journal de Windows.
+
+2.23.2 — F4NMK, 11/12/2026 : « ça fait deux jours que l'application plante toute seule ». Deux sessions se sont
+arrêtées net, sans erreur Python ni gel de l'interface (le 10/12 à 13:06 UTC en 2.22.5, après 6 h 38 ; le 11/12
+à 04:52 UTC en 2.23.1, après 8 h). La trace écrite par faulthandler (plantage_qt.txt) avait été effacée au
+démarrage suivant et rien ne disait si Windows avait redémarré, si un composant avait planté ou si la mémoire
+s'épuisait. Désormais :
+
+* une ligne « santé » (mémoire, objets graphiques Windows, poignées, fils) accompagne chaque « vivant » ;
+* un marqueur de session dit, au démarrage, si la session précédente s'est fermée normalement ;
+* sinon, le journal de Windows est lu (lecture seule, wevtutil) entre le début de cette session et maintenant :
+  plantage d'un composant (et lequel), programme fermé parce qu'il ne répondait plus, redémarrage de Windows
+  (par qui : mise à jour…), arrêt inattendu (courant, batterie), mise en veille ;
+* la trace faulthandler de la session plantée est gardée (plantage_qt_AAAAMMJJ_HHMMSS.txt).
+
+Aucune action n'est prise : on constate et on écrit, rien n'est modifié dans Windows.
+"""
+
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+# seuils d'alerte : Windows refuse de créer de nouveaux objets GDI / USER au-delà de 10 000 par processus
+GUI_OBJECTS_WARN = 7000
+RSS_WARN_MB = 2500.0
+
+
+# ------------------------------------------------------------------ santé du processus
+def process_health():
+    """{rss_mb, peak_mb, private_mb, gdi, user, handles, threads} ; clés absentes si inconnues."""
+    import threading
+
+    h = {"threads": threading.active_count()}
+    if sys.platform == "win32":
+        try:
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaNonPagedPoolUsage", ctypes.c_size_t), ("PagefileUsage", ctypes.c_size_t),
+                            ("PeakPagefileUsage", ctypes.c_size_t), ("PrivateUsage", ctypes.c_size_t)]
+
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            proc = k32.GetCurrentProcess()
+            pmc = PMC()
+            pmc.cb = ctypes.sizeof(PMC)
+            if ctypes.windll.psapi.GetProcessMemoryInfo(proc, ctypes.byref(pmc), pmc.cb):
+                h["rss_mb"] = pmc.WorkingSetSize / 1048576
+                h["peak_mb"] = pmc.PeakWorkingSetSize / 1048576
+                h["private_mb"] = pmc.PrivateUsage / 1048576
+            u32 = ctypes.windll.user32
+            h["gdi"] = int(u32.GetGuiResources(proc, 0))
+            h["user"] = int(u32.GetGuiResources(proc, 1))
+            n = wintypes.DWORD()
+            if k32.GetProcessHandleCount(proc, ctypes.byref(n)):
+                h["handles"] = int(n.value)
+        except Exception:
+            pass
+    else:
+        try:
+            for line in Path("/proc/self/status").read_text().splitlines():
+                if line.startswith("VmRSS:"):
+                    h["rss_mb"] = int(line.split()[1]) / 1024
+                elif line.startswith("VmHWM:"):
+                    h["peak_mb"] = int(line.split()[1]) / 1024
+            h["handles"] = len(os.listdir("/proc/self/fd"))
+        except Exception:
+            pass
+    return h
+
+
+def health_text(h):
+    parts = []
+    if "rss_mb" in h:
+        parts.append(f"mémoire {h['rss_mb']:.0f} Mo (pic {h.get('peak_mb', h['rss_mb']):.0f}"
+                     + (f", privée {h['private_mb']:.0f}" if "private_mb" in h else "") + ")")
+    if "gdi" in h:
+        parts.append(f"GDI {h['gdi']} · USER {h['user']}")
+    if "handles" in h:
+        parts.append(f"poignées {h['handles']}")
+    parts.append(f"fils {h['threads']}")
+    return " · ".join(parts)
+
+
+def health_warnings(h):
+    """Messages pour l'opérateur quand une ressource approche d'une limite."""
+    out = []
+    for key, name in (("gdi", "GDI"), ("user", "USER")):
+        if h.get(key, 0) >= GUI_OBJECTS_WARN:
+            out.append(f"objets {name} : {h[key]} (Windows refuse au-delà de 10 000 : arrêt probable)")
+    if h.get("private_mb", h.get("rss_mb", 0)) >= RSS_WARN_MB:
+        out.append(f"mémoire : {h.get('private_mb', h.get('rss_mb')):.0f} Mo")
+    return out
+
+
+# ------------------------------------------------------------------ marqueur de session
+class SessionMarker:
+    """configuration/demarrage/session.json : début, dernier signe de vie, fermeture propre ou non."""
+
+    def __init__(self, folder, version=""):
+        self.path = Path(folder) / "session.json"
+        self.version = version
+        self.previous = None
+        try:
+            self.previous = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.previous = None
+        self.state = {"debut": _iso(_now()), "pid": os.getpid(), "version": version, "vivant": _iso(_now()),
+                      "fermee": False}
+        self._write()
+
+    def alive(self, health=None):
+        self.state["vivant"] = _iso(_now())
+        if health:
+            self.state["sante"] = {k: (round(v, 1) if isinstance(v, float) else v) for k, v in health.items()}
+        self._write()
+
+    def closed(self):
+        self.state["fermee"] = True
+        self.state["vivant"] = _iso(_now())
+        self._write()
+
+    def previous_crashed(self):
+        p = self.previous
+        return bool(p) and not p.get("fermee", True)
+
+    def _write(self):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.state, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _iso(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_iso(s):
+    try:
+        return datetime.strptime(str(s)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+# ------------------------------------------------------------------ journal de Windows (lecture seule)
+_SYSTEM_EVENTS = {
+    ("Microsoft-Windows-Kernel-Power", "41"): "arrêt inattendu de Windows (coupure de courant, batterie vide, "
+                                               "bouton marche maintenu ou plantage du système)",
+    ("EventLog", "6008"): "l'arrêt précédent de Windows était inattendu",
+    ("User32", "1074"): "arrêt ou redémarrage de Windows demandé",
+    ("EventLog", "6006"): "Windows s'est arrêté",
+    ("EventLog", "6005"): "Windows a démarré",
+    ("Microsoft-Windows-Kernel-Power", "42"): "mise en veille de l'ordinateur",
+    ("Microsoft-Windows-Power-Troubleshooter", "1"): "sortie de veille de l'ordinateur",
+}
+_APP_PROVIDERS = {"Application Error": "plantage", "Application Hang": "ne répondait plus",
+                  "Windows Error Reporting": "rapport d'erreur"}
+_OUR_EXE = ("python", "stationwefaxpro")
+
+
+def _wevtutil(log, xpath, count=80):
+    if sys.platform != "win32":
+        return []
+    try:
+        out = subprocess.run(
+            ["wevtutil", "qe", log, f"/q:{xpath}", "/f:xml", f"/c:{count}", "/rd:true"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_events_xml(out)
+
+
+def parse_events_xml(text):
+    """Texte XML de wevtutil (événements à la suite) -> [{time, provider, id, data:[…]}]."""
+    events = []
+    if not text or "<Event" not in text:
+        return events
+    try:
+        root = ET.fromstring("<r>" + text + "</r>")
+    except ET.ParseError:
+        return events
+    for ev in root:
+        sysn = next((c for c in ev if c.tag.endswith("System")), None)
+        if sysn is None:
+            continue
+        prov = next((c for c in sysn if c.tag.endswith("Provider")), None)
+        eid = next((c for c in sysn if c.tag.endswith("EventID")), None)
+        tc = next((c for c in sysn if c.tag.endswith("TimeCreated")), None)
+        data = []
+        for c in ev.iter():
+            if c.tag.rsplit("}", 1)[-1] == "Data":
+                data.append((c.text or "").strip())  # les champs vides comptent : l'ordre des données en dépend
+        t = _parse_iso((tc.get("SystemTime") if tc is not None else "") or "")
+        events.append({"time": t, "provider": prov.get("Name", "") if prov is not None else "",
+                       "id": (eid.text or "").strip() if eid is not None else "", "data": data})
+    return events
+
+
+def windows_events_since(since):
+    """Événements utiles depuis `since` (datetime UTC), du plus ancien au plus récent."""
+    stamp = _iso(since).replace("Z", ".000Z")
+    when = f"TimeCreated[@SystemTime>='{stamp}']"
+    sys_q = (f"*[System[(EventID=41 or EventID=6008 or EventID=1074 or EventID=6006 or EventID=6005 or EventID=42 "
+             f"or EventID=1) and {when}]]")
+    app_q = f"*[System[(EventID=1000 or EventID=1001 or EventID=1002) and {when}]]"
+    found = []
+    for ev in _wevtutil("System", sys_q):
+        if (ev["provider"], ev["id"]) in _SYSTEM_EVENTS:
+            found.append(ev)
+    for ev in _wevtutil("Application", app_q):
+        if ev["provider"] in _APP_PROVIDERS and any(k in " ".join(ev["data"]).lower() for k in _OUR_EXE):
+            found.append(ev)
+    return sorted([e for e in found if e["time"] is not None], key=lambda e: e["time"])
+
+
+def describe_event(ev):
+    """Une ligne en français pour l'opérateur."""
+    t = ev["time"].strftime("%d/%m %H:%M:%S UTC")
+    key = (ev["provider"], ev["id"])
+    d = ev["data"]
+    if ev["provider"] == "Application Error" and len(d) >= 7:
+        return (f"{t} — plantage de {d[0]} : composant fautif {d[3]} {d[4]}, code {d[6]}"
+                + (f" (décalage {d[7]})" if len(d) > 7 else ""))
+    if ev["provider"] == "Application Hang" and d:
+        return f"{t} — {d[0]} ne répondait plus : Windows l'a fermé"
+    if ev["provider"] == "Windows Error Reporting":
+        return f"{t} — rapport d'erreur Windows pour {next((x for x in d if any(k in x.lower() for k in _OUR_EXE)), 'le programme')}"
+    if key == ("User32", "1074") and d:
+        from pathlib import PureWindowsPath
+
+        who = PureWindowsPath(d[0].split(" (")[0]).name if d[0] else "?"
+        if who.lower() in ("trustedinstaller.exe", "mousocoreworker.exe", "usoclient.exe", "wuauclt.exe",
+                           "musnotification.exe"):
+            who += " (Windows Update)"
+        reason = d[2] if len(d) > 2 else ""
+        kind = d[4] if len(d) > 4 else ""
+        return f"{t} — Windows : « {kind or 'arrêt / redémarrage'} » demandé par {who}" + (f" — {reason}" if reason else "")
+    return f"{t} — {_SYSTEM_EVENTS.get(key, ev['provider'] + ' ' + ev['id'])}"
+
+
+def verdict(events, last_alive=None):
+    """Cause la plus probable de l'arrêt (texte court) d'après les événements, ou ""."""
+    def near(e):
+        return last_alive is None or abs((e["time"] - last_alive).total_seconds()) <= 3600
+
+    crash = [e for e in events if e["provider"] in ("Application Error", "Application Hang") and near(e)]
+    if crash:
+        return "le programme a planté : " + describe_event(crash[0]).split(" — ", 1)[1]
+    power = [e for e in events if (e["provider"], e["id"]) in (("Microsoft-Windows-Kernel-Power", "41"),
+                                                               ("EventLog", "6008")) and near(e)]
+    if power:
+        return "Windows s'est arrêté brutalement (coupure de courant, batterie, plantage du système)"
+    restart = [e for e in events if (e["provider"], e["id"]) == ("User32", "1074") and near(e)]
+    if restart:
+        return "Windows a été arrêté ou redémarré : " + describe_event(restart[0]).split(" — ", 1)[1]
+    sleep = [e for e in events if (e["provider"], e["id"]) == ("Microsoft-Windows-Kernel-Power", "42") and near(e)]
+    if sleep:
+        return "l'ordinateur s'est mis en veille"
+    return ""
+
+
+# ------------------------------------------------------------------ trace faulthandler
+def keep_crash_trace(folder, name="plantage_qt.txt", keep=5):
+    """Avant de réécrire la trace de démarrage : si la session précédente n'a pas fini normalement, la garder sous
+    un nom daté (les 5 dernières). Renvoie le chemin gardé, ou None."""
+    folder = Path(folder)
+    src = folder / name
+    try:
+        text = src.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if "Fin normale" in text or not text.strip():
+        return None
+    stamp = datetime.fromtimestamp(src.stat().st_mtime, timezone.utc).strftime("%Y%m%d_%H%M%S")
+    dst = folder / f"{src.stem}_{stamp}{src.suffix}"
+    try:
+        os.replace(src, dst)
+    except OSError:
+        return None
+    old = sorted(folder.glob(f"{src.stem}_*{src.suffix}"))
+    for f in old[:-keep]:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    return dst
+
+
+def crash_trace_summary(path):
+    """Première ligne utile d'une trace faulthandler (« Windows fatal exception : access violation »…) et le
+    haut de la pile du fil fautif, ou ""."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    head = next((ln for ln in lines if "fatal" in ln.lower() or "exception" in ln.lower()), "")
+    if not head:
+        return ""
+    frames = [ln.strip() for ln in lines if ln.strip().startswith("File ")][:3]
+    return head.strip() + (" ; " + " ← ".join(frames) if frames else "")
+
+
+def report_previous_session(marker, crash_dir, log, lookback_days=7):
+    """Au démarrage (fil de travail) : dit au journal comment la session précédente s'est terminée."""
+    prev = marker.previous
+    kept = sorted(Path(crash_dir).glob("plantage_qt_*.txt"))
+    if prev is None:
+        # première fois avec ce marqueur : bilan des arrêts relevés par Windows ces derniers jours
+        since = _now() - timedelta(days=lookback_days)
+        evs = [e for e in windows_events_since(since)
+               if e["provider"] in _APP_PROVIDERS or (e["provider"], e["id"]) in (
+                   ("Microsoft-Windows-Kernel-Power", "41"), ("EventLog", "6008"), ("User32", "1074"))]
+        if evs:
+            log(f"🩺 Journal de Windows, {lookback_days} derniers jours : {len(evs)} arrêt(s) relevé(s)")
+            for e in evs[-10:]:
+                log("🩺   " + describe_event(e))
+        return
+    if not marker.previous_crashed():
+        return
+    start = _parse_iso(prev.get("debut")) or (_now() - timedelta(days=1))
+    alive = _parse_iso(prev.get("vivant"))
+    dur = ""
+    if alive is not None:
+        m = int((alive - start).total_seconds() // 60)
+        dur = f", dernier signe de vie le {alive:%d/%m à %H:%M UTC} après {m // 60} h {m % 60:02d}"
+    sante = prev.get("sante") or {}
+    log(f"🩺 La session précédente ({prev.get('version', '?')}, démarrée le {start:%d/%m à %H:%M UTC}{dur}) ne "
+        f"s'est pas fermée normalement." + (f" Ressources à ce moment : {health_text(sante)}." if sante else ""))
+    if kept:
+        s = crash_trace_summary(kept[-1])
+        if s:
+            log(f"🩺 Trace du plantage ({kept[-1].name}) : {s}")
+    evs = windows_events_since(start)
+    v = verdict(evs, alive)
+    if v:
+        log(f"🩺 Cause probable d'après le journal de Windows : {v}.")
+    elif sys.platform == "win32":
+        log("🩺 Aucune cause dans le journal de Windows : programme arrêté sans rapport (fermé de force ?).")
+    for e in evs[-8:]:
+        log("🩺   " + describe_event(e))

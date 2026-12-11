@@ -5375,6 +5375,70 @@ def test_2232(app, root):
           dem.process(np.zeros(0)) == [] and dem.process(np.array([np.nan, 1.0])) == [])
 
 
+def test_2233(app, root):
+    """2.23.2 — arrêts brutaux : marqueur de session, trace gardée, journal de Windows lu, santé du processus."""
+    print("2.23.2 — plantages : session précédente, cause lue dans le journal de Windows, santé du processus")
+    import tempfile
+    from datetime import datetime, timezone
+
+    from wefax_station.app import post_mortem as pm
+
+    xml = ("<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider "
+           "Name='Application Error'/><EventID>1000</EventID><TimeCreated SystemTime='2026-12-10T13:06:41.12Z'/>"
+           "</System><EventData><Data>python.exe</Data><Data>3.13.13150.1013</Data><Data>6823a1b2</Data>"
+           "<Data>Qt6Gui.dll</Data><Data>6.12.1.0</Data><Data>67aa1100</Data><Data>c0000005</Data>"
+           "<Data>00000000001a2b3c</Data><Data>0x2f40</Data><Data></Data></EventData></Event>"
+           "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='User32'/>"
+           "<EventID Qualifiers='32768'>1074</EventID><TimeCreated SystemTime='2026-12-11T04:53:10.0Z'/></System>"
+           "<EventData><Data Name='param1'>C:\\WINDOWS\\servicing\\TrustedInstaller.exe (PC)</Data><Data>PC</Data>"
+           "<Data>Système d'exploitation : Service pack (planifié)</Data><Data>0x80020010</Data><Data>redémarrer"
+           "</Data><Data></Data><Data>SYSTEM</Data></EventData></Event>")
+    evs = pm.parse_events_xml(xml)
+    v1 = pm.verdict(evs[:1], datetime(2026, 12, 10, 13, 6, 5, tzinfo=timezone.utc))
+    v2 = pm.verdict(evs[1:], datetime(2026, 12, 11, 4, 52, 51, tzinfo=timezone.utc))
+    check("Journal de Windows lu : composant fautif et code d'un plantage, redémarrage par Windows Update",
+          "python.exe" in v1 and "Qt6Gui.dll 6.12.1.0" in v1 and "c0000005" in v1
+          and "Windows Update" in v2 and "redémarrer" in v2 and pm.verdict(evs, datetime(2026, 11, 1, tzinfo=timezone.utc)) == "",
+          f"{v1} | {v2}")
+
+    d = Path(tempfile.mkdtemp())
+    pm.SessionMarker(d, "x")
+    crashed = pm.SessionMarker(d, "x")  # la première n'a pas été fermée
+    crashed.closed()
+    clean = pm.SessionMarker(d, "x")
+    (d / "plantage_qt.txt").write_text("Démarrage\nWindows fatal exception: access violation\n\n"
+                                       "  File \"qt/widgets.py\", line 616 in paintEvent\n", encoding="utf-8")
+    kept = pm.keep_crash_trace(d)
+    (d / "plantage_qt.txt").write_text("Démarrage\nFin normale (code 0)\n", encoding="utf-8")
+    check("Session : arrêt brutal reconnu, fermeture propre aussi ; trace d'un plantage gardée, pas celle d'une fin normale",
+          crashed.previous_crashed() and not clean.previous_crashed() and kept is not None and kept.exists()
+          and "access violation" in pm.crash_trace_summary(kept) and pm.keep_crash_trace(d) is None)
+
+    h = pm.process_health()
+    many = dict(h, gdi=9500, user=120)
+    check("Santé du processus mesurée ; alerte quand les objets graphiques approchent de la limite de Windows",
+          h.get("rss_mb", 0) > 10 and h.get("threads", 0) >= 1 and "mémoire" in pm.health_text(h)
+          and not pm.health_warnings(h) and any("GDI" in w for w in pm.health_warnings(many)), pm.health_text(h))
+
+    marker = getattr(app, "_session_marker", None)
+    saved = None if marker is None else dict(marker.state)
+    logs = []
+    if marker is not None:
+        app._health_last = 0.0
+        app._health_beat(None, time.time(), True)
+        prev = marker.previous
+        marker.previous = {"debut": "2026-12-10T06:28:26Z", "vivant": "2026-12-10T13:05:00Z", "fermee": False,
+                           "version": "2.22.5", "sante": {"rss_mb": 980.0, "gdi": 640, "user": 210, "threads": 19}}
+        pm.report_previous_session(marker, d, logs.append)
+        marker.previous = prev
+    check("Station : marqueur tenu à jour (santé), bilan de la session plantée écrit au journal",
+          marker is not None and "sante" in marker.state and marker.state["fermee"] is False
+          and any("ne s'est pas fermée normalement" in x and "6 h 36" in x and "980 Mo" in x for x in logs)
+          and any("access violation" in x for x in logs), " | ".join(logs)[:300])
+    if saved is not None:
+        marker.state.update(saved)
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5497,6 +5561,7 @@ def main():
             test_2230,
             test_2231,
             test_2232,
+            test_2233,
             test_scan,
             test_ui,
         )

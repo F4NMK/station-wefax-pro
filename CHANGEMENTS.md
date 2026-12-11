@@ -1,3 +1,35 @@
+# Version 2.23.2 (11/12/2026) — arrêts brutaux : la cause est gardée et lue dans le journal de Windows
+
+F4NMK, 11/12 : « ça fait 2 jours que l'application plante toute seule ». Journaux : deux sessions arrêtées
+net, sans erreur Python et sans gel de l'interface (l'enregistreur de gel n'a rien écrit) : le 10/12 vers
+13:06 UTC (2.22.5, après 6 h 38, en pleine réception d'une carte DDK6) et le 11/12 vers 04:52 UTC (2.23.1,
+après 8 h, en attente sur DDH3). La trace écrite par faulthandler (`plantage_qt.txt`) avait été **effacée au
+démarrage suivant** : la cause était perdue. Rien ne permettait non plus de distinguer un plantage du
+programme, un redémarrage de Windows (mise à jour du 8/12 ; 04:52 est l'heure typique d'un redémarrage
+automatique) ou un épuisement de la mémoire.
+
+* **trace gardée** : si la session précédente n'a pas fini normalement, sa trace devient
+  `plantage_qt_AAAAMMJJ_HHMMSS.txt` (les 5 dernières) ; même chose en Tkinter (`plantage_tk.txt`, nouvelle) ;
+* **marqueur de session** (`configuration\demarrage\session.json`) : début, dernier signe de vie, ressources,
+  fermeture propre ou non ;
+* **bilan au démarrage** (lignes 🩺 du journal) : « la session précédente (version, début, dernier signe de vie
+  après X h) ne s'est pas fermée normalement », ressources à ce moment, résumé de la trace, puis **cause
+  probable lue dans le journal de Windows** (wevtutil, lecture seule) : plantage d'un composant (lequel, code),
+  programme fermé parce qu'il ne répondait plus, redémarrage demandé (par Windows Update…), arrêt inattendu
+  (courant, batterie), mise en veille. Au premier démarrage de cette version : bilan des arrêts des 7 derniers
+  jours, donc des deux plantages du 10 et du 11/12 ;
+* **santé du processus** dans le fichier « vivant » toutes les 10 min : mémoire (pic, privée), objets GDI /
+  USER de Windows (refusés au-delà de 10 000), poignées, fils ; alerte au journal si une limite approche.
+
+Recherche de fuite : essai d'endurance de 25 min (interface Qt, poste IC-705 simulé, relectures WEFAX en
+boucle) : mémoire, objets Python, objets Qt et fils stables d'une relecture à l'autre ; journal et
+téléscripteur plafonnés (1 500 / 3 000 lignes). Pas de fuite trouvée sur ce banc (Linux, sans affichage ni
+carte son réels) : ce qui est propre à Windows (pilote audio, objets graphiques, mises à jour) sera tranché
+par le bilan ci-dessus au prochain démarrage.
+
+Vérifié : test 2233 (journal de Windows simulé : plantage de Qt6Gui.dll, redémarrage par Windows Update ;
+marqueur ; trace gardée ; santé), autotest complet, essai Qt, découpage logique / interface.
+
 # Version 2.23.1 (09/12/2026) — corrections de la revue appliquées
 
 Suite donnée point par point : `docs/REVUE_2.23.md`, § 5. Rien n'a été changé sans mesure avant / après sur

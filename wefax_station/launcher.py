@@ -66,14 +66,43 @@ def main():
     return run_tk()
 
 
+def _crash_trace(name):
+    """2.23.2 — trace faulthandler d'un plantage natif (accès mémoire, Qt, pilote) : celle de la session
+    précédente est gardée sous un nom daté si elle ne s'est pas terminée normalement (avant, elle était écrasée au
+    démarrage suivant et la cause du plantage était perdue)."""
+    import faulthandler
+
+    diag = _diagnostic_dir()
+    try:
+        from wefax_station.app.post_mortem import keep_crash_trace
+
+        keep_crash_trace(diag, name)
+    except Exception:
+        pass
+    try:
+        f = open(diag / name, "w", encoding="utf-8")
+        f.write(f"Démarrage le {datetime.now(timezone.utc):%d/%m/%Y %H:%M:%S UTC} (Python {sys.version.split()[0]})\n")
+        f.flush()
+        faulthandler.enable(f, all_threads=True)
+        return diag, f
+    except OSError:
+        if sys.stderr is not None:
+            faulthandler.enable()
+        return diag, None
+
+
 def run_tk():
     import tkinter as tk
 
     from wefax_station.app.main_window import StationWefaxApp
 
+    _diag, crash = _crash_trace("plantage_tk.txt")
     root = tk.Tk()
     app = StationWefaxApp(root)
     root.mainloop()
+    if crash is not None:
+        crash.write("Fin normale\n")
+        crash.flush()
     return app
 
 
@@ -111,20 +140,10 @@ def _pause(message=""):
 
 
 def run_qt():
-    import faulthandler
     import traceback
 
-    diag = _diagnostic_dir()
     stamp = datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M:%S UTC")
-    crash = None
-    try:
-        crash = open(diag / "plantage_qt.txt", "w", encoding="utf-8")
-        crash.write(f"Démarrage de l'interface Qt le {stamp} (Python {sys.version.split()[0]})\n")
-        crash.flush()
-        faulthandler.enable(crash, all_threads=True)
-    except OSError:
-        if sys.stderr is not None:  # .exe sans console : pas de sortie d'erreur
-            faulthandler.enable()
+    diag, crash = _crash_trace("plantage_qt.txt")  # 2.23.2 — la trace d'un plantage précédent est gardée
     try:
         import PySide6
         from PySide6.QtCore import qInstallMessageHandler
