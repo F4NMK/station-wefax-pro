@@ -302,7 +302,7 @@ class PortableWorkspaceManager:
     def operator_tag(self, callsign: str = None) -> str:
         raw = callsign if callsign is not None else self.app.operator_callsign_var.get()
         clean = re.sub(r"[^A-Za-z0-9_-]+", "_", (raw or "").strip().upper()).strip("_")
-        return clean if clean else "F4NMK"
+        return clean if clean else "OPERATEUR"  # 2.24.0 — plus d'indicatif d'un autre opérateur par défaut
 
     def operator_dir(self, callsign: str = None) -> Path:
         tag = self.operator_tag(callsign)

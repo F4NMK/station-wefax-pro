@@ -252,6 +252,15 @@ def exercise_all(st, win, app):
         d.e_loc.setText("JN33MN")
         expect(d.save_plan() and int(st.hybrid_arbiter.plan["radius_km"]) == 400 and st.hybrid_arbiter.plan["qth_set"]
                and d.e_lat.text() == "43.56" and d.e_loc.text() == "", "plan de réception (locator)")
+        # 2.24.0 — accueil du premier lancement : position réglée ci-dessus, locator faux refusé sans rien changer
+        from wefax_station.qt.welcome import WelcomeDialog
+
+        wd = WelcomeDialog(st, win)
+        wd.e_call.setText("")
+        wd.e_loc.setText("ZZ99")
+        expect("position" not in st.setup_missing() and wd.save() is False and "Locator" in wd.l_err.text()
+               and st.hybrid_arbiter.plan["locator"] == "JN33MN", "accueil : locator faux refusé")
+        wd.reject()
         d.sync()
         d.close()
 

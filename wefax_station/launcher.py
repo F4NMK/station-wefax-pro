@@ -107,6 +107,92 @@ def run_tk():
 
 
 # ------------------------------------------------------------------ interface Qt, avec diagnostic de démarrage
+# ------------------------------------------------------------------ 2.24.0 : relance automatique après un plantage
+RESTART_DELAY_S = 15
+RESTART_MAX = 3  # par heure : au-delà, un défaut permanent ferait boucler la relance
+RESTART_WINDOW_S = 3600
+CHILD_FLAG = "--enfant"
+
+
+def restart_wanted(rc):
+    """Relancer après ce code de sortie ? 0 = fermeture normale, 1 = arrêt forcé (Gestionnaire des tâches),
+    2 = erreur au démarrage (message déjà affiché) : non. Plantage natif (0xC0000005… sous Windows, signal
+    sous Linux), abandon (3) : oui."""
+    return rc is not None and (rc < 0 or rc >= 3)
+
+
+def auto_restart_enabled():
+    """Relance automatique active, sauf « --sans-relance », WEFAX_SANS_RELANCE=1 ou
+    <données>/configuration/relance_automatique.json {"active": false}."""
+    import os
+
+    if "--sans-relance" in sys.argv or os.environ.get("WEFAX_SANS_RELANCE") == "1":
+        return False
+    try:
+        from wefax_station.storage.portable import default_portable_root
+
+        p = default_portable_root() / "configuration" / "relance_automatique.json"
+        return bool(json.loads(p.read_text(encoding="utf-8")).get("active", True))
+    except Exception:
+        return True
+
+
+def supervise(script=None):
+    """Gardien : lance la station comme sous-programme et la relance après un plantage (2.24.0).
+
+    F4NMK, 10-11/12/2026 : deux arrêts brutaux, la station restée arrêtée 7 h puis 13 h. Renvoie le code de
+    sortie final, ou None si la station doit tourner dans ce processus (sous-programme, relance désactivée)."""
+    import os
+    import subprocess
+    import time
+
+    if CHILD_FLAG in sys.argv or not auto_restart_enabled():
+        return None
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable] + sys.argv[1:] + [CHILD_FLAG]
+    else:
+        cmd = [sys.executable, str(Path(script or sys.argv[0]).resolve())] + sys.argv[1:] + [CHILD_FLAG]
+    starts = []
+    env = dict(os.environ)
+    while True:
+        try:
+            rc = subprocess.call(cmd, env=env)
+        except KeyboardInterrupt:
+            return 0
+        except OSError as exc:
+            print(f"Gardien : lancement impossible ({exc}) ; démarrage direct.")
+            return None
+        if not restart_wanted(rc):
+            return rc
+        now = time.time()
+        starts = [t for t in starts if now - t < RESTART_WINDOW_S] + [now]
+        code = f"0x{rc & 0xFFFFFFFF:08X}" if rc >= 0 else f"signal {-rc}"
+        _restart_log(len(starts), code)
+        if len(starts) > RESTART_MAX:
+            msg = (f"Station WEFAX PRO s'est arrêtée brutalement {len(starts)} fois en moins d'une heure (dernier "
+                   f"code {code}) : relance automatique suspendue. Relancez-la vous-même ; la cause est écrite au "
+                   "journal au démarrage (lignes 🩺).")
+            print(msg)
+            _pause(msg)
+            return rc
+        print(f"Station arrêtée brutalement (code {code}) : relance automatique dans {RESTART_DELAY_S} s "
+              f"({len(starts)}/{RESTART_MAX} cette heure). Ctrl+C pour annuler.")
+        env["WEFAX_RELANCE_INFO"] = f"{len(starts)};{code};{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
+        try:
+            time.sleep(RESTART_DELAY_S)
+        except KeyboardInterrupt:
+            return rc
+
+
+def _restart_log(n, code):
+    try:
+        d = _diagnostic_dir()
+        with open(d / "relances.csv", "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ};relance {n};code {code}\n")
+    except OSError:
+        pass
+
+
 def _diagnostic_dir():
     try:
         from wefax_station.storage.portable import default_portable_root
@@ -151,7 +237,7 @@ def run_qt():
         msg = f"PySide6 n'est pas installé ou ne se charge pas ({exc}). Commande : python -m pip install PySide6"
         print(msg)
         _pause(msg)
-        return 1
+        return 2  # erreur de démarrage : le gardien ne relance pas
     if crash is not None:
         crash.write(f"PySide6 {PySide6.__version__}\n")
         crash.flush()
@@ -177,7 +263,7 @@ def run_qt():
         print(tb)
         print(f"\nErreur au démarrage de l'interface Qt — copie dans {diag / 'erreur_qt.txt'}")
         _pause(f"{tb}\nErreur au démarrage de l'interface Qt — copie dans {diag / 'erreur_qt.txt'}")
-        return 1
+        return 2  # erreur de démarrage : le gardien ne relance pas
     if crash is not None:
         crash.write(f"Fin normale (code {rc})\n")
         crash.flush()

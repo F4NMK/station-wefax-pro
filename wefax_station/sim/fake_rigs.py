@@ -1,5 +1,7 @@
 """Postes simulés au niveau du port série (tests sans matériel) : Yaesu CAT ASCII et Yaesu CAT 5 octets."""
 
+import time
+
 from wefax_station.radio.yaesu import YAESU_MODELS
 
 
@@ -192,6 +194,8 @@ class FakeSerial:
         pass
 
     def read(self, n=1):
+        if not self.rig.out:
+            time.sleep(0.002)  # 2.24.0 — comme un vrai port : une lecture à vide attend (pas de boucle à vide)
         d = bytes(self.rig.out[:n])
         del self.rig.out[:n]
         return d

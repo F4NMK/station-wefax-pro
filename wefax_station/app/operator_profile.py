@@ -45,7 +45,7 @@ class OperatorProfileMixin:
     @staticmethod
     def _sanitize_operator_folder25(name: str) -> str:
         clean = re.sub(r"[^A-Za-z0-9_-]+", "_", (name or "").strip().upper()).strip("_")
-        return clean if clean else "DEFAUT_F4NMK"
+        return clean if clean else "OPERATEUR"
 
     # Avec l'espace portable (cas normal) puis repli historique tant que celui-ci n'existe pas
     def _switch_operator_workspace25(self, operator_name: str, load_prefs: bool = True):

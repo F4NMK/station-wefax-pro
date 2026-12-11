@@ -328,6 +328,11 @@ class StationCoreMixin:
             self._health_warned_at = 0.0
             threading.Thread(target=pm.report_previous_session, args=(self._session_marker, folder, self.log_event),
                              daemon=True, name="bilan-session-precedente").start()
+            info = os.environ.get("WEFAX_RELANCE_INFO", "")
+            if info.count(";") == 2:  # 2.24.0 — relancée par le gardien du lanceur
+                n, code, when = info.split(";")
+                self.log_event(f"🔁 Relance automatique n° {n} : la station s'était arrêtée brutalement (code {code}, "
+                               f"{when[11:16]} UTC). Liaison et scan reprennent d'eux-mêmes.")
         except Exception as exc:
             self._session_marker = None
             self.log_event("Bilan de la session précédente impossible : " + repr(exc))

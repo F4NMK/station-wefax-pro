@@ -5439,6 +5439,76 @@ def test_2233(app, root):
         marker.state.update(saved)
 
 
+def test_2240(app, root):
+    """2.24.0 — spectre rapide identique à scipy, gardien qui relance après un plantage, réglages de base."""
+    print("2.24.0 — spectre plus léger, relance automatique après un plantage, indicatif / position au 1er lancement")
+    import subprocess
+    import tempfile
+
+    from scipy import signal as sp
+
+    import wefax_station.launcher as L
+    from wefax_station.dsp.fast_psd import welch_psd
+
+    rng = np.random.default_rng(5)
+    worst, t_sp, t_fast = 0.0, 0.0, 0.0
+    for n, nper in ((26460, 4096), (4410, 4096), (11025, 2756), (44100, 16384), (5001, 4095)):
+        x = rng.normal(size=n) + 0.2 * np.sin(np.arange(n) * 0.31) + 0.05
+        t0 = time.perf_counter()
+        f1, p1 = sp.welch(x, fs=44100, window="hann", nperseg=nper)
+        t1 = time.perf_counter()
+        f2, p2 = welch_psd(x, 44100, nper)
+        t2 = time.perf_counter()
+        t_sp, t_fast = t_sp + t1 - t0, t_fast + t2 - t1
+        worst = max(worst, float(np.max(np.abs(p1 - p2) / (np.abs(p1) + 1e-30))) if f1.shape == f2.shape else 1.0)
+    check("Spectre de Welch rapide : mêmes valeurs que scipy (écart relatif < 1e-9) sur 5 longueurs",
+          worst < 1e-9, f"écart {worst:.1e}")
+
+    check("Gardien : relance après un plantage natif, pas après fermeture normale, arrêt forcé ni erreur de démarrage",
+          L.restart_wanted(3221225477) and L.restart_wanted(-11) and L.restart_wanted(3)
+          and not any(L.restart_wanted(c) for c in (0, 1, 2, None)))
+    d = Path(tempfile.mkdtemp())
+    child = d / "enfant.py"
+    child.write_text("import os, sys, signal\nf = sys.argv[0] + '.n'\nn = len(open(f).read()) if os.path.exists(f) else 0\n"
+                     "open(f, 'a').write('x')\nif n < 2:\n    os.kill(os.getpid(), signal.SIGSEGV)\nsys.exit(0)\n",
+                     encoding="utf-8")
+    saved = (L.RESTART_DELAY_S, L._diagnostic_dir, sys.argv)
+    try:
+        L.RESTART_DELAY_S = 0
+        L._diagnostic_dir = lambda: d
+        sys.argv = [str(child)]
+        rc = L.supervise(str(child))
+    finally:
+        L.RESTART_DELAY_S, L._diagnostic_dir, sys.argv = saved
+    runs = len((d / "enfant.py.n").read_text()) if (d / "enfant.py.n").exists() else 0
+    log = (d / "relances.csv").read_text(encoding="utf-8") if (d / "relances.csv").exists() else ""
+    check("Gardien : deux plantages puis session normale → deux relances, sortie normale, relances notées",
+          rc == 0 and runs == 3 and log.count("relance") == 2, f"rc={rc} lancements={runs}")
+
+    arb = app.hybrid_arbiter
+    saved_plan = dict(arb.plan)
+    saved_path = arb.plan_path
+    try:
+        arb.plan_path = d / "plan.json"
+        arb.plan["qth_set"] = False
+        saved_placed = getattr(app, "roi_placed", False)
+        app.roi_placed = False  # une case placée sur une carte repérée (test précédent) vaut position connue
+        missing0 = app.setup_missing()
+        ok_bad, _m = app.save_station_position(locator="ZZ99")
+        ok, msg = app.save_station_position(locator="IN78")
+        missing1 = app.setup_missing()
+        check("Réglages de base : position manquante signalée, locator faux refusé, locator juste enregistré ; "
+              "sans indicatif, dossier neutre « OPERATEUR » (plus « F4NMK »)",
+              "position" in missing0 and not ok_bad and ok and arb.plan["qth"] == [48.5, -5.0]
+              and "position" not in missing1 and app.portable_ws.operator_tag("") == "OPERATEUR"
+              and app._sanitize_operator_folder25("") == "OPERATEUR", msg)
+    finally:
+        arb.plan_path = saved_path
+        arb.plan.clear()
+        arb.plan.update(saved_plan)
+        app.roi_placed = saved_placed
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5562,6 +5632,7 @@ def main():
             test_2231,
             test_2232,
             test_2233,
+            test_2240,
             test_scan,
             test_ui,
         )

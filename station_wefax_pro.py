@@ -12,7 +12,10 @@ from pathlib import Path
 # Rend le paquet wefax_station importable quel que soit le dossier courant.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from wefax_station.launcher import main  # noqa: E402
+from wefax_station.launcher import main, supervise  # noqa: E402
 
 if __name__ == "__main__":
+    rc = supervise(__file__)  # 2.24.0 — gardien : relance automatique après un plantage
+    if rc is not None:
+        sys.exit(rc)
     main()

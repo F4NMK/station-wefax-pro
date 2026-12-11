@@ -11,11 +11,11 @@ des bulletins DWD) mais sur la validité des trames : bits de start/stop correct
 import math
 import re
 import numpy as np
-from scipy import signal as sp_signal
 from wefax_station.rtty.codes import CCIR476_FIGS, CCIR476_LTRS, ITA2_FIGS, ITA2_LTRS
 from wefax_station.rtty.fsk import FSKDemodulator
 from wefax_station.rtty.ita2_async import ITA2AsyncDecoder
 from wefax_station.rtty.sitorb import SitorBDecoder
+from wefax_station.dsp.fast_psd import welch_psd
 
 
 class RTTYITA2Decoder:
@@ -254,7 +254,7 @@ class RTTYITA2Decoder:
                 "best_center_hz": center_hz,
             }
 
-        ff, pp = sp_signal.welch(x, fs=fs, nperseg=min(4096, len(x)))
+        ff, pp = welch_psd(x, fs, min(4096, len(x)))
         noise_ref = float(np.median(pp[(ff >= 650) & (ff <= 1300)])) + 1e-20
         tol_hz = max(18.0, min(48.0, shift_hz * 0.28))
 
@@ -347,7 +347,7 @@ class RTTYITA2Decoder:
         self.fsk.center_hz = self.center_hz
 
     def _spectrum(self, x):
-        return sp_signal.welch(x - np.mean(x), fs=self.fs, nperseg=min(len(x), 16384))
+        return welch_psd(x - np.mean(x), self.fs, min(len(x), 16384))
 
     def _acquire_center(self, x, spec=None):
         """Centre de la paire de tonalités FSK la plus nette sur ±ACQ_RANGE_HZ, ou None.

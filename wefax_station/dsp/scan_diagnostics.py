@@ -2,6 +2,7 @@
 
 import numpy as np
 from scipy import signal as sp_signal
+from wefax_station.dsp.fast_psd import welch_psd
 
 
 def assess_scan_audio(audio, fs):
@@ -29,7 +30,7 @@ def assess_scan_audio(audio, fs):
     if rms < 1e-6:
         r.update(verdict="silence", reasons=["silence"])
         return r
-    f, p = sp_signal.welch(x, fs, nperseg=min(len(x), int(fs * 0.25)))
+    f, p = welch_psd(x, fs, min(len(x), int(fs * 0.25)))
     band = (f >= 1400) & (f <= 2400)
     ref = ((f >= 700) & (f <= 1200)) | ((f >= 2600) & (f <= 2900))
     floor = max(float(np.median(p[ref])), 1e-30)

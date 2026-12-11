@@ -1,3 +1,31 @@
+# Version 2.24.0 (11/12/2026) — station qui repart seule, interface plus légère, accueil du premier lancement
+
+Demande de F4NMK : optimiser et ajouter des ajustements utiles.
+
+* **relance automatique après un plantage** : le lanceur (Qt, Tkinter, .exe) démarre la station comme
+  sous-programme et la relance 15 s après un arrêt brutal (plantage natif, abandon), 3 fois par heure au plus
+  (au-delà : message, plus de relance, pour ne pas boucler sur un défaut permanent). Pas de relance après une
+  fermeture normale, une erreur au démarrage ou un arrêt forcé (Gestionnaire des tâches). La station relancée
+  le dit au journal (« 🔁 Relance automatique n° … ») ; le bilan 🩺 de la 2.23.2 en donne la cause. Relances
+  notées dans `configuration\demarrage\relances.csv`. Désactivation : `--sans-relance` ou
+  `configuration\relance_automatique.json` → `{"active": false}`. Les 10 et 11/12, la station était restée
+  arrêtée 7 h puis 13 h ;
+* **spectre BF 8 fois plus léger** : la densité spectrale (méthode de Welch), calculée une dizaine de fois par
+  seconde dans le fil de l'interface, ne passe plus par `scipy.signal.welch` (fenêtre reconstruite et contrôles
+  à chaque appel) mais par `dsp/fast_psd.py` (fenêtre gardée, segments sans copie, une FFT) : mêmes valeurs à
+  1e-14 près. Mesuré pendant une réception rejouée en temps réel (90 s) : analyse du spectre 11,1 s → 1,3 s ;
+  fil de l'interface 16 % → 7 % d'un cœur (une partie de l'écart venait du faux port série du banc, qui
+  tournait à vide : il attend désormais comme un vrai port). Aussi utilisé par le RTTY et le diagnostic du scan ;
+* **accueil du premier lancement (Qt)** : s'il manque l'indicatif ou la position, une fenêtre les demande
+  (indicatif, locator ; locator de Winlink Express proposé) ; « Plus tard » la referme jusqu'au démarrage
+  suivant. Les deux réglages restent dans Réglages › Opérateur et › Plan de réception ;
+* **plus de dossier « F4NMK » par défaut** : sans indicatif, les données d'une installation neuve vont dans
+  `donnees\operateurs\OPERATEUR` ; les stations déjà réglées (indicatif enregistré) ne changent pas.
+
+Vérifié : test 2240 (spectre identique à scipy ; gardien : plantages simulés puis session normale ; position
+par locator, locator faux refusé, dossier neutre), essai de la fenêtre d'accueil hors écran, autotest complet,
+essai Qt. Non vérifié sur Windows : codes de sortie réels d'un plantage (0xC0000005…), relance du .exe.
+
 # Version 2.23.2 (11/12/2026) — arrêts brutaux : la cause est gardée et lue dans le journal de Windows
 
 F4NMK, 11/12 : « ça fait 2 jours que l'application plante toute seule ». Journaux : deux sessions arrêtées

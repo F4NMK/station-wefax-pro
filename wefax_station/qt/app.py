@@ -981,6 +981,16 @@ class QtStationApp(
         )
         # 3. toutes les tâches périodiques (mêmes délais que la version Tkinter)
         self.start_station_loops()
+        self.call_later(2500, self.maybe_welcome)  # 2.24.0 — accueil si indicatif ou position manquent
+
+    def maybe_welcome(self):
+        """Accueil du premier lancement : seulement s'il manque l'indicatif ou la position (jamais hors écran)."""
+        if self.headless or not self.setup_missing():
+            return False
+        from wefax_station.qt.welcome import WelcomeDialog
+
+        WelcomeDialog(self, self.window).exec()
+        return True
 
 
 def main(argv=None):

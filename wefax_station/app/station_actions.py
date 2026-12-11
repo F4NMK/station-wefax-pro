@@ -279,6 +279,37 @@ class StationActionsMixin:
             self._position_changed()
         return True
 
+    def save_station_position(self, locator="", lat="", lon=""):
+        """2.24.0 — position seule (accueil du premier lancement) : locator ou latitude / longitude ; le reste du
+        plan de réception est gardé. Renvoie (vrai/faux, message)."""
+        from wefax_station.weather.position import maidenhead, parse_position
+
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is None:
+            return False, "plan de réception indisponible"
+        try:
+            pos = parse_position(str(lat), str(lon), str(locator))
+        except ValueError as exc:
+            return False, str(exc)
+        if pos is None:
+            return False, "aucune position saisie"
+        loc = str(locator).strip().upper() or maidenhead(*pos)
+        arb.save_plan({"qth": [pos[0], pos[1]], "qth_set": True, "locator": loc})
+        self.log_event(f"📍 Position de la station : {pos[0]:.2f} / {pos[1]:.2f} ({loc}), zone à couvrir "
+                       f"{arb.plan.get('radius_km', 500)} km.")
+        self._position_changed()
+        return True, f"{pos[0]:.2f} / {pos[1]:.2f} ({loc})"
+
+    def setup_missing(self):
+        """2.24.0 — réglages de base manquants : [« indicatif », « position »] (liste vide si tout est réglé)."""
+        out = []
+        if not self.operator_callsign_var.get().strip():
+            out.append("indicatif")
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is not None and not arb.position_known():
+            out.append("position")
+        return out
+
     def _position_changed(self):
         """Position modifiée : frise et aperçu du secteur recalculés tout de suite."""
         try:

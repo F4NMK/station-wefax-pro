@@ -80,6 +80,9 @@ s'abrègent ou passent à la ligne, les longs messages défilent.
   relancer de scan, « Mesurer la sélection » pour une mesure rapide.
 * **Météo & bulletin** : réceptions des dernières 24 h, bulletin rédigé automatiquement (et modifiable),
   statistiques de réception.
+* **Relance automatique** : après un plantage, le lanceur relance la station au bout de 15 s (3 fois par heure
+  au plus) ; liaison et scan reprennent seuls. Désactivation : `--sans-relance`.
+* **Premier lancement (Qt)** : une fenêtre demande l'indicatif et le locator s'ils manquent.
 * **Position de la station** (à faire une fois) : Réglages › Plan de réception — locator (JN33AN) ou
   latitude / longitude, ou le centre de la zone à couvrir, et le rayon. Il n'y a aucune position par
   défaut : sans elle, le temps « chez vous » n'est pas calculé et l'écran affiche « 📍 Position non
