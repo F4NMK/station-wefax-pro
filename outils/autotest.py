@@ -5679,6 +5679,109 @@ def test_2251(app, root):
           and store_path.is_file() and no00, line)
 
 
+def test_2260(app, root):
+    """2.26.0 — prévision de propagation : modèle, météo de l'espace, choix de fréquence."""
+    print("2.26.0 — prévision de propagation (modèle F2, ionosondes, Kp, flux solaire) et choix de fréquence")
+    import json
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.core.stations import WEFAX_STATIONS, get_wefax_stations_by_family
+    from wefax_station.propagation import model, space_weather as sw
+    from wefax_station.propagation.advisor import PropagationAdvisor
+
+    # 1. modèle confronté aux ionosondes du 11/12/2026 à 13 h UTC (prop.kc2g.com), R ≈ 66 (flux 112)
+    t = datetime(2026, 12, 11, 13, 0, tzinfo=timezone.utc)
+    obs = {"Dourbes": (50.1, 4.6, 7.35), "Rome": (41.8, 12.5, 7.25), "Roquetes": (40.8, 0.5, 7.7),
+           "Athènes": (38.0, 23.5, 7.665), "Juliusruh": (54.6, 13.4, 7.75)}
+    errs = {k: model.fof2_mhz(la, lo, t, 66) - v for k, (la, lo, v) in obs.items()}
+    check("Modèle : foF2 de midi à ±1,2 MHz des ionosondes européennes (11/12, 13 h UTC)",
+          all(abs(e) <= 1.2 for e in errs.values()), ", ".join(f"{k} {e:+.2f}" for k, e in errs.items()))
+
+    # 2. cartes réellement reçues chez F4NMK (06-11/12) : station reçue = station conseillée par la prévision ?
+    real = [("2026-12-06T18:10", "DDK3"), ("2026-12-06T19:09", "DDK3"), ("2026-12-07T18:06", "DDK3"),
+            ("2026-12-10T07:16", "DDH3"), ("2026-12-10T07:49", "DDK3"), ("2026-12-10T08:10", "DDK3"),
+            ("2026-12-10T08:23", "DDK3"), ("2026-12-10T10:56", "DDK6"), ("2026-12-10T11:17", "DDK6"),
+            ("2026-12-10T11:41", "DDK6"), ("2026-12-10T12:42", "DDK6"), ("2026-12-10T21:05", "DDH3"),
+            ("2026-12-10T21:25", "DDH3"), ("2026-12-10T21:42", "DDH3"), ("2026-12-10T22:05", "DDH3"),
+            ("2026-12-11T04:36", "DDH3"), ("2026-12-11T18:10", "DDK3"), ("2026-12-11T19:10", "DDK3")]
+    adv = PropagationAdvisor(None, (43.56, 7.02))
+    dwd = get_wefax_stations_by_family("DWD")
+    agree = [sid for ts, sid in real
+             if adv.best(dwd, datetime.fromisoformat(ts).replace(tzinfo=timezone.utc))[0]["id"] == sid]
+    check("Prévision hors ligne : même fréquence que les 18 bonnes cartes DWD reçues chez F4NMK (06-11/12)",
+          len(agree) >= 17, f"{len(agree)}/{len(real)}")
+
+    # 3. lecture des sources et cache ; correction par les ionosondes
+    now = datetime.now(timezone.utc)
+    iso = (now - timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%S")
+    flux = json.dumps([{"time_tag": iso, "flux": 112.0, "ninety_day_mean": None},
+                       {"time_tag": iso, "flux": 111.0, "ninety_day_mean": 110.0}])
+    kp_new = json.dumps([{"time_tag": iso, "Kp": 3.33, "a_running": 18, "station_count": 8}])
+    kp_old = json.dumps([["time_tag", "Kp", "a_running", "station_count"], [iso.replace("T", " "), "5.67", "48", "8"]])
+    dwd_mid = model.great_circle(53.67, 9.81, 43.56, 7.02)
+    m_here = model.fof2_mhz(50.1, 4.6, now - timedelta(minutes=15), sw.ssn_from_flux(110.0), 3.33)
+    iono = json.dumps([{"fof2": round(1.3 * m_here, 2), "mufd": 20.0, "time": iso, "cs": 90, "source": "giro",
+                        "station": {"name": "Dourbes", "code": "DB049", "latitude": "50.1", "longitude": "4.6"}},
+                       {"fof2": 9.9, "time": iso, "cs": 20, "station": {"name": "X", "code": "X", "latitude": "50",
+                                                                       "longitude": "5"}}])
+    pages = {sw.URL_FLUX: flux, sw.URL_KP: kp_new, sw.URL_IONO: iono}
+    cache = TMP / "meteo_spatiale_test.json"
+    if cache.exists():
+        cache.unlink()
+    a2 = PropagationAdvisor(cache, (43.56, 7.02))
+    base_muf = a2.forecast(dwd[0], now)["muf"]
+    got = a2.sw.refresh(lambda url: pages[url].encode())
+    fc = a2.forecast(dwd[0], now)
+    a3 = PropagationAdvisor(cache, (43.56, 7.02))
+    ok = (len(got) == 3 and cache.is_file() and abs(a3.sw.kp()[0] - 3.33) < 0.01 and "mesuré" in a3.sw.ssn()[1]
+          and sw.parse_kp(kp_old)[0] == 5.67 and len(fc["iono_used"]) == 1 and fc["muf"] > base_muf * 1.15)
+    check("Météo de l'espace : flux, Kp (deux formats), ionosondes fiables seulement, cache relu ; MUF relevée "
+          "par une ionosonde voisine", ok, f"{got} ; MUF {base_muf:.1f} → {fc['muf']:.1f} MHz ; {fc['iono_used']}")
+
+    # 4. dans la station : bonus, choix de nuit, choix calé sur la prochaine carte, veille, journal, Internet coupé
+    arb = app.hybrid_arbiter
+    saved_plan = (arb.plan.get("qth"), arb.plan.get("qth_set"))
+    try:
+        arb.plan["qth"], arb.plan["qth_set"] = [43.56, 7.02], True
+        adv_app = app.propagation_advisor()
+        adv_app.sw.data = {}
+        from wefax_station.weather.reliability import WeatherReliabilityEstimator as W
+
+        b_night = (W.propagation_bonus_db(3855.0, 2), W.propagation_bonus_db(7880.0, 2), W.propagation_bonus_db(13882.5, 2))
+        b_noon = (W.propagation_bonus_db(3855.0, 12), W.propagation_bonus_db(13882.5, 12))
+        ids = [s["id"] for s in dwd]
+        night = datetime.now(timezone.utc).replace(hour=2, minute=0, second=0, microsecond=0)
+        pick = arb.forecast_pick(ids, night)
+        LOG.clear()
+        calls = []
+        real_refresh = adv_app.sw.refresh
+        adv_app.sw.refresh = lambda fetch: calls.append(1) or []
+        adv_app.sw.last_attempt = 0.0
+        planner = app.schedule_planner
+        cut = planner.network_cut_off_manual
+        planner.network_cut_off_manual = True
+        app._prop_reported = None
+        app._propagation_loop()
+        offline_calls = len(calls)
+        planner.network_cut_off_manual = cut
+        adv_app.sw.refresh = real_refresh
+        logged = next((x for x in LOG if "🌐 Propagation" in x), "")
+        rows = app.station_table()
+        cell = next(r["forecast"] for r in rows if r["id"] == "DDK3")
+        navtex = next(r["forecast"] for r in rows if r["id"] == "NAVTEX-FR")
+        ok = (b_night[0] > b_night[1] > b_night[2] and b_noon[1] > b_noon[0] and pick is not None
+              and pick[0] == "DDH3" and "prévision de propagation" in pick[1] and offline_calls == 0
+              and "DWD :" in logged and "MUF" in cell and navtex == "onde de sol"
+              and not arb._worth_measuring(next(s for s in dwd if s["id"] == "DDK6"), False) is None)
+        check("Station : bonus selon la prévision (nuit DDH3 > DDK3 > DDK6, midi DDK6 > DDH3), DDH3 choisi la nuit "
+              "par la prévision, rien téléchargé quand Internet est coupé, bilan au journal, colonne « Prévision »",
+              ok, f"appels hors ligne {offline_calls} ; {cell} ; {navtex} ; journal : {logged[:200]} ; nuit "
+              f"{tuple(round(x, 1) for x in b_night)} midi {tuple(round(x, 1) for x in b_noon)} ; {pick[0] if pick else None}")
+    finally:
+        arb.plan["qth"], arb.plan["qth_set"] = saved_plan
+        app.propagation_advisor()
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5806,6 +5909,7 @@ def main():
             test_2241,
             test_2250,
             test_2251,
+            test_2260,
             test_scan,
             test_ui,
         )

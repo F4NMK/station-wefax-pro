@@ -32,6 +32,18 @@ class WeatherReliabilityEstimator:
 
     @staticmethod
     def propagation_bonus_db(freq_khz: float, utc_hour: int = None) -> float:
+        # 2.26.0 — prévision de propagation (position de l'opérateur, saison, heure, cycle solaire, ionosondes) ;
+        # la règle fixe jour / nuit ci-dessous ne sert plus que sans position ou hors HF (ondes longues/moyennes)
+        try:
+            from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
+            from wefax_station.propagation.advisor import current
+
+            adv = current()
+            v = adv.bonus_db(freq_khz, utc_hour, WEFAX_STATIONS + RTTY_WEATHER_STATIONS) if adv is not None else None
+            if v is not None:
+                return float(v)
+        except Exception:
+            pass
         h = datetime.now(timezone.utc).hour if utc_hour is None else int(utc_hour)
         is_day = 7 <= h <= 17
         f = float(freq_khz)

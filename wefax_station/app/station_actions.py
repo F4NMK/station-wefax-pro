@@ -68,6 +68,7 @@ class StationActionsMixin:
         cur = float(getattr(self.radio, "actual_freq_khz", 0.0))
         now = time.time()
         out = []
+        adv = self.propagation_advisor() if hasattr(self, "propagation_advisor") else None
         for mode, st, prog, e in self.station_rows():
             if e is None:
                 qual, state, age, tag = "—", "jamais mesurée", "—", "none"
@@ -82,9 +83,24 @@ class StationActionsMixin:
                     mode=mode, id=st["id"], station=st["station"], freq=f"{st['freq']:.1f}", prog=prog,
                     qual=qual, state=state, age=age, tag=tag, current=abs(cur - st["freq"]) < 0.8,
                     spec=self.spectral_cell(st["id"]) if hasattr(self, "spectral_cell") else "—",
+                    forecast=self.forecast_cell(adv, st),
                 )
             )
         return out
+
+    @staticmethod
+    def forecast_cell(adv, st):
+        """2.26.0 — colonne « Prévision » : état prévu du trajet maintenant (modèle + ionosondes)."""
+        if adv is None:
+            return "—"
+        try:
+            fc = adv.forecast(st)
+        except Exception:
+            return "—"
+        if fc is None:
+            return "onde de sol" if float(st.get("freq", 0)) < 1600 else ("position ?" if adv.qth is None else "—")
+        icon = "🟢" if fc["verdict"] == "ouverte" else ("🔴" if fc["p_open"] < 0.2 else "🟠")
+        return f"{icon} {fc['verdict']} · MUF {fc['muf']:.1f} MHz · abs. {fc['absorption_db']:.0f} dB"
 
     def tune_station(self, sid):
         """Choix de l'opérateur : le poste passe sur la station sans nouveau scan. Vrai si le choix est appliqué."""

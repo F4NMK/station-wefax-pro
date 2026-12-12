@@ -273,6 +273,7 @@ class StationCoreMixin:
         (9000, "_radio_hotplug_watch"),
         (20000, "_wl_poll_loop"),
         (4000, "_sister_relief_loop"),  # 2.17.2 — relève par une fréquence sœur en cours de carte
+        (6000, "_propagation_loop"),  # 2.26.0 — prévision de propagation (météo de l'espace)
     )
 
     def start_station_loops(self):
@@ -337,6 +338,83 @@ class StationCoreMixin:
         except Exception as exc:
             self._session_marker = None
             self.log_event("Bilan de la session précédente impossible : " + repr(exc))
+
+    # ------------------------------------------------------------- 2.26.0 : prévision de propagation
+    PROPAGATION_REPORT_S = 3 * 3600
+
+    def propagation_advisor(self):
+        """Conseiller de propagation (propagation/advisor.py), créé au premier appel ; suit la position du plan."""
+        adv = self.__dict__.get("propagation")
+        if adv is None:
+            from wefax_station.propagation import advisor as pa
+
+            base = Path(getattr(self, "base_root_dir", ".") or ".") / "configuration"
+            adv = self.__dict__["propagation"] = pa.install(pa.PropagationAdvisor(base / "meteo_spatiale.json"))
+        arb = getattr(self, "hybrid_arbiter", None)
+        plan = getattr(arb, "plan", None) or {}
+        try:
+            adv.set_qth(tuple(plan["qth"]) if plan.get("qth_set") and plan.get("qth") else None)
+        except Exception:
+            adv.set_qth(None)
+        return adv
+
+    def propagation_families(self):
+        from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
+
+        fams = {}
+        for s in WEFAX_STATIONS:
+            fams.setdefault(s["family"], []).append(s)
+        hf_rtty = [s for s in RTTY_WEATHER_STATIONS if s["family"] == "DWD_RTTY" and s["freq"] > 1600]
+        if hf_rtty:
+            fams["RTTY DWD"] = hf_rtty
+        return fams
+
+    def _propagation_loop(self):
+        """Toutes les minutes : position à jour ; toutes les 30 min, météo de l'espace téléchargée (fil séparé,
+        seulement si l'accès Internet n'est pas coupé) ; bilan au journal toutes les 3 h."""
+        try:
+            adv = self.propagation_advisor()
+            planner = getattr(self, "schedule_planner", None)
+            net_ok = planner is None or not getattr(planner, "network_cut_off_manual", False)
+            now = time.time()
+            if net_ok and adv.sw.due() and not getattr(self, "_prop_fetching", False):
+                self._prop_fetching = True
+
+                def fetch(url):
+                    from wefax_station.hybrid.official_sources import download
+
+                    return download(url, deadline_s=30, max_bytes=3 * 1024 * 1024)
+
+                def work():
+                    try:
+                        got = adv.sw.refresh(fetch)
+                    except Exception as exc:
+                        got = []
+                        adv.sw.last_error = repr(exc)
+                    finally:
+                        self._prop_fetching = False
+                    self.run_on_ui_thread(lambda: self._propagation_report(got))
+
+                threading.Thread(target=work, name="meteo-spatiale", daemon=True).start()
+            elif now - (getattr(self, "_prop_reported", None) or -1e9) >= self.PROPAGATION_REPORT_S:
+                self._propagation_report(None)
+        except Exception as exc:
+            self.report_loop_error("prévision de propagation", exc)
+        self.call_later(60000, self._propagation_loop)
+
+    def _propagation_report(self, got):
+        adv = self.propagation_advisor()
+        now = time.time()
+        first = getattr(self, "_prop_reported", None) is None
+        if got is not None and not got and adv.sw.last_error:
+            if now - getattr(self, "_prop_err_logged", -1e9) >= 6 * 3600:
+                self._prop_err_logged = now
+                self.log_event("🌐 Météo de l'espace non obtenue (prévision faite hors ligne) : " + adv.sw.last_error)
+        if first or now - self._prop_reported >= self.PROPAGATION_REPORT_S:
+            self._prop_reported = now
+            self.log_event("🌐 Propagation — " + " | ".join(adv.summary(self.propagation_families())))
+        if hasattr(self, "refresh_propagation_views"):
+            self.refresh_propagation_views()
 
     def _health_beat(self, f, now, stamp_due):
         """Santé du processus : marqueur de session (1 fois par minute), ligne au fichier « vivant » (toutes les

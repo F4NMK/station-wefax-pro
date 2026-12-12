@@ -287,6 +287,20 @@ def exercise_all(st, win, app):
 
     run("colonne de droite (titre long)", side_column)
 
+    def propagation():
+        # 2.26.0 — fenêtre Prévision de propagation (position du plan réglée plus haut : JN33MN)
+        d = win.open_propagation()
+        app.processEvents()
+        expect(d.chart.data is not None and len(d.chart.data["times"]) > 90 and "DWD" in d.text.toPlainText()
+               and "Fréquence conseillée" in d.text.toPlainText(), "prévision affichée")
+        for i in range(d.combo.count()):
+            d.combo.setCurrentIndex(i)
+            app.processEvents()
+        d.grab()
+        d.close()
+
+    run("prévision de propagation", propagation)
+
     def image_tools():
         n = 400
         st.raw_wefax_img[:n] = st.reference_sim_chart[:n]

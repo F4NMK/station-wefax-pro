@@ -113,6 +113,7 @@ class TextDialog(QDialog):
 # ------------------------------------------------------------------ stations
 STATION_COLUMNS = (
     ("mode", "Mode"), ("id", "Indicatif"), ("station", "Émetteur"), ("freq", "kHz"), ("prog", "Programme / période"),
+    ("forecast", "Prévision (propagation)"),  # 2.26.0
     ("qual", "Qualité"), ("state", "État"), ("age", "Mesure"), ("spec", "Vu sur le spectre"),
 )
 
@@ -179,7 +180,7 @@ class StationTable(QTableWidget):
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.verticalHeader().setVisible(False)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
+        self.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)  # colonne « État »
         self.cellDoubleClicked.connect(lambda r, _c: self.station.tune_station(self.item(r, 1).text()))
         self.fill()
 

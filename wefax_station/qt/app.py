@@ -585,6 +585,7 @@ class StationWindow(QMainWindow):
         act(m, "scan", "Chercher la meilleure fréquence des cartes (scan WEFAX)", st._trigger_carrier_scan)
         act(m, "stations", "Résultats du dernier scan / choisir la fréquence…", self.open_stations)
         act(m, "quality", "Qualité des cartes par fréquence et par heure…", self.open_quality)
+        act(m, "propagation", "Prévision de propagation (fréquences conseillées sur 24 h)…", self.open_propagation)
         m.addSeparator()
         mode = m.addMenu("Mode de réception")
         group = QActionGroup(self)
@@ -744,6 +745,11 @@ class StationWindow(QMainWindow):
         self.dialogs[key] = d
         d.show()
         return d
+
+    def open_propagation(self):
+        from wefax_station.qt.propagation_view import PropagationDialog
+
+        return self._dialog("propagation", lambda: PropagationDialog(self.station, self))
 
     def open_stations(self):
         from wefax_station.qt.dialogs import StationsDialog

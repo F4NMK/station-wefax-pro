@@ -80,6 +80,7 @@ l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`
 | `app/post_mortem.py` | Arrêts brutaux : marqueur de session, trace faulthandler gardée, santé du processus, cause lue dans le journal de Windows (2.23.2) | nouveau |
 | `dsp/fast_psd.py`, `qt/welcome.py` | Spectre de Welch rapide (identique à scipy) ; accueil du premier lancement (indicatif, locator) (2.24.0) | nouveau |
 | `dsp/second_pass.py`, `rtty/navtex_merge.py` | Seconde passe WEFAX sur l'audio de la carte (boucle avant + arrière) ; combinaison des rediffusions NAVTEX (2.25.0) | nouveau |
+| `propagation/model.py`, `propagation/space_weather.py`, `propagation/advisor.py`, `qt/propagation_view.py` | Prévision de propagation : modèle F2 / MUF / absorption, flux solaire, Kp et ionosondes, conseil de fréquence, fenêtre des 24 h (2.26.0) | nouveau |
 | `qt/app.py`, `qt/view.py`, `qt/widgets.py`, `qt/dialogs.py`, `qt/settings.py`, `qt/bulletins.py`, `qt/winlink.py`, `qt/history.py` | Interface Qt (PySide6) : 2.16.0, toutes les fenêtres en 2.17.0 | nouveau |
 | `qt/quick_panel.py`, `qt/ham_panel.py`, `qt/tele_panel.py` | Commandes rapides (2.18.0) ; façade de transceiver de la présentation « radioamateur » (2.19.0, logo 2.20.0) ; téléscripteur de la fenêtre principale (2.20.0) | nouveau |
 | `core/options.py` | `Option` (get / set / observateurs) et liste des réglages lus par la logique (2.15.14) | nouveau |

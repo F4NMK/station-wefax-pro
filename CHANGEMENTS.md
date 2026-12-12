@@ -1,3 +1,42 @@
+# Version 2.26.0 (12/12/2026) — prévision de propagation pour le choix des fréquences
+
+Demande de F4NMK : choisir les fréquences par anticipation, d'après la propagation (données Internet quand la
+liaison existe, sinon estimation selon la position, la saison, l'heure et le cycle solaire).
+
+* **Modèle de propagation** (propagation/model.py) : foF2 au milieu du trajet émetteur → opérateur (hauteur du
+  soleil, anomalie d'hiver, montée du matin avec ≈ 1 h de retard, vidage lent de la couche le soir), MUF et
+  FOT d'un bond (géométrie sphérique), absorption en couche D (formule de George et Bradley), bruit plus fort
+  aux basses fréquences, effet des orages géomagnétiques (Kp ≥ 5). Contrôles : foF2 de midi à moins de
+  0,9 MHz des ionosondes de Dourbes, Rome, Roquetes, Athènes et Juliusruh le 11/12 à 13 h UTC ; sur les 18
+  bonnes cartes DWD reçues chez F4NMK du 06 au 11/12 (DDH3 la nuit et à l'aube, DDK3 le matin et le soir,
+  DDK6 en milieu de journée), la prévision hors ligne conseille la fréquence effectivement reçue 18 fois sur
+  18 ; les deux cartes partielles médiocres sur DDK3 à 21 h étaient prévues « près de la MUF ».
+* **Météo de l'espace** (propagation/space_weather.py), toutes les 30 min dans un fil séparé, jamais quand
+  l'accès Internet est coupé (bouton 🌐) : flux solaire à 10,7 cm et indice Kp (NOAA SWPC), foF2 mesuré par les
+  ionosondes européennes (prop.kc2g.com, données GIRO). Le foF2 du modèle est corrigé par le rapport mesure /
+  modèle des ionosondes proches du milieu du trajet (pleinement sur l'heure, puis demi-vie 3 h pour la
+  prévision lointaine). Sans Internet : flux de la prévision officielle du cycle 25 (table NOAA jusqu'à fin
+  2030), Kp supposé calme. Relevé gardé dans configuration/meteo_spatiale.json.
+* **Choix de fréquence** : la prévision remplace partout la règle fixe « nuit de 17 à 7 h UTC » et le bonus
+  jour / nuit — classement des fréquences sœurs pour la relève, choix de retour aux cartes, fréquence d'un
+  bulletin quand tout est mesuré faible, fréquences mesurées par la veille et par le scan RTTY DWD (les
+  fréquences prévues fermées ne sont plus essayées). Elle reste derrière les mesures récentes, le spectre du
+  poste et l'historique de vos cartes. Elle est évaluée au milieu de la prochaine carte si celle-ci commence
+  dans les 30 min (au crépuscule, on se cale pour la carte entière). « Ensuite : » donne pour chaque carte à
+  venir la station prévue à son heure.
+* **Affichage** : Réception › Prévision de propagation — courbes MUF / FOT / LUF sur 24 h, fréquences des
+  stations (trait épais là où chacune est conseillée), début des cartes, plan horaire des fréquences,
+  conditions (R, Kp, ionosondes utilisées) et bilan de la prévision sur vos dernières cartes
+  (configuration/propagation_bilan.json, rempli à chaque carte reçue). Colonne « Prévision » dans le tableau
+  des stations. Pastille de la barre : « 🌙 NUIT · MUF 6,4 » (détail en infobulle). Bilan au journal toutes
+  les 3 h (« 🌐 Propagation — … »).
+
+Vérifié : test 2260 (modèle / ionosondes, cartes réelles de F4NMK, lecture des trois sources et du cache,
+correction par ionosonde, choix et bonus dans la station, rien téléchargé quand Internet est coupé), essai
+Qt (fenêtre de prévision), autotest complet. Non vérifié : les téléchargements réels depuis le PC de F4NMK
+(sites inaccessibles depuis mon environnement ; formats relevés le 11-12/12) et la qualité de la prévision
+sur Northwood et Athènes (aucune carte récente pour comparer).
+
 # Version 2.25.0 (11/12/2026) — WEFAX plus robuste au signal faible, seconde passe, NAVTEX combiné
 
 Demandé par F4NMK (idées 1, 2, 5 et 6 de la liste du 11/12). Mesures sur le banc simulé (outils/banc_hf.py,

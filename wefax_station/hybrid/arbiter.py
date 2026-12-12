@@ -914,6 +914,23 @@ class HybridModeArbiter:
                 for s in RTTY_WEATHER_STATIONS
                 if s["family"] == "DWD_RTTY" and s.get("period") in target_periods
             ]
+            # 2.26.0 — prévision de propagation : on ne mesure pas les fréquences prévues fermées (au-dessus de la
+            # MUF) ; l'onde longue DDH47 reste, hors modèle. Sans prévision, règle jour / nuit ci-dessus.
+            try:
+                from wefax_station.propagation.advisor import current
+
+                adv = current()
+                if adv is not None and adv.qth is not None:
+                    dwd = [s for s in RTTY_WEATHER_STATIONS if s["family"] == "DWD_RTTY"]
+                    keep = []
+                    for s in dwd:
+                        fc = adv.forecast(s)
+                        if fc is None or fc["p_open"] >= 0.2:
+                            keep.append(s)
+                    if keep:
+                        candidates = keep
+            except Exception:
+                pass
         else:
             candidates = list(RTTY_WEATHER_STATIONS)
 
@@ -1195,6 +1212,20 @@ class HybridModeArbiter:
         if "JOUR/NUIT" in per or "/" in per and "4H" in per:
             return True
         return ("JOUR" in per) if is_day else ("NUIT" in per)
+
+    def _worth_measuring(self, st, is_day):
+        """2.26.0 — fréquence à mesurer pendant la veille : pas prévue fermée par la propagation (au-dessus de la
+        MUF) ; sans prévision (pas de position), règle fixe de période jour / nuit."""
+        try:
+            from wefax_station.propagation.advisor import current
+
+            adv = current()
+            fc = adv.forecast(st) if adv is not None else None
+        except Exception:
+            fc = None
+        if fc is None:
+            return self._period_ok(st, is_day)
+        return fc["p_open"] >= 0.2
 
     def _rtty_station(self, sid):
         return next((s for s in RTTY_WEATHER_STATIONS if s["id"] == sid), None)
@@ -1694,8 +1725,13 @@ class HybridModeArbiter:
             else:
                 best_st = primary_station_id(fam) if fam else ""
             st_suffix = f" [{best_st}]" if best_st else ""
+            measured = prop is not None and fam and prop.best(ids, max_age_s=3600) is not None
             for t, code, desc in upcoming_charts(slots, now, horizon_min=240, n=3):
-                ev.append((t, 0, f"{t:%H:%M} {chart_short_label(code, desc)}{st_suffix}"))
+                suffix = st_suffix
+                if not measured:  # 2.26.0 — sans mesure récente : station prévue pour l'heure de la carte
+                    fp = self.forecast_pick(ids, t, margin_db=0.0) if fam else None
+                    suffix = f" [{fp[0]}]" if fp else st_suffix
+                ev.append((t, 0, f"{t:%H:%M} {chart_short_label(code, desc)}{suffix}"))
         ev.sort(key=lambda e: (e[0], e[1]))
         return [txt for _, _, txt in ev[:n]]
 
@@ -1775,6 +1811,9 @@ class HybridModeArbiter:
         stations = [s for s in (self._rtty_station(i) for i in ids) if s is not None]
         if not stations:
             return None
+        fp = self.forecast_pick([s["id"] for s in stations], now, margin_db=0.0)  # 2.26.0
+        if fp is not None:
+            return fp[0]
         hour = (now or datetime.now(timezone.utc)).hour
         night = hour >= 17 or hour < 7
         pick = min(stations, key=lambda s: s["freq"]) if night else max(stations, key=lambda s: s["freq"])
@@ -1932,6 +1971,14 @@ class HybridModeArbiter:
         if sid is not None:
             self.last_history_reason = why
             return sid
+        # 2.26.0 — prévision de propagation (position, saison, heure, cycle solaire, ionosondes), évaluée au
+        # milieu de la prochaine carte si elle commence dans les 30 min : on se cale pour la carte, pas pour
+        # l'instant présent (au crépuscule, la bonne fréquence change en cours de route)
+        pick = self.forecast_pick(ids, when)
+        if pick is not None:
+            sid, why = pick
+            self.last_history_reason = why
+            return sid
         is_day = 7 <= when.hour <= 17
         current = getattr(self, "wefax_return_freq_khz", None)
 
@@ -1949,6 +1996,46 @@ class HybridModeArbiter:
 
         cands = [s for s in WEFAX_STATIONS if s["id"] in ids]
         return max(cands, key=score)["id"] if cands else None
+
+    def forecast_time(self, ids, when):
+        """Instant pour lequel choisir la fréquence : milieu de la prochaine carte de la famille si elle commence
+        dans les 30 min, sinon `when`."""
+        from datetime import timedelta
+
+        try:
+            from wefax_station.core.schedules import upcoming_charts
+
+            fam = next((s.get("family") for s in WEFAX_STATIONS if s["id"] in ids), None)
+            slots = (getattr(self.app, "schedule_data", None) or {}).get(fam, []) if fam else []
+            nxt = upcoming_charts(slots, when, horizon_min=30, n=1) if slots else []
+            if nxt:
+                return nxt[0][0] + timedelta(minutes=10)
+        except Exception:
+            pass
+        return when
+
+    def forecast_pick(self, ids, when=None, margin_db=3.0):
+        """(id, raison) d'après la prévision de propagation si elle départage nettement les stations, sinon None."""
+        from datetime import datetime, timezone
+
+        try:
+            from wefax_station.propagation.advisor import current
+
+            adv = current()
+            if adv is None:
+                return None
+            now = datetime.now(timezone.utc)
+            when = when or now
+            t = self.forecast_time(ids, when)
+            stations = [s for s in list(WEFAX_STATIONS) + list(RTTY_WEATHER_STATIONS) if s["id"] in ids]
+            d = adv.decisive(stations, t, now=now, margin_db=margin_db)
+        except Exception:
+            return None
+        if d is None:
+            return None
+        st, fc = d
+        at = "" if abs((t - when).total_seconds()) < 300 else f" pour {t:%H:%M} UTC"
+        return st["id"], f"prévision de propagation{at} : {adv.describe(fc)}"
 
     def best_wefax_return(self):
         fam_st = get_wefax_station_by_freq(self.wefax_return_freq_khz)
@@ -2097,6 +2184,7 @@ class HybridModeArbiter:
     def record_chart_received(self, station_id, freq_khz, pixels_pct):
         self.charts_received_count = int(getattr(self, "charts_received_count", 0)) + 1
         self.last_chart_station = (station_id, time.monotonic())
+        self._record_forecast_check(station_id, pixels_pct)
         h = getattr(self, "_reception_history", None)
         if h is not None:
             h._loaded_at = 0.0  # la nouvelle fiche sera lue au prochain choix de fréquence
@@ -2113,6 +2201,37 @@ class HybridModeArbiter:
             self.prop.save()
 
     LAST_CHART_KEEP_S = 5400.0
+
+    def _record_forecast_check(self, station_id, pixels_pct):
+        """2.26.0 — bilan de la prévision : pour chaque carte reçue, la station était-elle celle que la prévision
+        conseillait ? (configuration/propagation_bilan.json, 300 dernières cartes ; affiché dans la fenêtre
+        « Prévision de propagation »)."""
+        try:
+            from wefax_station.propagation.advisor import current
+
+            adv = current()
+            st = next((s for s in WEFAX_STATIONS if s["id"] == station_id), None)
+            if adv is None or st is None or pixels_pct is None:
+                return
+            fam = [s for s in WEFAX_STATIONS if s["family"] == st["family"]]
+            ranked = adv.rank(fam)
+            if not ranked:
+                return
+            mine = next((fc for s, fc in ranked if s["id"] == station_id), None)
+            path = Path(self.workspace.root_dir) / "configuration" / "propagation_bilan.json"
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                data = []
+            data.append({
+                "utc": datetime.now(timezone.utc).isoformat(timespec="minutes"), "station": station_id,
+                "pixels_fiables_pct": round(float(pixels_pct), 1), "conseillee": ranked[0][0]["id"],
+                "verdict": mine["verdict"] if mine else "", "muf": round(mine["muf"], 2) if mine else None,
+            })
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(data[-300:], ensure_ascii=False, indent=0), encoding="utf-8")
+        except Exception:
+            pass
 
     def quiet_scan_choice(self, ids):
         """2.15.9 — contrôle de fréquences sans aucune émission reconnue (porteuse coupée entre deux cartes) :
@@ -2207,7 +2326,7 @@ class HybridModeArbiter:
             wefax_alts = [
                 s["id"]
                 for s in WEFAX_STATIONS
-                if s["family"] == fam and (cur is None or s["id"] != cur["id"]) and self._period_ok(s, is_day)
+                if s["family"] == fam and (cur is None or s["id"] != cur["id"]) and self._worth_measuring(s, is_day)
             ]
             rtty = self.program_station_ids(is_day=is_day) if self.plan["rtty_enabled"] else []
             station_ids = self.prop.stale(wefax_alts + rtty, max_age)

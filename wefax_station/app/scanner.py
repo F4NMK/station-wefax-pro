@@ -398,10 +398,21 @@ class ScannerMixin:
         hour = (now_utc or datetime.now(timezone.utc)).hour
         night = hour >= 17 or hour < 7
 
+        # 2.26.0 — à défaut de mesure récente, la prévision de propagation classe les sœurs (sinon jour / nuit)
+        pred = {}
+        try:
+            from wefax_station.propagation.advisor import current
+
+            adv = current()
+            if adv is not None:
+                pred = {s["id"]: fc["score_db"] for s, fc in adv.rank(sisters, now_utc)}
+        except Exception:
+            pred = {}
+
         def key(s):
             e = arb.prop.get(s["id"]) if arb is not None else None
             recent = e.quality if (e is not None and e.age_s() < 3600 and e.active) else -1
-            band_pref = -s["freq"] if night else s["freq"]
+            band_pref = pred.get(s["id"], (-s["freq"] if night else s["freq"]) / 1e6)
             return (recent, band_pref)
 
         return sorted(sisters, key=key, reverse=True)

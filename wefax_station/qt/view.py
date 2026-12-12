@@ -243,7 +243,30 @@ class QtViewMixin:
 
     def show_day_night(self):
         h = datetime.now(timezone.utc).hour
-        self.window.lbl_daynight.setText(f"☀️ JOUR UTC ({h:02d}h)" if 6 <= h < 18 else f"🌙 NUIT UTC ({h:02d}h)")
+        text = f"☀️ JOUR UTC ({h:02d}h)" if 6 <= h < 18 else f"🌙 NUIT UTC ({h:02d}h)"
+        tip = ""
+        # 2.26.0 — MUF prévue du trajet de la famille écoutée, détail en infobulle (fenêtre Prévision de propagation)
+        try:
+            adv = self.propagation_advisor()
+            arb = getattr(self, "hybrid_arbiter", None)
+            fam = arb.upcoming_wefax_family() if arb is not None else "DWD"
+            stations = self.propagation_families().get(fam, [])
+            b = adv.best(stations) if stations else None
+            if b is not None:
+                # même longueur que « 🌙 NUIT UTC (20h) » : la barre ne s'abrège pas pour autant (l'heure est sur l'horloge)
+                text = ("☀️ JOUR" if 6 <= h < 18 else "🌙 NUIT") + f" · MUF {b[1]['muf']:.1f}"
+                import time as _t
+
+                cache = getattr(self, "_prop_tip", (0.0, "", ""))
+                if _t.monotonic() - cache[0] > 300 or cache[1] != fam:  # plan des 24 h : ≈ 50 ms, 1 fois / 5 min
+                    cache = (_t.monotonic(), fam, "\n".join(adv.summary({fam: stations}))
+                             + "\n(Réception › Prévision de propagation)")
+                    self._prop_tip = cache
+                tip = cache[2]
+        except Exception:
+            pass
+        self.window.lbl_daynight.setText(text)
+        self.window.lbl_daynight.setToolTip(tip)
         self._sync_ui_from_hardware()
 
     # ------------------------------------------------------------------ poste et options
@@ -479,6 +502,9 @@ class QtViewMixin:
         d = self._qt_dialog("stations")
         if d is not None:
             d.table.fill()
+        d = self._qt_dialog("propagation")
+        if d is not None:
+            d.refresh()
         d = self._qt_dialog("settings")
         if d is not None and d.tabs.currentIndex() == 3:
             d.plan_table.fill()
