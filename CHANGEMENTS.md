@@ -1,3 +1,11 @@
+# Version 2.26.5 (12/12/2026) — seconde passe : les évanouissements restent à la seconde passe
+
+Veille du soir sur la 2.26.4 de F4NMK (démarrée à 20:11 UTC) :
+
+- **Ce qui va bien :** aucun débordement de la carte son depuis le passage en 2.26.4, alors que la 2.26.2 en signalait un après chaque seconde passe longue. Quatre cartes DDH3 de nuit (21:11, 21:30, 21:47, 22:11), toutes avec une seconde passe archivée, ce qui est normal pour un signal faible.
+- **Ce qui est corrigé :** la seconde passe recopiait jusqu'à 114 lignes de la première passe par carte (22:11 : 112 lignes sur 1 297). Ces lignes étaient regroupées dans les évanouissements, où la première passe n'est que du bruit : ressemblance avec les lignes voisines 0,16, contre 0,49 sur l'ensemble de la carte. La seconde passe y était remplacée justement là où elle apporte le plus. Une ligne n'est désormais reprise que si la première passe y est fiable (ressemblance ≥ 0,6 avec une voisine). Le recalage ligne par ligne de la 2.26.3 n'est pas touché : sur la carte de 11:22, le titre reste propre.
+- Autotest : test_2263 vérifie aussi qu'un évanouissement reste à la seconde passe.
+
 # Version 2.26.4 (12/12/2026) — seconde passe nette (boucles recalées) et plus d'audio perdu pendant son calcul
 
 Cartes DDK3 reçues chez F4NMK le 12/12 de 13:43 à 16:47, encore en 2.26.2 (la 2.26.3 a démarré à 18:04 UTC) :

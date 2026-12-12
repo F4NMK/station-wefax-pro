@@ -5871,16 +5871,22 @@ def test_2263(app, root):
     from wefax_station.sim.signals import wefax_broadcast
 
     rng = np.random.default_rng(4)
-    ref = np.where(rng.random((200, 1809)) > 0.8, 0, 255).astype(np.uint8)
+    base = np.where(rng.random((1, 1809)) > 0.8, 0, 255).astype(np.uint8)
+    ref = np.repeat(base, 200, axis=0)  # traits verticaux : lignes voisines semblables, comme une carte propre
+    ref[:, ::97] = 0
     ref = cv2.GaussianBlur(ref, (5, 1), 0)
+    ref[170:185] = rng.integers(0, 256, (15, 1809))  # évanouissement : la 1re passe n'y est que du bruit
     img = ref.copy()
     img[60:72] = np.roll(ref[60:72], 26, axis=1)  # saut de ligne corrigé en passe 1 seulement
     img[150] = rng.integers(0, 256, 1809)  # ligne sans rapport
+    img[170:185] = 200  # 2e passe différente dans l'évanouissement
     out, _ = SP.align_to(ref, img)
     err = [int(np.abs(out[i].astype(int) - ref[i].astype(int)).max()) for i in (65, 150)]
+    fade_kept = bool(np.all(out[172:183] == 200))
     check("Seconde passe : lignes décalées en cours de bloc recalées une à une, ligne aberrante reprise de la 1re "
-          "passe", err == [0, 0] and SP.align_to.rows_from_reference == 1,
-          f"écarts {err}, reprises {SP.align_to.rows_from_reference}")
+          "passe, évanouissement laissé à la 2e passe",
+          err == [0, 0] and SP.align_to.rows_from_reference == 1 and fade_kept,
+          f"écarts {err}, reprises {SP.align_to.rows_from_reference}, évanouissement gardé {fade_kept}")
 
     chart = np.where(rng.random((120, 1809)) > 0.85, 0, 255).astype(np.uint8)
     audio, _ = wefax_broadcast(chart, fs=44100, shift_hz=850.0, phasing_lines=20, black_tail_s=1.0)

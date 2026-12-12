@@ -312,10 +312,20 @@ def align_to(reference, image, conf=None, block=40, max_shift=None):
     # titre haché). Chaque ligne est recalée seule si le gain de ressemblance est net ; une ligne qui reste
     # sans rapport avec la première passe (corrélation < 0,5 alors que la première passe a du contenu)
     # reprend la ligne de la première passe.
+    # 2.26.4 — une ligne n'est reprise de la première passe que si celle-ci y est fiable : une ligne propre
+    # ressemble à ses voisines. Dans un évanouissement (12/12, DDH3 22:11 : 112 lignes reprises, cohérence avec les voisines
+    # 0,16 contre 0,43 en moyenne), la première passe n'est que du bruit : la seconde y est gardée telle quelle.
+    refc = ref - ref.mean(axis=1, keepdims=True)
+    norms = np.sqrt(np.einsum("ij,ij->i", refc, refc)) + 1e-9
+    nb = np.einsum("ij,ij->i", refc[1:], refc[:-1]) / (norms[1:] * norms[:-1])
+    coh = np.zeros(n)
+    if n > 1:
+        coh[1:] = nb
+        coh[:-1] = np.maximum(coh[:-1], nb)
     kept = 0
     for i in range(n):
-        x = ref[i] - ref[i].mean()
-        sx = float(np.sqrt(np.dot(x, x)))
+        x = refc[i]
+        sx = float(norms[i])
         if sx < 1e-6 * w or np.std(ref[i]) < 8.0:
             continue
         y = out[i].astype(np.float64)
@@ -331,7 +341,7 @@ def align_to(reference, image, conf=None, block=40, max_shift=None):
             if cout is not None:
                 cout[i] = np.roll(cout[i], s)
             c0 = float(xc[s])
-        if c0 < 0.5:
+        if c0 < 0.5 and coh[i] >= REF_COHERENCE:
             out[i] = np.clip(np.round(ref[i]), 0, 255).astype(out.dtype)
             kept += 1
     align_to.rows_from_reference = kept
@@ -339,6 +349,7 @@ def align_to(reference, image, conf=None, block=40, max_shift=None):
 
 
 align_to.rows_from_reference = 0
+REF_COHERENCE = 0.6
 
 
 def paper_noise(img):
