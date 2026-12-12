@@ -1,3 +1,21 @@
+# Version 2.26.4 (12/12/2026) — seconde passe nette (boucles recalées) et plus d'audio perdu pendant son calcul
+
+Cartes DDK3 reçues chez F4NMK le 12/12 de 13:43 à 16:47, encore en 2.26.2 (la 2.26.3 a démarré à 18:04 UTC) :
+
+- **Audio perdu au début de la carte suivante — corrigé.** Le journal montre un débordement de la carte son environ 20 s après chaque lancement de seconde passe sur les cartes longues : 14:44 (856 ms perdues, comblées par la 2.26.2), puis 15:04 et 15:40. La boucle de la seconde passe convertissait la carte entière (13 millions d'échantillons) d'un seul bloc et gardait la main jusqu'à 0,6 s : le rappel audio n'était plus servi. Elle travaille maintenant par tranches de 4 096 échantillons, avec un résultat identique au bit près. Mesure sur 2 200 lignes : attente maximale du fil audio 573 ms → 11 ms.
+- **Texte « fantôme » des 2es passes (carte des glaces de 15:55, liste des émissions de 14:44) — corrigé.** La boucle avant est en retard sur le signal et la boucle arrière en avance. Sur un vrai signal, ce retard atteint environ 5 échantillons (environ 2 px) de chaque côté, et la moyenne dédoublait les traits fins. Les deux retards sont maintenant mesurés sur la carte elle-même, par corrélation avec le discriminateur, puis compensés avant la moyenne. Banc sur un extrait de votre carte DWD de 11:46, bruitée artificiellement :
+
+  | SNR | direct | 2e passe 2.26.3 | 2e passe 2.26.4 |
+  |---|---|---|---|
+  | 12 dB | 0,978 | 0,955 | 0,979 |
+  | 8 dB | 0,958 | 0,949 | 0,971 |
+  | 5 dB | 0,909 | 0,936 | 0,958 |
+  | 3 dB | 0,859 | 0,912 | 0,935 |
+
+  Résultat identique sur un second extrait. Sur la mire synthétique du banc (grands aplats), la moyenne non recalée restait meilleure, parce que l'étalement y joue le rôle d'un lissage. Ce sont les cartes réelles, avec leurs traits fins, qui ont décidé.
+- La règle de la 2.26.3 est conservée : la 2e passe n'est archivée qu'au seuil FM (clics ≥ 0,15 %).
+- Autotest : test_2264 (boucle par tranches identique, gain des boucles recalées sur une carte de texte à 6 dB, fil audio jamais bloqué plus de 60 ms).
+
 # Version 2.26.3 (12/12/2026) — seconde passe : plus de doublon flou sur signal fort, titre recalé
 
 Analyse des cartes DDK6 reçues chez F4NMK le 12/12 (11:01, 11:22, 11:46), comparées pixel par pixel :

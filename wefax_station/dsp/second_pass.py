@@ -90,6 +90,71 @@ def pll_track(zd, fsd, wn_hz, zeta, aref, theta=0.0, omega=0.0):
     return np.asarray(out), th % (2.0 * math.pi), om
 
 
+PLL_CHUNK = 4096  # échantillons traités d'un bloc (voir pll_track_chunked)
+
+
+def pll_track_chunked(zd, fsd, wn_hz, zeta, aref, reverse=False, cancel=None):
+    """2.26.3 — même boucle que pll_track, par tranches de PLL_CHUNK échantillons, l'état passant d'une tranche
+    à l'autre (résultat identique). Sur une carte longue (2 200 lignes, 13 millions d'échantillons), une seule
+    conversion en liste Python gardait la main plusieurs centaines de millisecondes : le rappel audio n'était
+    plus servi et la carte son débordait au début de la carte suivante (12/12, 14:44 : 856 ms perdues,
+    15:04 et 15:40 : débordements, chaque fois ~20 s après le lancement de la seconde passe). Chaque tranche
+    rend la main (time.sleep(0)). `reverse` : boucle passée dans le sens inverse du temps (sortie dans
+    l'ordre inverse, comme pll_track(zd[::-1]))."""
+    n = len(zd)
+    out = np.empty(n)
+    th = om = 0.0
+    starts = range(0, n, PLL_CHUNK)
+    pos = 0
+    for s in (reversed(starts) if reverse else starts):
+        e = min(n, s + PLL_CHUNK)
+        seg = zd[s:e][::-1] if reverse else zd[s:e]
+        o, th, om = pll_track(seg, fsd, wn_hz, zeta, aref, th, om)
+        out[pos : pos + len(o)] = o
+        pos += len(o)
+        if cancel is not None and cancel():
+            return None
+        time.sleep(0)
+    return out
+
+
+def loop_lag(est, zd, max_lag=12):
+    """2.26.3 — retard (en échantillons) d'une estimation de fréquence de la boucle par rapport au
+    discriminateur (sans retard, mais bruité) : maximum de corrélation sur un extrait de la carte. Positif :
+    l'estimation est en retard. Le bruit du discriminateur se moyenne sur des millions d'échantillons."""
+    n = len(zd)
+    if n < 4 * max_lag + 64:
+        return 0
+    step = max(1, n // 2_000_000)
+    idx = np.arange(max_lag, n - max_lag - 1, step)
+    d = np.angle(zd[idx + 1] * np.conj(zd[idx]))
+    d = d - d.mean()
+    best, lag = -np.inf, 0
+    for L in range(-max_lag, max_lag + 1):
+        x = est[idx + L]
+        c = float(np.dot(x - x.mean(), d))
+        if c > best:
+            best, lag = c, L
+    return lag
+
+
+def _shift(x, lag):
+    """Avance x de `lag` échantillons (bords répétés)."""
+    if lag == 0:
+        return x
+    y = np.empty_like(x)
+    if lag > 0:
+        y[:-lag] = x[lag:]
+        y[-lag:] = x[-1]
+    else:
+        y[-lag:] = x[:lag]
+        y[:-lag] = x[0]
+    return y
+
+
+ALIGN_LOOPS = True
+
+
 class _Capture(WefaxStreamDemodulator):
     """Passe 1 : chaîne du direct avec le seul discriminateur (rapide) ; garde le signal de bande de base
     de chaque ligne et la fréquence centrale (accord) à laquelle il a été transposé."""
@@ -181,16 +246,25 @@ def redecode(lines, fs, shift, center=1900.0, afc_hz=0.0, qrn_blanker=True, cond
     zall = np.concatenate(zs)
     dec = max(1, fsi // cap.PLL_RATE_HZ)
     fsd = fsi / dec
-    aref = float(np.percentile(np.abs(zall), 75)) + 1e-12
+    aref = float(np.percentile(np.abs(zall[:: max(1, len(zall) // 500_000)]), 75)) + 1e-12
     if cancel is not None and cancel():
         return None
-    fwd, _, _ = pll_track(zall, fsd, cap.PLL_WN_HZ, cap.PLL_ZETA, aref)
-    if cancel is not None and cancel():
+    fwd = pll_track_chunked(zall, fsd, cap.PLL_WN_HZ, cap.PLL_ZETA, aref, cancel=cancel)
+    if fwd is None:
         return None
-    bwd_r, _, _ = pll_track(zall[::-1], fsd, cap.PLL_WN_HZ, cap.PLL_ZETA, aref)
+    bwd_r = pll_track_chunked(zall, fsd, cap.PLL_WN_HZ, cap.PLL_ZETA, aref, reverse=True, cancel=cancel)
+    if bwd_r is None:
+        return None
     bwd = np.empty_like(fwd)
     bwd[:-1] = -bwd_r[::-1][1:]  # incrément k→k+1 de la passe arrière
     bwd[-1] = fwd[-1]
+    lags = (0, 0)
+    if ALIGN_LOOPS:
+        # 2.26.3 — chaque boucle a son retard (avant : en retard, arrière : en avance), plus grand sur un vrai
+        # signal que sur le banc (gain de boucle réduit quand l'amplitude baisse). La moyenne non recalée
+        # dédouble les traits fins (texte « fantôme » des 2es passes du 12/12, carte des glaces de 15:55).
+        lags = (loop_lag(fwd, zall), loop_lag(bwd, zall))
+        fwd, bwd = _shift(fwd, lags[0]), _shift(bwd, lags[1])
     both = 0.5 * (fwd + bwd)
     freqs, pos = [], 0
     for n in sizes:
@@ -200,7 +274,8 @@ def redecode(lines, fs, shift, center=1900.0, afc_hz=0.0, qrn_blanker=True, cond
     if out is None:
         return None
     rows, confs, used = out
-    return rows, confs, {"lignes": len(rows), "lignes_boucle": int(used), "avant_arriere": True, "clics_pct": clics}
+    return rows, confs, {"lignes": len(rows), "lignes_boucle": int(used), "avant_arriere": True, "clics_pct": clics,
+                         "retards_boucles": list(lags)}
 
 
 def align_to(reference, image, conf=None, block=40, max_shift=None):

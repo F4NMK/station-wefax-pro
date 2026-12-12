@@ -5896,6 +5896,87 @@ def test_2263(app, root):
           res[25][1] is False and res[3][1] is True, str(res))
 
 
+def test_2264(app, root):
+    """2.26.4 — seconde passe : boucles recalées (traits fins non dédoublés), audio jamais bloqué."""
+    print("2.26.4 — seconde passe : boucles avant/arrière recalées, fil audio servi pendant le calcul")
+    import threading
+
+    import cv2
+
+    from wefax_station.dsp import second_pass as SP
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.metrics import image_score
+    from wefax_station.sim.signals import wefax_broadcast
+
+    rng = np.random.default_rng(3)
+    z = np.exp(1j * np.cumsum(rng.normal(0, 0.3, 20000)))
+    a, _, _ = SP.pll_track(z, 12000, 250, 0.707, 1.0)
+    b = SP.pll_track_chunked(z, 12000, 250, 0.707, 1.0)
+    ar, _, _ = SP.pll_track(z[::-1], 12000, 250, 0.707, 1.0)
+    br = SP.pll_track_chunked(z, 12000, 250, 0.707, 1.0, reverse=True)
+    same = float(max(np.abs(a - b).max(), np.abs(ar - br).max()))
+
+    # carte « texte » : traits fins, comme les cartes DWD
+    chart = np.full((140, 1809), 255, np.uint8)
+    for k in range(120):
+        x, y = int(rng.integers(0, 1700)), int(rng.integers(12, 135))
+        cv2.putText(chart, str(int(rng.integers(980, 1040))), (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.45, 0, 1)
+    fs = 44100
+    audio, info = wefax_broadcast(chart, fs=fs, shift_hz=850.0, phasing_lines=20, black_tail_s=1.0)
+    L = int(0.5 * fs)
+    first = int(np.ceil(info["image_start_sample"] / L))
+    w = 1809
+    exp = np.full((len(chart), w), 255.0)
+    frac = np.arange(w) / w
+    body = frac >= 0.05
+    pos = (frac[body] - 0.05) / 0.95 * (w - 1)
+    for i, r in enumerate(chart):
+        exp[i, body] = np.interp(pos, np.arange(w), r)
+
+    def best(dec):
+        return max(image_score(exp[3:-3], np.asarray(dec, float)[s + 3 : s + len(chart) - 3])["corr"]
+                   for s in range(first - 2, first + 3))
+
+    y = apply_channel(audio, fs, snr_db=6, seed=4)
+    dec = SP.LineDecimator(fs)
+    dm = WefaxStreamDemodulator(fs)
+    rows, kept = [], []
+    for i in range(0, len(y) - L, L):
+        r, f, c, o = dm.process_line(y[i : i + L], shift=850.0)
+        rows.append(r)
+        kept.append(dec.push(y[i : i + L]))
+    res = {}
+    gaps = [0.0]
+    for al in (False, True):
+        SP.ALIGN_LOOPS = al
+        stop = [False]
+
+        def watch():
+            last = time.perf_counter()
+            while not stop[0]:
+                time.sleep(0.002)
+                now = time.perf_counter()
+                gaps.append(now - last)
+                last = now
+
+        th = threading.Thread(target=watch, daemon=True)
+        th.start()
+        r2, c2, st = SP.redecode(kept, dec.out_fs, 850.0, afc_hz=dm.afc_hz, pause_s=0.003)
+        stop[0] = True
+        th.join()
+        res[al] = best(r2)
+    SP.ALIGN_LOOPS = True
+    c1 = best(np.array(rows))
+    check("Seconde passe : boucle par tranches identique à la boucle d'un bloc", same < 1e-9, f"écart {same:.1e}")
+    check("Seconde passe : boucles avant/arrière recalées — traits fins plus fidèles (6 dB, carte de texte)",
+          res[True] > res[False] + 0.005 and res[True] > c1,
+          f"direct {c1:.3f} · 2e passe non recalée {res[False]:.3f} → recalée {res[True]:.3f} ; retards "
+          f"{st.get('retards_boucles')}")
+    check("Seconde passe : le fil audio n'attend jamais plus de 60 ms pendant le calcul", max(gaps) < 0.06,
+          f"attente max {max(gaps) * 1000:.0f} ms")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6026,6 +6107,7 @@ def main():
             test_2260,
             test_2262,
             test_2263,
+            test_2264,
             test_scan,
             test_ui,
         )
