@@ -1,3 +1,13 @@
+# Version 2.26.3 (12/12/2026) — seconde passe : plus de doublon flou sur signal fort, titre recalé
+
+Analyse des cartes DDK6 reçues chez F4NMK le 12/12 (11:01, 11:22, 11:46), comparées pixel par pixel :
+
+- **La 2.26.2 corrige bien les décalages par blocs** : carte de 11:46 sans aucun saut, aucun « 🩹 » ni « ⚠️ Carte son » au journal.
+- **Seconde passe gardée seulement au seuil FM.** La boucle avant + arrière enlève les « clics » du bruit (gain net au banc : 0,72 → 0,83 à 3 dB, 0,57 → 0,63 en fading fort), mais elle adoucit les contours. Sur les signaux forts du 12/12, la 2e passe était moins nette que la 1re : netteté des contours 93 → 57, pixels gris 15 → 21 %. Le même effet a été reproduit sur l'enregistrement DDK6 du 02/12. La station mesure désormais la part de clics FM dans l'audio de la carte : en dessous de 0,15 % par ligne (médiane), la boucle n'est pas lancée et la 2e passe n'est pas archivée (« 🔁 Seconde passe non archivée … »). Mesures : DDK6 du 12/12 0 % ; enregistrements faibles DDK3 07:17 0,7 % et DDH3 21:36 2,8 %.
+- **Titre haché de la 2e passe (11:22, « Ten ipe rature ») corrigé.** La 1re passe avait corrigé 3 sauts de ligne, ce qui décale quelques lignes (18 et 26 px) par rapport à l'audio conservé. Le recalage par blocs de 40 lignes ne les suivait pas. Chaque ligne est maintenant recalée seule quand le gain est net. Une ligne qui reste sans rapport avec la 1re passe reprend celle de la 1re passe. Vérifié sur les fichiers de 11:22 : titre propre.
+- Essayé puis écarté : n'utiliser la boucle du direct que sur les lignes à clics. Sur l'enregistrement DDK6, la boucle rend en fait le direct plus net (pixels gris 4,4 → 3,7 %) : elle reste active sous 16 dB comme en 2.25.
+- Autotest : test_2263 (recalage ligne par ligne, pas de 2e passe sur signal fort, 2e passe au seuil). test_2250 : 2e passe essayée à 5 dB.
+
 # Version 2.26.2 (12/12/2026) — cartes décalées par blocs : audio perdu par la carte son, trou comblé
 
 Cartes DDK6 du 12/12 (10:50 et 11:01, très bon signal, S9) : la suite de la carte saute d'un bloc d'environ

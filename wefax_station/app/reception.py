@@ -1390,6 +1390,12 @@ class ReceptionMixin:
     def _second_pass_done(self, stem, res, meta, stamp, reason):
         try:
             b = res["bilan"]
+            if not b.get("retenue", True):
+                self.log_event(
+                    f"🔁 Seconde passe non archivée : signal au-dessus du seuil FM (clics {b.get('clics_pct', 0):.2f} % "
+                    "par ligne) — la première passe est la plus nette."
+                )
+                return
             body = res["corps"]
             signed = self.signed_chart(body, stamp, reason)
             stem2 = Path(str(stem) + "_2e_passe")
@@ -1409,8 +1415,9 @@ class ReceptionMixin:
             self.log_event(
                 f"🔁 Seconde passe terminée en {b.get('duree_s', 0):.0f} s : bruit du fond de carte "
                 f"{b.get('bruit_fond_passe1', 0):.1f} → {b.get('bruit_fond_passe2', 0):.1f} (plus bas = plus propre), "
-                f"{b.get('lignes_boucle', 0)} lignes sur {b.get('lignes', 0)} suivies par la boucle. "
-                f"Carte : {files[-1].name} (historique)."
+                f"{b.get('lignes_boucle', 0)} lignes sur {b.get('lignes', 0)} suivies par la boucle"
+                + (f", {b['lignes_reprises_passe1']} reprises de la première passe" if b.get("lignes_reprises_passe1") else "")
+                + f". Carte : {files[-1].name} (historique)."
             )
         except Exception as exc:
             self.log_event("🔁 Seconde passe non enregistrée : " + repr(exc))

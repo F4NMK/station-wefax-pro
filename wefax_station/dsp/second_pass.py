@@ -97,10 +97,16 @@ class _Capture(WefaxStreamDemodulator):
     def __init__(self, fs):
         super().__init__(fs)
         self.captured = []
+        self.clicks = []
 
     def _discriminate(self, z, f0):
         dec = max(1, self.fs // self.PLL_RATE_HZ)
         self.captured.append((z[::dec].copy(), float(f0)))
+        # 2.26.3 — « clics » FM : le bruit fait faire un tour à la phase, la fréquence instantanée sort du canal.
+        # C'est la signature directe du seuil FM, là où la boucle apporte quelque chose (voir worth_keeping).
+        if len(z) > 1:
+            fi = np.angle(z[1:] * np.conj(z[:-1])) * self.fs / (2 * np.pi)
+            self.clicks.append(float(np.mean(np.abs(fi) > self.last_shift / 2.0 + 500.0)))
         saved = self.THRESHOLD_EXT
         self.THRESHOLD_EXT = False
         try:
@@ -128,11 +134,12 @@ class _Replay(WefaxStreamDemodulator):
 
 
 def redecode(lines, fs, shift, center=1900.0, afc_hz=0.0, qrn_blanker=True, conditioner=True,
-             sharpness="AUTO", pause_s=0.0, cancel=None):
+             sharpness="AUTO", pause_s=0.0, cancel=None, min_clicks_pct=None):
     """Redémodule les lignes audio (int16 ou float) d'une carte. Renvoie (image uint8, confiance 0..1, bilan).
 
     `pause_s` : courte pause toutes les 50 lignes (le fil de la seconde passe laisse la main à l'interface).
     `cancel` : fonction sans argument ; si elle renvoie vrai, la passe s'arrête (renvoie None).
+    `min_clicks_pct` : sous cette part médiane de clics FM, la boucle avant + arrière n'est pas lancée (inutile).
     """
     fs = float(fs)
 
@@ -163,9 +170,10 @@ def redecode(lines, fs, shift, center=1900.0, afc_hz=0.0, qrn_blanker=True, cond
     first = run(cap)
     if first is None:
         return None
-    if not cap.captured:
+    clics = round(100.0 * float(np.median(cap.clicks)), 3) if cap.clicks else 0.0
+    if not cap.captured or (min_clicks_pct is not None and clics < min_clicks_pct):
         rows, confs, used = first
-        return rows, confs, {"lignes": len(rows), "lignes_boucle": 0, "avant_arriere": False}
+        return rows, confs, {"lignes": len(rows), "lignes_boucle": 0, "avant_arriere": False, "clics_pct": clics}
     # passe 2 : boucle avant puis arrière sur toute la carte, d'un seul tenant
     zs = [z for z, _ in cap.captured]
     centres = [c for _, c in cap.captured]
@@ -192,7 +200,7 @@ def redecode(lines, fs, shift, center=1900.0, afc_hz=0.0, qrn_blanker=True, cond
     if out is None:
         return None
     rows, confs, used = out
-    return rows, confs, {"lignes": len(rows), "lignes_boucle": int(used), "avant_arriere": True}
+    return rows, confs, {"lignes": len(rows), "lignes_boucle": int(used), "avant_arriere": True, "clics_pct": clics}
 
 
 def align_to(reference, image, conf=None, block=40, max_shift=None):
@@ -223,7 +231,39 @@ def align_to(reference, image, conf=None, block=40, max_shift=None):
         out[b0:b1] = np.roll(img[b0:b1], use, axis=1)
         if cout is not None:
             cout[b0:b1] = np.roll(cout[b0:b1], use, axis=1)
+    # 2.26.3 — recalage ligne par ligne. La première passe a corrigé des sauts de ligne en cours de carte
+    # (« sauts de ligne corrigés ») : quelques lignes y sont décalées par rapport à l'audio conservé, ce qu'un
+    # recalage par blocs de 40 lignes ne suit pas (carte du 12/12 11:22 : lignes décalées de 18 et 26 px,
+    # titre haché). Chaque ligne est recalée seule si le gain de ressemblance est net ; une ligne qui reste
+    # sans rapport avec la première passe (corrélation < 0,5 alors que la première passe a du contenu)
+    # reprend la ligne de la première passe.
+    kept = 0
+    for i in range(n):
+        x = ref[i] - ref[i].mean()
+        sx = float(np.sqrt(np.dot(x, x)))
+        if sx < 1e-6 * w or np.std(ref[i]) < 8.0:
+            continue
+        y = out[i].astype(np.float64)
+        y = y - y.mean()
+        sy = float(np.sqrt(np.dot(y, y)))
+        if sy < 1e-9:
+            continue
+        xc = np.fft.irfft(np.fft.rfft(x) * np.conj(np.fft.rfft(y)), n=w) / (sx * sy)
+        c0 = float(xc[0])
+        s = int(np.argmax(xc))
+        if s and float(xc[s]) > max(0.6, c0 + 0.15):
+            out[i] = np.roll(out[i], s)
+            if cout is not None:
+                cout[i] = np.roll(cout[i], s)
+            c0 = float(xc[s])
+        if c0 < 0.5:
+            out[i] = np.clip(np.round(ref[i]), 0, 255).astype(out.dtype)
+            kept += 1
+    align_to.rows_from_reference = kept
     return out, cout
+
+
+align_to.rows_from_reference = 0
 
 
 def paper_noise(img):
@@ -253,12 +293,13 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
 
     t0 = time.monotonic()
     res = redecode(audio, fs, shift, afc_hz=afc_hz, qrn_blanker=qrn_blanker, conditioner=conditioner,
-                   sharpness=sharpness, pause_s=pause_s, cancel=cancel)
+                   sharpness=sharpness, pause_s=pause_s, cancel=cancel, min_clicks_pct=CLICKS_KEEP_PCT)
     if res is None:
         return None
     rows, conf, stats = res
     conf_u8 = np.clip(np.asarray(conf) * 255.0, 0, 255).astype(np.uint8)
     rows, conf_u8 = align_to(raw, rows, conf_u8)
+    stats["lignes_reprises_passe1"] = int(align_to.rows_from_reference)
     work, cw = rows.copy(), conf_u8.copy()
     for i in range(len(work)):
         s = int(round(i * float(slope_px_per_line)))
@@ -275,4 +316,20 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
         bruit_fond_passe1=round(paper_noise(np.asarray(raw)[:n]), 1),
         bruit_fond_passe2=round(paper_noise(rows[:n]), 1),
     )
+    stats["retenue"] = worth_keeping(stats)
     return {"decodee": rows, "confiance": conf_u8, "corps": body, "bilan": stats}
+
+
+CLICKS_KEEP_PCT = 0.15
+
+
+def worth_keeping(stats):
+    """2.26.3 — la seconde passe (boucle avant + arrière) enlève les clics du seuil FM mais adoucit les
+    contours. Elle n'est archivée que si le signal était vraiment au seuil : part médiane de clics par ligne
+    ≥ 0,15 %. Banc : 0,3 à 0,6 % à 6 dB (2e passe 0,84 → 0,89), 0,5 % en fading fort (0,57 → 0,63), 1,7 % en
+    flutter, 0 à 0,08 % à 10 dB (gain nul). Cartes DDK6 de F4NMK du 12/12 (signal fort) : 0 %, la 2e passe y était
+    moins nette (contours 93 → 57) ; enregistrements DDK3 07:17 et DDH3 21:36 (faibles) : 0,7 et 2,8 %."""
+    n = max(1, int(stats.get("lignes", 0)))
+    if int(stats.get("lignes_boucle", 0)) < max(30, int(0.10 * n)):
+        return False
+    return float(stats.get("clics_pct", 100.0)) >= CLICKS_KEEP_PCT

@@ -5594,7 +5594,7 @@ def test_2250(app, root):
     check("Signal faible (6 dB) : la boucle à verrouillage de phase prend le relais et améliore la carte",
           used > 100 and cb > ca + 0.03, f"discriminateur {ca:.3f} → boucle {cb:.3f} ({used} lignes)")
 
-    y = apply_channel(audio, fs, snr_db=8, seed=7)
+    y = apply_channel(audio, fs, snr_db=5, seed=7)  # 2.26.3 : 2e passe archivée seulement au seuil FM
     path = TMP / "test_2e_passe.wav"
     write_wav(path, y, fs, {"mode": "WEFAX", "station": "DDK3", "frequence_khz": 7880.0, "horloge_audio_ppm": 0.0})
     LOG.clear()
@@ -5861,6 +5861,41 @@ def test_2262(app, root):
           calm == 300 and not g.events, f"{calm} blocs")
 
 
+def test_2263(app, root):
+    """2.26.3 — seconde passe : recalage ligne par ligne, et pas d'archivage sur un signal fort."""
+    print("2.26.3 — seconde passe : lignes décalées recalées, signal fort non doublé")
+    import cv2
+
+    from wefax_station.dsp import second_pass as SP
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.signals import wefax_broadcast
+
+    rng = np.random.default_rng(4)
+    ref = np.where(rng.random((200, 1809)) > 0.8, 0, 255).astype(np.uint8)
+    ref = cv2.GaussianBlur(ref, (5, 1), 0)
+    img = ref.copy()
+    img[60:72] = np.roll(ref[60:72], 26, axis=1)  # saut de ligne corrigé en passe 1 seulement
+    img[150] = rng.integers(0, 256, 1809)  # ligne sans rapport
+    out, _ = SP.align_to(ref, img)
+    err = [int(np.abs(out[i].astype(int) - ref[i].astype(int)).max()) for i in (65, 150)]
+    check("Seconde passe : lignes décalées en cours de bloc recalées une à une, ligne aberrante reprise de la 1re "
+          "passe", err == [0, 0] and SP.align_to.rows_from_reference == 1,
+          f"écarts {err}, reprises {SP.align_to.rows_from_reference}")
+
+    chart = np.where(rng.random((120, 1809)) > 0.85, 0, 255).astype(np.uint8)
+    audio, _ = wefax_broadcast(chart, fs=44100, shift_hz=850.0, phasing_lines=20, black_tail_s=1.0)
+    L = 22050
+    res = {}
+    for snr in (25, 3):
+        y = apply_channel(audio, 44100, snr_db=snr, seed=2)
+        dec = SP.LineDecimator(44100)
+        kept = [dec.push(y[i : i + L]) for i in range(0, len(y) - L, L)]
+        _, _, st = SP.redecode(kept, dec.out_fs, 850.0, min_clicks_pct=SP.CLICKS_KEEP_PCT)
+        res[snr] = (st["clics_pct"], SP.worth_keeping(st))
+    check("Seconde passe : non archivée sur signal fort (aucun clic FM), archivée au seuil (3 dB)",
+          res[25][1] is False and res[3][1] is True, str(res))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -5990,6 +6025,7 @@ def main():
             test_2251,
             test_2260,
             test_2262,
+            test_2263,
             test_scan,
             test_ui,
         )
