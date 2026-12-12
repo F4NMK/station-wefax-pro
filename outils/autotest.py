@@ -5983,6 +5983,112 @@ def test_2264(app, root):
           f"attente max {max(gaps) * 1000:.0f} ms")
 
 
+def test_2270(app, root):
+    """2.27.0 — fusion des rediffusions : deux réceptions faibles de la même carte combinées."""
+    print("2.27.0 — fusion des rediffusions d'une carte (copies recalées, moyennées selon le bruit)")
+    import json
+
+    import cv2
+
+    from wefax_station.core.chart_archive import write_chart_files
+    from wefax_station.dsp.chart_fusion import fuse
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.metrics import image_score
+    from wefax_station.sim.signals import wefax_broadcast
+
+    def make_chart(seed, lines=260):
+        r = np.random.default_rng(seed)
+        img = np.full((lines, 1809), 250, np.uint8)
+        for x in range(120, 1800, 160):  # « fond de carte » commun : méridiens et parallèles
+            img[:, x : x + 2] = 120
+        for y in range(20, lines, 60):
+            img[y : y + 2, 100:] = 120
+        for k in range(14):  # isobares et chiffres propres à la carte
+            pts = np.c_[np.linspace(100, 1800, 12), r.integers(5, lines - 5, 12)].astype(np.int32)
+            cv2.polylines(img, [pts], False, 0, 2)
+        for k in range(90):
+            cv2.putText(img, str(int(r.integers(980, 1040))), (int(r.integers(100, 1700)), int(r.integers(12, lines - 4))),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, 0, 1)
+        return img
+
+    fs = 44100
+    L = int(0.5 * fs)
+
+    def receive(chart, seed, snr, fading=None):
+        audio, info = wefax_broadcast(chart, fs=fs, shift_hz=850.0, phasing_lines=20, black_tail_s=1.0)
+        kw = dict(snr_db=snr, seed=seed)
+        if fading:
+            kw["fading"] = fading
+        y = apply_channel(audio, fs, **kw)
+        d = WefaxStreamDemodulator(fs)
+        rows, confs = [], []
+        for i in range(0, len(y) - L, L):
+            r, f, c, o = d.process_line(y[i : i + L], shift=850.0)
+            rows.append(r)
+            confs.append(c)
+        first = int(np.ceil(info["image_start_sample"] / L))
+        return np.array(rows), (np.clip(np.array(confs), 0, 1) * 255).astype(np.uint8), first
+
+    chart = make_chart(1)
+    w = 1809
+    exp = np.full((len(chart), w), 255.0)
+    frac = np.arange(w) / w
+    body = frac >= 0.05
+    pos = (frac[body] - 0.05) / 0.95 * (w - 1)
+    for i, r in enumerate(chart):
+        exp[i, body] = np.interp(pos, np.arange(w), r)
+    a, ca, first = receive(chart, 31, 4, "poor")
+    b, cb, _ = receive(chart, 32, 4, "poor")
+    b, cb = np.roll(b[11:], 610, axis=1), np.roll(cb[11:], 610, axis=1)  # autre début, autre origine de ligne
+
+    def score(img):
+        return max(image_score(exp[4:-4], np.asarray(img, float)[s + 4 : s + len(chart) - 4])["corr"]
+                   for s in range(first - 2, first + 3))
+
+    other, co, _ = receive(make_chart(2), 33, 4, "poor")  # même fond de carte, autre situation
+    res_other = fuse(a, other, ca, co)
+    check("Fusion : une autre carte au même fond (quadrillage commun) est reconnue et refusée",
+          res_other is not None and res_other["image"] is None, str(res_other and res_other["bilan"]))
+
+    root_dir = TMP / "fusion" / "receptions" / "2026-12-12" / "cartes"
+    root_dir.mkdir(parents=True, exist_ok=True)
+    base = {"programme_code": "ASXX", "programme": "Analyse de surface", "station": "DDK3", "lines": len(b),
+            "rotation_quarters": 0, "slant_px_per_line": 0.0, "pixels_fiables_pct": 60.0}
+    old = root_dir / "20261212_110128_000000_DDK6"
+    write_chart_files(old, b, cb, b, len(b), "OFF", dict(base, utc_debut="2026-12-12T10:51:00+00:00", utc_reception_fin="2026-12-12T11:01:28+00:00",
+                                                     station="DDK6"))
+    new = root_dir / "20261212_140728_000000_DDK3"
+    meta = dict(base, utc_debut="2026-12-12T13:56:30+00:00", utc_reception_fin="2026-12-12T14:07:28+00:00", lines=len(a))
+    write_chart_files(new, a, ca, a, len(a), "OFF", meta)
+    LOG.clear()
+    app.last_fusion_path = None
+    app._pending_fusions = {str(new): dict(stem=new, slope=0.0, meta=meta, stamp=__import__("datetime").datetime(2026, 12, 12, 14, 7, tzinfo=__import__("datetime").timezone.utc),
+                                           reason="APT STOP 450Hz", decodee=a, confiance=ca)}
+    app._launch_fusion(str(new))
+    t0 = time.time()
+    while getattr(app, "last_fusion_path", None) is None and time.time() - t0 < 60:
+        root.update()
+        time.sleep(0.01)
+    p = getattr(app, "last_fusion_path", None)
+    ok = p is not None and Path(p).is_file()
+    detail = "\n".join(l for l in LOG if "🧩" in l)[-300:]
+    if ok:
+        dec = cv2.imread(str(root_dir / "details" / (Path(p).name.replace("_carte.png", "_decodee.png"))), 0)
+        m = json.loads(Path(str(p).replace("_carte.png", ".json")).read_text(encoding="utf-8"))
+        s_a, s_b, s_f = score(a), score(np.roll(np.r_[np.zeros((11, w), np.uint8), np.roll(b, -610, axis=1)], 0, axis=0)), score(dec)
+        ok = s_f > max(s_a, s_b) + 0.02 and m.get("fusion") and dec.shape == a.shape
+        detail = f"copie récente {s_a:.3f}, copie ancienne {s_b:.3f} → fusion {s_f:.3f} ; {m.get('fusion')[0] if m.get('fusion') else None}"
+    check("Fusion : deux réceptions faibles (4 dB + évanouissements) de la même carte donnent une carte meilleure "
+          "que chacune, archivée à côté (…_fusion_carte.png)", bool(ok), detail)
+    from wefax_station.core.reception_history import read_chart_record
+
+    recs = [read_chart_record(x) is not None for x in sorted(root_dir.glob("*.json"))]
+    names = [x.name for x in sorted(root_dir.glob("*.json"))]
+    check("Historique des fréquences : la carte fusionnée n'est pas comptée comme une réception de plus",
+          sum(recs) == 2 and len(recs) == 3, f"{names} → comptées {recs}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6114,6 +6220,7 @@ def main():
             test_2262,
             test_2263,
             test_2264,
+            test_2270,
             test_scan,
             test_ui,
         )

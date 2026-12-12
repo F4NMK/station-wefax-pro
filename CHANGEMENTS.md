@@ -1,3 +1,33 @@
+# Version 2.27.0 (13/12/2026) — fusion des rediffusions : une carte plus lisible à partir de plusieurs réceptions faibles
+
+Demande de F4NMK (12/12 au soir) : les cartes de nuit sur DDH3 sont peu lisibles, à cause de la propagation et de l'installation. Améliorer la lecture aiderait tous les OM dans le même cas.
+
+Les services rediffusent la même carte plusieurs fois par jour :
+- DWD : l'analyse de 10:50 est reprise à 12:36 et 13:56 ; les prévisions H+36 à H+108 de 05:12 à 08:17 sont reprises de 12:56 à 13:44 ;
+- Northwood : les analyses marquées « rediffusion ».
+
+Deux réceptions de la même carte ont un bruit indépendant et des évanouissements à des endroits différents. Les combiner est le gain le plus fort possible sans toucher à l'antenne. La station le faisait déjà pour le NAVTEX (2.25.0) ; c'est maintenant le cas des cartes WEFAX.
+
+- **Recherche** (core/chart_copies.py) : quand une carte est archivée, la station cherche les réceptions des 14 dernières heures (jour même et veille) qui portent le même code de programme. Pour chacune, elle prend la seconde passe si elle a été gardée. Trois copies au plus.
+- **Vérification sur l'image et recalage** (dsp/chart_fusion.py) : recalage par blocs de 32 lignes (écart vertical suivi d'un bloc à l'autre, origine de ligne libre), puis ligne par ligne entre les recalages voisins. Sur la paire réelle du 12/12 (analyse de 10:50 reçue à 11:01 sur DDK6, rediffusion de 13:56 reçue sur DDK3), le recalage trouve 91 lignes d'écart et trois origines de ligne successives (−6, −639 puis +530 px). Ce sont des resynchronisations en cours de carte.
+- **Refus des cartes différentes** : deux cartes différentes ont souvent le même fond (côtes, quadrillage, cartouche). La fusion n'est faite que si au moins 50 % des blocs se ressemblent (corrélation ≥ 0,5). Mesures sur les cartes du 12/12 : même carte 88 à 90 % ; prévisions H+84 / H+108, 0 % ; analyses 06Z / 12Z, 2 %. Sur l'autotest : même fond, autre situation, 10 %.
+- **Combinaison** : moyenne pondérée par la confiance de chaque pixel et l'inverse du bruit de chaque ligne (combinaison à rapport maximal), après ajustement des niveaux d'une copie sur l'autre. Une ligne noyée dans une copie est reprise de l'autre.
+- **Banc** (extrait de la carte DWD de 11:46, deux réceptions simulées) :
+
+  | Réceptions | copie 1 | copie 2 | fusion |
+  |---|---|---|---|
+  | 6 dB / 6 dB | 0,930 | 0,929 | 0,964 |
+  | 3 dB / 3 dB | 0,856 | 0,855 | 0,924 |
+  | évanouissements 8 dB / 8 dB | 0,525 | 0,536 | 0,640 |
+  | 10 dB / 3 dB | 0,974 | 0,855 | 0,975 |
+
+  Une bonne copie n'est jamais dégradée par une mauvaise. Paire réelle du 12/12 : carte de 14:07 plus propre, sans les amas noirs des pointages de stations ; isobares continues. Calcul en 0,6 s.
+- **Archivage** : « …_fusion_carte.png », visible dans l'historique. Les cartes reçues ne sont pas modifiées. Journal : « 🧩 Fusion des rediffusions : carte combinée avec N réception(s) précédente(s) », ou « 🧩 Pas de fusion » si la carte au même code n'est pas la même.
+- second_pass.render_body : rendu commun (pente, restauration, rotation) à la seconde passe et à la fusion.
+- Note des fréquences (historique des réceptions, résumé de l'automatisme) : les fiches dérivées (« _2e_passe », « _fusion ») ne comptent plus comme des réceptions supplémentaires. La seconde passe doublait déjà le poids d'une carte depuis la 2.25 ; une fusion, plus propre que chaque copie, aurait en plus flatté la fréquence de la dernière copie.
+- Autotest : l'historique ne compte pas la carte fusionnée.
+- Autotest : test_2270 (autre carte au même fond refusée ; deux réceptions à 4 dB avec évanouissements, recalées et fusionnées : 0,50 / 0,50 → 0,59).
+
 # Version 2.26.5 (12/12/2026) — seconde passe : les évanouissements restent à la seconde passe
 
 Veille du soir sur la 2.26.4 de F4NMK (démarrée à 20:11 UTC) :

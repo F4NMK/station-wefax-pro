@@ -375,8 +375,6 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
     Renvoie None (annulée) ou un dict : decodee, confiance (uint8), corps (restauré, pente et rotation
     appliquées comme pour la première passe), bilan.
     """
-    from wefax_station.dsp.chart_restore import restore_chart
-
     t0 = time.monotonic()
     res = redecode(audio, fs, shift, afc_hz=afc_hz, qrn_blanker=qrn_blanker, conditioner=conditioner,
                    sharpness=sharpness, pause_s=pause_s, cancel=cancel, min_clicks_pct=CLICKS_KEEP_PCT)
@@ -386,16 +384,7 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
     conf_u8 = np.clip(np.asarray(conf) * 255.0, 0, 255).astype(np.uint8)
     rows, conf_u8 = align_to(raw, rows, conf_u8)
     stats["lignes_reprises_passe1"] = int(align_to.rows_from_reference)
-    work, cw = rows.copy(), conf_u8.copy()
-    for i in range(len(work)):
-        s = int(round(i * float(slope_px_per_line)))
-        if s:
-            work[i] = np.roll(work[i], -s)
-            cw[i] = np.roll(cw[i], -s)
-    fft, tensor, adapt = restore
-    processed = restore_chart(work, conf=cw, repair=bool(fft), flatten=bool(tensor), binarize=bool(adapt),
-                              gentle=None) if (fft or tensor or adapt) else work
-    body = np.rot90(processed, k=-int(rotation_quarters)) if rotation_quarters else processed
+    body = render_body(rows, conf_u8, slope_px_per_line, rotation_quarters, restore)
     n = min(len(raw), len(rows))
     stats.update(
         duree_s=round(time.monotonic() - t0, 1),
@@ -404,6 +393,23 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
     )
     stats["retenue"] = worth_keeping(stats)
     return {"decodee": rows, "confiance": conf_u8, "corps": body, "bilan": stats}
+
+
+def render_body(rows, conf_u8, slope_px_per_line=0.0, rotation_quarters=0, restore=(True, True, False)):
+    """Carte finale à partir d'une image décodée : pente, restauration et rotation comme pour la première
+    passe (sert à la seconde passe et à la fusion des rediffusions)."""
+    from wefax_station.dsp.chart_restore import restore_chart
+
+    work, cw = np.asarray(rows).copy(), np.asarray(conf_u8).copy()
+    for i in range(len(work)):
+        s = int(round(i * float(slope_px_per_line)))
+        if s:
+            work[i] = np.roll(work[i], -s)
+            cw[i] = np.roll(cw[i], -s)
+    fft, tensor, adapt = restore
+    processed = restore_chart(work, conf=cw, repair=bool(fft), flatten=bool(tensor), binarize=bool(adapt),
+                              gentle=None) if (fft or tensor or adapt) else work
+    return np.rot90(processed, k=-int(rotation_quarters)) if rotation_quarters else processed
 
 
 CLICKS_KEEP_PCT = 0.15

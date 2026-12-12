@@ -37,8 +37,20 @@ def _hour_distance(a, b):
     return min(d, 24.0 - d)
 
 
+# 2.27.0 — fiches dérivées d'une réception (seconde passe, fusion de rediffusions) : ce ne sont pas des réceptions
+# de plus. Comptées, elles doublaient le poids d'une carte dans la note de la fréquence (et la fusion, plus propre
+# que chaque copie, aurait flatté la fréquence de la dernière copie).
+DERIVED_SUFFIXES = ("_2e_passe", "_fusion")
+
+
+def is_derived_chart(path):
+    return Path(path).stem.endswith(DERIVED_SUFFIXES)
+
+
 def read_chart_record(path):
     """(station, datetime UTC, % fiable, lignes) d'une fiche de carte, ou None si inutilisable."""
+    if is_derived_chart(path):
+        return None
     try:
         j = json.loads(Path(path).read_text(encoding="utf-8"))
         t = datetime.fromisoformat(str(j["utc_reception_fin"]))

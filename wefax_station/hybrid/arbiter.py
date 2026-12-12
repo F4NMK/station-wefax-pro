@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import numpy as np
+from wefax_station.core.reception_history import is_derived_chart
 from wefax_station.core.stations import (
     RTTY_WEATHER_STATIONS,
     WEFAX_STATIONS,
@@ -328,6 +329,8 @@ class HybridModeArbiter:
         out = []
         for d in weather_dossier.day_dirs_for(self.workspace, now):
             for f in sorted((Path(d) / "cartes").glob("2*_*.json")):
+                if is_derived_chart(f):
+                    continue
                 try:
                     j = _json.loads(f.read_text(encoding="utf-8"))
                     t = datetime.fromisoformat(j.get("utc_reception_fin"))
@@ -571,6 +574,8 @@ class HybridModeArbiter:
         rows = []
         for d in weather_dossier.day_dirs_for(self.workspace, now):
             for f in sorted((Path(d) / "cartes").glob("2*_*.json")):
+                if is_derived_chart(f):
+                    continue
                 try:
                     j = _json.loads(f.read_text(encoding="utf-8"))
                     t = datetime.fromisoformat(j.get("utc_reception_fin"))

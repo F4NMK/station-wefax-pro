@@ -1322,7 +1322,7 @@ class ReceptionMixin:
                 self.last_saved_path = files[-1]
                 self.current_metadata_path = Path(str(stem) + ".json")
                 self.log_event("SAUVEGARDE VERIFIEE : " + str(files[-1]))
-                self._launch_second_pass(stem, raw, slope, meta, stamp, trigger_reason)
+                self._launch_second_pass(stem, raw, slope, meta, stamp, trigger_reason, confidence=confidence)
                 if compact_path:
                     self.log_event(
                         f"Copie compacte Winlink : {Path(compact_path).name} "
@@ -1341,18 +1341,29 @@ class ReceptionMixin:
     # ----------------------------------------------- seconde passe (2.25.0)
     SECOND_PASS_MIN_LINES = 200
 
-    def _launch_second_pass(self, stem, raw, slope, meta, stamp, reason):
+    def _launch_second_pass(self, stem, raw, slope, meta, stamp, reason, confidence=None):
         """Redémodule la carte qui vient d'être archivée à partir de son audio (dsp/second_pass.py), dans un
-        fil séparé ; le résultat est archivé à côté (…_2e_passe_carte.png, visible dans l'historique)."""
+        fil séparé ; le résultat est archivé à côté (…_2e_passe_carte.png, visible dans l'historique).
+        2.27.0 — ensuite (ou à défaut), la meilleure version est fusionnée avec les rediffusions déjà reçues."""
+        fusion_args = dict(stem=stem, slope=slope, meta=meta, stamp=stamp, reason=reason)
+        key = str(stem)
+        pend = getattr(self, "_pending_fusions", None)
+        if pend is None:
+            pend = self._pending_fusions = {}
+        pend[key] = dict(fusion_args, decodee=np.asarray(raw).copy(),
+                         confiance=None if confidence is None else np.asarray(confidence).copy())
         if not getattr(self, "second_pass_active", True):
+            self._launch_fusion(key)
             return
         sheet = self._sheet_obj()
         audio = sheet.chart_audio()
         n = len(raw)
         if n < self.SECOND_PASS_MIN_LINES:
+            self._launch_fusion(key)
             return
         if audio is None or len(audio) != n or not sheet.audio_fs:
             self.log_event("🔁 Seconde passe non faite : audio de la carte incomplet (ligne tracée sans audio).")
+            self._launch_fusion(key)
             return
         import threading
 
@@ -1381,6 +1392,7 @@ class ReceptionMixin:
                 res = build_second_pass(**params)
             except Exception as exc:
                 self.log_event("🔁 Seconde passe impossible : " + repr(exc))
+                self.run_on_ui_thread(lambda: self._launch_fusion(key))
                 return
             if res is not None:
                 self.run_on_ui_thread(lambda: self._second_pass_done(stem, res, meta, stamp, reason))
@@ -1395,6 +1407,7 @@ class ReceptionMixin:
                     f"🔁 Seconde passe non archivée : signal au-dessus du seuil FM (clics {b.get('clics_pct', 0):.2f} % "
                     "par ligne) — la première passe est la plus nette."
                 )
+                self._launch_fusion(str(stem))
                 return
             body = res["corps"]
             signed = self.signed_chart(body, stamp, reason)
@@ -1419,8 +1432,99 @@ class ReceptionMixin:
                 + (f", {b['lignes_reprises_passe1']} reprises de la première passe" if b.get("lignes_reprises_passe1") else "")
                 + f". Carte : {files[-1].name} (historique)."
             )
+            pend = (getattr(self, "_pending_fusions", None) or {}).get(str(stem))
+            if pend is not None:
+                pend["decodee"], pend["confiance"] = res["decodee"], res["confiance"]
+                pend["seconde_passe"] = True
         except Exception as exc:
             self.log_event("🔁 Seconde passe non enregistrée : " + repr(exc))
+        self._launch_fusion(str(stem))
+
+    # ----------------------------------------------- fusion des rediffusions (2.27.0)
+    def _launch_fusion(self, key):
+        """Fusionne la carte qui vient d'être archivée (sa seconde passe si elle a été gardée) avec les
+        réceptions précédentes de la même carte (rediffusions, dsp/chart_fusion.py), dans un fil séparé.
+        Résultat rangé à côté : « …_fusion_carte.png », visible dans l'historique."""
+        job = (getattr(self, "_pending_fusions", None) or {}).pop(str(key), None)
+        if job is None or not getattr(self, "fusion_active", True):
+            return
+        if len(job["decodee"]) < self.SECOND_PASS_MIN_LINES:
+            return
+        import threading
+
+        from wefax_station.core.chart_copies import find_copies, load_gray
+        from wefax_station.dsp.chart_fusion import fuse
+        from wefax_station.dsp.second_pass import render_body
+
+        restore = (bool(self.fft_notch_var.get()), bool(self.tensor_var.get()), bool(self.adapt_bin_var.get()))
+        rotation = int(self.rotation_quarters or 0)
+
+        def work():
+            try:
+                copies = find_copies(job["stem"], job["meta"])
+                if not copies:
+                    return
+                img = np.asarray(job["decodee"], np.uint8)
+                conf = job.get("confiance")
+                used, refused = [], []
+                for c in copies:
+                    if getattr(self, "closing", False):
+                        return
+                    other = load_gray(c["decodee"])
+                    if other is None or other.shape[1] != img.shape[1]:
+                        continue
+                    res = fuse(img, other, conf, load_gray(c["confiance"]))
+                    if res is None:
+                        continue
+                    if res["image"] is None:
+                        refused.append((c, res["bilan"]))
+                        continue
+                    img, conf = res["image"], res["confiance"]
+                    used.append((c, res["bilan"]))
+                if not used:
+                    if refused:
+                        c, b = refused[0]
+                        self.log_event(
+                            f"🧩 Pas de fusion : la carte de {c['quand']:%H:%M} UTC ({c['meta'].get('station', '?')}) "
+                            f"porte le même code ({job['meta'].get('programme_code')}) mais n'est pas la même carte "
+                            f"({b.get('blocs_ressemblants_pct', 0):.0f} % de blocs ressemblants)."
+                        )
+                    return
+                body = render_body(img, conf, job["slope"], rotation, restore)
+                self.run_on_ui_thread(lambda: self._fusion_done(job, img, conf, body, used))
+            except Exception as exc:
+                self.log_event("🧩 Fusion des rediffusions impossible : " + repr(exc))
+
+        threading.Thread(target=work, name="fusion_rediffusions", daemon=True).start()
+
+    def _fusion_done(self, job, img, conf, body, used):
+        try:
+            signed = self.signed_chart(body, job["stamp"], job["reason"])
+            stem2 = Path(str(job["stem"]) + "_fusion")
+            meta2 = dict(job["meta"] or {})
+            meta2.update(
+                {
+                    "fusion": [
+                        dict(b, copie=Path(str(c["stem"])).name, seconde_passe_de_la_copie=bool(c["seconde_passe"]))
+                        for c, b in used
+                    ],
+                    "pixels_fiables_pct": reliable_pixels_pct(conf),
+                    "source": "fusion de rediffusions : copies recalées puis moyennées selon le bruit de chaque ligne",
+                }
+            )
+            files, _ = write_chart_files(stem2, img, conf, signed, body.shape[0], "OFF", meta2, on_warning=self.log_event)
+            desc = ", ".join(
+                f"{c['quand']:%H:%M} UTC {c['meta'].get('station', '?')}"
+                f" ({b.get('lignes_fusionnees', 0)} lignes, {b.get('lignes_meilleures_dans_l_autre_copie', 0)} meilleures)"
+                for c, b in used
+            )
+            self.log_event(
+                f"🧩 Fusion des rediffusions : carte combinée avec {len(used)} réception(s) précédente(s) — {desc}. "
+                f"Carte : {files[-1].name} (historique)."
+            )
+            self.last_fusion_path = files[-1]
+        except Exception as exc:
+            self.log_event("🧩 Fusion non enregistrée : " + repr(exc))
 
     # ----------------------------------------------- image de démonstration
     def _update_image_evidence(self, px_row, apt_tone=None):
