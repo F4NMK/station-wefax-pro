@@ -37,7 +37,8 @@ class PropagationChart(QWidget):
         d = self.data
         if not d or not d.get("times"):
             p.setPen(QColor("#94a3b8"))
-            p.drawText(self.rect(), Qt.AlignCenter, "Prévision indisponible : renseigner la position (Réglages › Plan).")
+            p.drawText(self.rect(), Qt.AlignCenter, "Prévision indisponible : position de la station inconnue (Réglages › Plan de réception, "
+                             "ou locator dans Winlink Express).")
             return
         left, right, top, bottom = 52, 112, 14, 34
         w, h = self.width() - left - right, self.height() - top - bottom

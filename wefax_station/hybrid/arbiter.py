@@ -623,6 +623,8 @@ class HybridModeArbiter:
         except Exception:
             pass
         self.app.rx_sample_accumulator = np.zeros(0, dtype=np.float32)
+        if hasattr(self.app, "clear_audio_gap"):
+            self.app.clear_audio_gap()  # 2.26.2 — blocs retenus pendant une mesure de trou : périmés
 
     def _bulletins_mode_step(self, now, mono):
         """2.21.2 — mode « Bulletins seulement » : la fréquence suit le programme des bulletins, comme en mode

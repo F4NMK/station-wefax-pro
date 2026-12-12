@@ -127,6 +127,8 @@ class ReceptionMixin:
     def _realtime_rx_and_spectrum_loop(self):
         cur_h = datetime.now(timezone.utc).hour
         self.current_day_period_state = 6 <= cur_h < 18
+        if hasattr(self, "audio_gap_report"):
+            self.audio_gap_report()  # 2.26.2 — trous d'audio comblés (journal)
 
         # Continuité du flux : aucun échantillon n'est jeté après un ralentissement de l'interface
         # (sauvegarde d'une carte, fenêtre ouverte…). Jeter de l'audio décalerait toutes les lignes
@@ -274,6 +276,8 @@ class ReceptionMixin:
                     except queue.Empty:
                         break
                 self.rx_sample_accumulator = np.zeros(0, np.float32)
+                if hasattr(self, "clear_audio_gap"):
+                    self.clear_audio_gap()
                 self.call_later(180, self._realtime_rx_and_spectrum_loop)
                 return
 
@@ -845,6 +849,8 @@ class ReceptionMixin:
             self.waiting_after_stop = False
             with self.rx_audio_queue.mutex:
                 self.rx_audio_queue.queue.clear()
+            if hasattr(self, "clear_audio_gap"):
+                self.clear_audio_gap()
             self.rx_sample_accumulator = np.zeros(0, dtype=np.float32)
             self.dsp.reset_filter_states()
             src_name = self.audio_device_selection() if self.audio_live_connected else "Synthétiseur FM Simulation"

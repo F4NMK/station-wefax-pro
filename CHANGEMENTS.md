@@ -1,3 +1,42 @@
+# Version 2.26.2 (12/12/2026) — cartes décalées par blocs : audio perdu par la carte son, trou comblé
+
+Cartes DDK6 du 12/12 (10:50 et 11:01, très bon signal, S9) : la suite de la carte saute d'un bloc d'environ
+650 px vers la droite à deux reprises (vers les lignes 300-320 et 470, au moment du changement automatique
+de préampli puis de l'enregistrement du plan de réception), alors qu'aucun échantillon n'a été jeté par la
+station (colonne audio_drops du journal à 0). 650 px = 180 ms d'audio : c'est le pilote de la carte son qui
+les a perdus, son tampon (latence « haute » MME ≈ 0,2 s) ayant débordé pendant que l'interpréteur Python ne
+pouvait pas exécuter le rappel audio. La station ne le voyait pas : seul un drapeau d'état l'indiquait, et il
+n'était pas lu. Le détecteur de saut sur l'image ne corrige que jusqu'à 160 px. Les cartes en 2.22.5 et
+2.23.1 (10 et 11/12) ne montrent pas ces sauts ; la charge de calcul ajoutée depuis (boucle à verrouillage de
+phase, seconde passe, prévision) rend ces débordements plus probables.
+
+* **tampon d'entrée audio porté à 1 s** (au lieu de ≈ 0,2 s) : un ralentissement de moins d'une seconde ne
+  perd plus rien (le spectre et le S-mètre ne sont pas retardés) ; repli automatique sur l'ancien réglage si
+  le pilote le refuse ;
+* **trou comblé** (dsp/audio_gap.py) : le temps écoulé (horloge haute précision) est comparé au nombre
+  d'échantillons reçus ; au premier signe (drapeau de débordement ou rappel audio en retard), la station
+  retient 2,5 s d'audio, mesure la durée perdue et met autant de silence à sa place : la suite de la carte
+  garde son alignement, seules les lignes du trou sont vides (réparées par la restauration). Journal :
+  « 🩹 La carte son a perdu ≈ 180 ms d'audio … ». Les drapeaux d'état de la carte son sont aussi notés
+  (« ⚠️ Carte son : … débordement d'entrée ») pour confirmer le diagnostic ;
+* fenêtre Prévision de propagation : message corrigé quand la position manque (plan, sinon locator Winlink).
+
+Vérifié : test 2262 (trou de 180 ms : 651 px de décalage sans compensation, 3 px avec ; flux normal avec 10 ms
+de gigue : rien retenu, rien inséré). Non vérifié sur le PC de F4NMK : que son pilote accepte le tampon de 1 s
+et que les sauts disparaissent (le journal le dira : « 🩹 » ou « ⚠️ Carte son »).
+
+# Version 2.26.1 (12/12/2026) — prévision de propagation : position prise comme pour les autres analyses
+
+Journal de F4NMK, 12/12 à 10:42 UTC : « Prévision de propagation : position de l'opérateur non renseignée ».
+La 2.26.0 ne lisait que la position du plan de réception ; chez F4NMK, la position vient du locator déclaré
+dans Winlink Express (les prévisions locales s'en servent déjà). La prévision prend désormais la position
+dans le même ordre que les autres analyses : plan de réception, sinon locator Winlink Express, sinon centre
+de la zone à couvrir ; l'origine est rappelée dans le bilan (« réception : locator JN33… (Winlink Express) »).
+Tant que la position manquait, la station gardait l'ancienne règle jour / nuit (rien de faux, mais pas de
+prévision) et la pastille restait « ☀️ JOUR UTC (10h) » au lieu de « ☀️ JOUR · MUF … ».
+
+Vérifié : test 2260 (plan sans position, locator Winlink JN33MN : prévision faite au bon endroit).
+
 # Version 2.26.0 (12/12/2026) — prévision de propagation pour le choix des fréquences
 
 Demande de F4NMK : choisir les fréquences par anticipation, d'après la propagation (données Internet quand la

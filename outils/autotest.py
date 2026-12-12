@@ -5773,6 +5773,20 @@ def test_2260(app, root):
               and pick[0] == "DDH3" and "prévision de propagation" in pick[1] and offline_calls == 0
               and "DWD :" in logged and "MUF" in cell and navtex == "onde de sol"
               and not arb._worth_measuring(next(s for s in dwd if s["id"] == "DDK6"), False) is None)
+        # 2.26.1 — position venue de Winlink Express (plan sans position) : la prévision s'en sert
+        arb.plan["qth_set"] = False
+        saved_grid = app.__dict__.get("_wl_grid_cache")
+        app._wl_grid_cache = (time.monotonic(), "JN33MN")
+        adv_w = app.propagation_advisor()
+        wl_ok = (adv_w.qth is not None and abs(adv_w.qth[0] - 43.5) < 0.2 and abs(adv_w.qth[1] - 7.0) < 0.2
+                 and "JN33MN" in adv_w.summary({"DWD": dwd})[0])
+        if saved_grid is None:
+            app.__dict__.pop("_wl_grid_cache", None)
+        else:
+            app._wl_grid_cache = saved_grid
+        arb.plan["qth_set"] = True
+        app.propagation_advisor()
+        ok = ok and wl_ok
         check("Station : bonus selon la prévision (nuit DDH3 > DDK3 > DDK6, midi DDK6 > DDH3), DDH3 choisi la nuit "
               "par la prévision, rien téléchargé quand Internet est coupé, bilan au journal, colonne « Prévision »",
               ok, f"appels hors ligne {offline_calls} ; {cell} ; {navtex} ; journal : {logged[:200]} ; nuit "
@@ -5780,6 +5794,71 @@ def test_2260(app, root):
     finally:
         arb.plan["qth"], arb.plan["qth_set"] = saved_plan
         app.propagation_advisor()
+
+
+def test_2262(app, root):
+    """2.26.2 — audio perdu par la carte son : silence inséré, la carte reste alignée."""
+    print("2.26.2 — trou d'audio de la carte son comblé (carte DDK6 du 12/12 : sauts de ≈ 650 px)")
+    from wefax_station.dsp.audio_gap import GapCompensator
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.sim.signals import wefax_broadcast
+    import random
+
+    fs = 11025
+    chart = np.full((260, 1809), 255, np.uint8)
+    for x in range(100, 1809, 300):
+        chart[:, x : x + 6] = 0  # traits verticaux : un décalage horizontal se voit tout de suite
+    audio, info = wefax_broadcast(chart, fs=fs, phasing_lines=20, black_tail_s=0.5)
+    blk = int(0.1 * fs)
+    cut_at = ((int(info["image_start_sample"]) + 120 * int(0.5 * fs)) // blk) * blk
+    lost = int(0.180 * fs)
+
+    def feed(compensate, seed=3):
+        rnd = random.Random(seed)
+        gap = GapCompensator(fs)
+        out, t, last, pos, k = [], 10.0, 0.0, 0, 0
+        while pos + blk <= len(audio):
+            b = audio[pos : pos + blk]
+            ov = False
+            t += blk / fs
+            arrive = t + rnd.uniform(0, 0.01)
+            if pos == cut_at:  # le pilote perd 180 ms ; le rappel suivant arrive 0,5 s plus tard
+                pos += lost
+                t += lost / fs
+                b = audio[pos : pos + blk]
+                arrive = t + 0.5
+                ov = True
+            arrive = max(arrive, last + 0.0005)
+            last = arrive
+            pos += blk
+            out += gap.push(b, arrive, ov) if compensate else [b]
+        out += gap.held
+        return np.concatenate(out), list(gap.events)
+
+    def columns(x):
+        d = WefaxStreamDemodulator(fs)
+        d.THRESHOLD_EXT = False
+        L = int(0.5 * fs)
+        rows = [d.process_line(x[i : i + L], shift=800.0)[0] for i in range(0, len(x) - L, L)]
+        rows = np.array(rows, float)
+        top, bot = rows[60:110].mean(0), rows[150:200].mean(0)
+        W = len(top)
+        xc = np.fft.irfft(np.fft.rfft(top - top.mean()) * np.conj(np.fft.rfft(bot - bot.mean())), n=W)
+        s = int(np.argmax(xc))
+        return s - W if s > W // 2 else s
+
+    raw, _ = feed(False)
+    fixed, ev = feed(True)
+    s_ref = columns(np.asarray(audio, float))  # même mesure sur le signal sans trou
+    s_raw, s_fix = columns(raw) - s_ref, columns(fixed) - s_ref
+    check("Trou de 180 ms : sans compensation la suite de la carte saute de ≈ 650 px ; avec, elle reste alignée "
+          "(≤ 6 px) et le trou est noté",
+          abs(s_raw) > 500 and abs(s_fix) <= 6 and len(ev) == 1 and abs(ev[0][1] - lost) < 0.01 * fs,
+          f"décalage sans {s_raw} px, avec {s_fix} px ; {ev}")
+    g = GapCompensator(fs)
+    calm = sum(len(g.push(np.zeros(blk), 10 + 0.1 * i + random.uniform(0, 0.01))) for i in range(300))
+    check("Flux normal (gigue de 10 ms) : aucun bloc retenu, aucun silence inséré",
+          calm == 300 and not g.events, f"{calm} blocs")
 
 
 def test_2111(app, root):
@@ -5910,6 +5989,7 @@ def main():
             test_2250,
             test_2251,
             test_2260,
+            test_2262,
             test_scan,
             test_ui,
         )

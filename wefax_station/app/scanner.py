@@ -638,6 +638,8 @@ class ScannerMixin:
                 self.rx_audio_queue.get_nowait()
             except queue.Empty:
                 break
+        if hasattr(self, "clear_audio_gap"):
+            self.clear_audio_gap()
         self.dsp.reset_filter_states()
         self.connection_busy = False
         self.carrier_scan_active = False

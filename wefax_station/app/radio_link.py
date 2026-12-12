@@ -394,14 +394,22 @@ class RadioLinkMixin:
             self.audio_ring = np.zeros(int(self.audio_fs * 0.6), dtype=np.float32)
             self.audio_long_ring = np.zeros(int(self.audio_fs * 4.5), dtype=np.float32)
 
+            from wefax_station.dsp.audio_gap import GapCompensator
+
+            gap = self.audio_gap = GapCompensator(self.audio_fs)
+
             def _audio_cb(indata, frames, time_info, status):
+                wall = time.perf_counter()
+                overflow = False
                 if status:
                     self.audio_status_count = getattr(self, "audio_status_count", 0) + 1
+                    overflow = bool(getattr(status, "input_overflow", False))
                 mono = indata[:, 0].copy()
                 rec = getattr(self, "audio_recorder", None)
                 if rec is not None and rec.active:
                     rec.push(mono)
                 if getattr(self, "replay_active", False):
+                    gap.clear()
                     return  # pendant une relecture, le flux du poste n'alimente pas le décodeur
                 self.last_audio_callback = time.monotonic()
                 n = len(mono)
@@ -414,23 +422,32 @@ class RadioLinkMixin:
                 if n < len(lr):
                     lr[:-n] = lr[n:]
                     lr[-n:] = mono
-                try:
-                    self.rx_audio_queue.put_nowait(mono)
-                except queue.Full:
-                    self.audio_drop_count = getattr(self, "audio_drop_count", 0) + 1
+                # 2.26.2 — audio perdu par le pilote (débordement) : silence inséré à sa place (dsp/audio_gap.py)
+                for blk in gap.push(mono, wall, overflow):
+                    try:
+                        self.rx_audio_queue.put_nowait(blk)
+                    except queue.Full:
+                        self.audio_drop_count = getattr(self, "audio_drop_count", 0) + 1
 
-            self.audio_stream = sd.InputStream(
-                device=dev_id,
-                channels=1,
-                samplerate=self.audio_fs,
-                dtype="float32",
-                blocksize=int(self.audio_fs * 0.10),
-                # 2.14.5 — tampons larges : la réception n'a pas besoin de faible latence, et un tampon MME
-                # court déborde sans prévenir quand Python est occupé (sauvegarde, restauration) ; chaque
-                # débordement décale la suite de la carte (DDH3 du 28/11 18:00 : deux sauts de ~35 px)
-                latency="high",
-                callback=_audio_cb,
-            )
+            def _open(latency):
+                return sd.InputStream(
+                    device=dev_id,
+                    channels=1,
+                    samplerate=self.audio_fs,
+                    dtype="float32",
+                    blocksize=int(self.audio_fs * 0.10),
+                    latency=latency,
+                    callback=_audio_cb,
+                )
+
+            # 2.14.5 — tampons larges : la réception n'a pas besoin de faible latence, et un tampon court déborde
+            # quand Python est occupé ; chaque débordement décale la suite de la carte (DDH3 du 28/11 18:00 :
+            # deux sauts de ~35 px). 2.26.2 — latence « haute » (≈ 0,2 s en MME) encore trop courte : DDK6 du
+            # 12/12, deux sauts de ≈ 650 px (≈ 180 ms perdus) ; tampon porté à 1 s, « haute » en repli.
+            try:
+                self.audio_stream = _open(self.AUDIO_INPUT_LATENCY_S)
+            except Exception:
+                self.audio_stream = _open("high")
             self.audio_stream.start()
             self.audio_live_connected = True
             self.show_audio_source(f"SPECTRE BF [AUDIO LIVE : {sel[:26]} @ {self.audio_fs} Hz]")
@@ -453,6 +470,38 @@ class RadioLinkMixin:
         except Exception as exc:
             self.audio_live_connected = False
             self.log_event(f"⚠️ Ouverture audio '{sel}' impossible ({exc}) -> Repli Simulation.")
+
+    AUDIO_INPUT_LATENCY_S = 1.0
+
+    def audio_gap_report(self):
+        """2.26.2 — trous d'audio comblés depuis le dernier appel, pour le journal (fil de l'interface)."""
+        gap = getattr(self, "audio_gap", None)
+        if gap is None:
+            return
+        # drapeaux d'état de la carte son (débordement d'entrée…) : notés au journal, au plus toutes les 10 min
+        n = int(getattr(self, "audio_status_count", 0))
+        seen = int(getattr(self, "_audio_status_logged", 0))
+        now = time.monotonic()
+        if n > seen and now - getattr(self, "_audio_status_t", -1e9) >= 600.0:
+            self._audio_status_logged, self._audio_status_t = n, now
+            self.log_event(
+                f"⚠️ Carte son : {n - seen} signalement(s) d'état (débordement d'entrée) depuis le dernier relevé, "
+                f"ligne {int(getattr(self, 'rx_current_line', 0) or 0)}."
+            )
+        while gap.events:
+            _w, k, why = gap.events.popleft()
+            ms = k / float(gap.fs) * 1000.0
+            self.audio_gap_fills = getattr(self, "audio_gap_fills", 0) + 1
+            line = int(getattr(self, "rx_current_line", 0) or 0)
+            self.log_event(
+                f"🩹 La carte son a perdu ≈ {ms:.0f} ms d'audio ({why}) vers la ligne {line} : autant de silence "
+                f"inséré, la suite de la carte garde son alignement (≈ {ms / 500.0 * 1809:.0f} px évités)."
+            )
+
+    def clear_audio_gap(self):
+        gap = getattr(self, "audio_gap", None)
+        if gap is not None:
+            gap.clear()
 
     def _close_audio_stream(self):
         if self.audio_stream is not None:

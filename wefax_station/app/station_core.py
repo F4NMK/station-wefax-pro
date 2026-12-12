@@ -350,13 +350,45 @@ class StationCoreMixin:
 
             base = Path(getattr(self, "base_root_dir", ".") or ".") / "configuration"
             adv = self.__dict__["propagation"] = pa.install(pa.PropagationAdvisor(base / "meteo_spatiale.json"))
+        now = time.monotonic()
+        plan = getattr(getattr(self, "hybrid_arbiter", None), "plan", None) or {}
+        key = (bool(plan.get("qth_set")), str(plan.get("qth")))  # position du plan changée : relue tout de suite
+        cached = self.__dict__.get("_prop_pos")
+        if cached is None or cached[3] != key or now - cached[0] > 60.0:
+            cached = (now,) + self.propagation_position() + (key,)
+            self.__dict__["_prop_pos"] = cached
+        adv.set_qth(cached[1])
+        adv.qth_label = cached[2]
+        return adv
+
+    def propagation_position(self):
+        """2.26.1 — (lat, lon) de la station pour la propagation et son origine, comme les autres analyses :
+        position du plan de réception, sinon locator de Winlink Express, sinon centre de la zone à couvrir.
+        (2.26.0 ne lisait que le plan : chez F4NMK, dont la position vient de Winlink, la prévision restait
+        « position non renseignée ».)"""
         arb = getattr(self, "hybrid_arbiter", None)
         plan = getattr(arb, "plan", None) or {}
         try:
-            adv.set_qth(tuple(plan["qth"]) if plan.get("qth_set") and plan.get("qth") else None)
+            if plan.get("qth_set") and plan.get("qth"):
+                lat, lon = (float(v) for v in plan["qth"])
+                return (lat, lon), "position du plan de réception"
         except Exception:
-            adv.set_qth(None)
-        return adv
+            pass
+        try:
+            grid = self._winlink_grid() if hasattr(self, "_winlink_grid") else None
+            if grid:
+                from wefax_station.weather.position import locator_to_latlon
+
+                return tuple(float(v) for v in locator_to_latlon(grid)), f"locator {grid} (Winlink Express)"
+        except Exception:
+            pass
+        try:
+            z = self.analysis_zone() if hasattr(self, "analysis_zone") else None
+            if z and z.get("set"):
+                return (float(z["lat"]), float(z["lon"])), "centre de la zone à couvrir"
+        except Exception:
+            pass
+        return None, ""
 
     def propagation_families(self):
         from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS

@@ -60,6 +60,7 @@ class PropagationAdvisor:
     def __init__(self, cache_path=None, qth=None):
         self.sw = SpaceWeather(cache_path)
         self.qth = tuple(qth) if qth else None
+        self.qth_label = ""
 
     def set_qth(self, qth):
         self.qth = (float(qth[0]), float(qth[1])) if qth else None
@@ -193,9 +194,11 @@ class PropagationAdvisor:
         """Lignes de texte : conditions puis, pour chaque famille, fréquence conseillée et changements prévus."""
         now = now or datetime.now(timezone.utc)
         if self.qth is None:
-            return ["Prévision de propagation : position de l'opérateur non renseignée."]
+            return ["Prévision de propagation : position de la station inconnue (Réglages › Plan de réception, "
+                    "ou locator dans Winlink Express)."]
         ssn, ssn_src, kp, kp_src = self.conditions(now)
-        lines = [f"Activité solaire R ≈ {ssn:.0f} ({ssn_src}) · Kp {kp:.1f} ({kp_src})"]
+        lines = [f"Activité solaire R ≈ {ssn:.0f} ({ssn_src}) · Kp {kp:.1f} ({kp_src})"
+                 + (f" · réception : {self.qth_label}" if self.qth_label else "")]
         any_fc = None
         for fam, stations in families.items():
             segs = self.plan(stations, now, hours=24)
