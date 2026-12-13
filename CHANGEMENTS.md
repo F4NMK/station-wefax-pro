@@ -1,3 +1,13 @@
+# Version 2.27.11 (13/12/2026) — scan sans émission : plus de retour aveugle sur 13 882,5 kHz la nuit
+
+Soirée du 13/12 chez F4NMK : à 17:58, avant la carte DWD de 18:00, puis au redémarrage de 18:12, aucune des trois fréquences du DWD n'émettait. Les deux fois, le poste est allé sur DDK6 (13 882,5 kHz), fermé la nuit. À 18:04, le programme observé a même noté le créneau de 18:00 « muet » alors que le poste écoutait une fréquence fermée.
+
+- **Cause :** quand aucune fréquence ne montre de modulation WEFAX (rang 0 partout), chaque mesure du scan vaut −∞. La liste des candidats était donc vide, et le choix prévu pour ce cas (2.15.9 : fréquence de la dernière carte, historique, prévision, règle jour / nuit) ne s'appliquait jamais. Le poste revenait simplement sur la fréquence de départ du scan.
+- **Correction :** le choix se fait désormais parmi les fréquences écoutées de la famille de départ (journal « SCAN_QUIET … au lieu de …, fréquence de départ du scan »). Un contrôle d'une autre famille sans résultat ramène toujours sur la fréquence de départ, comme avant.
+- **Retour aux cartes après un bulletin :** une station « vue nette » sur le spectre n'est plus suivie si la prévision la donne fermée (probabilité d'ouverture < 5 %). Le 13/12 à 18:01, un pic de bruit (+14) sur 13 882,5 kHz avait ramené le poste sur DDK6.
+- **Règle jour / nuit de secours :** quand la prévision ne départage pas nettement, elle n'écarte plus seulement par la période ; une fréquence prévue fermée n'est jamais retenue (la règle comptait encore 17:58 UTC comme le jour).
+- Autotest : test_2280.
+
 # Version 2.27.10 (13/12/2026) — bulletin RTTY : la vraie raison du choix de fréquence
 
 - Le 13/12 à 17:14, pour l'avis aux navigateurs de 17:15, le journal disait « DDH7 : … fréquence choisie selon l'heure (nuit : la plus basse) ». En réalité, DDH7 (7 646 kHz) avait été retenu par la prévision de propagation : la règle jour / nuit aurait donné DDK2 (4 583 kHz). Le journal donne maintenant la raison réelle : la prévision et son détail, ou la règle jour / nuit quand la prévision ne départage pas.

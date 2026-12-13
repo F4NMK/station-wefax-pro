@@ -6468,6 +6468,80 @@ def test_2279(app, root):
           "sur 13 882,5 kHz l'essai P.AMP 2 est fait et annoncé", ok, str(out)[:400])
 
 
+def test_2280(app, root):
+    """2.27.11 — scan sans aucune émission reconnue (rang 0 partout) : choix dans la famille de départ."""
+    print("2.27.11 — rang 0 partout : plus de retour aveugle sur la fréquence de départ (DDK6 la nuit)")
+    import time as _t
+
+    from wefax_station.core.stations import WEFAX_STATIONS
+
+    arb = app.hybrid_arbiter
+    st = {s["id"]: s for s in WEFAX_STATIONS}
+    inf = float("-inf")
+    names_app, names_arb = ("_prepare_rf",), ("quiet_scan_choice", "_forecast_closed")
+    saved = (getattr(app, "scan_results", []), getattr(app, "_scan_signal_ranks", {}), app.scan_origin)
+    out = {}
+
+    def run(rows, origin, quiet):
+        chosen = []
+        app.scan_results = rows
+        app._scan_signal_ranks = {r[1]["id"]: 0 for r in rows}
+        app.radio.set_wefax_frequency = lambda f, off=True: chosen.append(f) or True
+        app._prepare_rf = lambda auto: None
+        arb.quiet_scan_choice = quiet
+        LOG.clear()
+        app.scan_origin, app.scan_offset = origin, True
+        app._finish_scan()
+        t_end = _t.time() + 12
+        while _t.time() < t_end and not any(("RF_FINAL_RESUME" in x or "RF_FINAL_REJECT" in x) for x in LOG):
+            pump(root, 0.2)
+        pump(root, 0.5)
+        sel = next((x for x in LOG if "SCAN_SELECTION" in x), "")
+        quiet_line = next((x for x in LOG if "SCAN_QUIET" in x), "")
+        ref = app.scan_wefax_reference
+        return sel, quiet_line, ref
+
+    try:
+        dwd = [(inf, st["DDK3"]), (inf, st["DDH3"]), (inf, st["DDK6"])]
+        # 13/12 17:58 : retour vers le DWD, rien sur les trois fréquences, scan parti de DDK6
+        out["DWD rien, départ DDK6"] = run(dwd, 13882.5, lambda ids: ("DDH3", "prévision de propagation : DDH3 ouverte"))
+        # contrôle de Northwood depuis le DWD sans résultat : retour sur la famille de départ, inchangé
+        gya = [(inf, st["GYA3"]), (inf, st["GYA2"])]
+        out["GYA rien, départ DDH3"] = run(gya, 3855.0, lambda ids: ("GYA2", "ne doit pas servir"))
+    finally:
+        app.scan_results, app._scan_signal_ranks, app.scan_origin = saved
+        for obj, name in [(app.radio, "set_wefax_frequency")] + [(app, n) for n in names_app] + [(arb, n) for n in names_arb]:
+            obj.__dict__.pop(name, None)
+        app.carrier_scan_active = False
+        app.connection_busy = False
+        app.rx_decoding_active = True
+        app.set_busy_state(False)
+    a, b = out["DWD rien, départ DDK6"], out["GYA rien, départ DDH3"]
+    check("Scan sans émission reconnue (rang 0 partout) : fréquence choisie dans la famille de départ (DDH3 la nuit "
+          "au lieu de DDK6, fréquence de départ) ; un contrôle d'une autre famille sans résultat ramène sur la "
+          "fréquence de départ",
+          "target_khz=3855.0" in a[0] and "SCAN_QUIET" in a[1] and a[2] is None
+          and "target_khz=3855.0" in b[0] and not b[1], str(out)[:420])
+    # pic de bruit sur le spectre : ignoré sur une fréquence prévue fermée
+    saved_sb = app.__dict__.get("spectral_best")
+    try:
+        app.spectral_best = lambda ids, **k: ("DDK6", {"label": "net", "contrast": 14, "ts": _t.time()})
+        arb._forecast_closed = lambda sid, now=None: sid == "DDK6"
+        pick_closed = arb.best_family_station("DWD")
+        arb._forecast_closed = lambda sid, now=None: False
+        pick_open = arb.best_family_station("DWD")
+    finally:
+        if saved_sb is None:
+            app.__dict__.pop("spectral_best", None)
+        else:
+            app.spectral_best = saved_sb
+        arb.__dict__.pop("_forecast_closed", None)
+    check("Retour aux cartes : DDK6 « vu net » sur le spectre est ignoré s'il est prévu fermé (13/12 à 18:05), "
+          "suivi s'il est prévu ouvert",
+          pick_closed is not None and pick_closed["id"] != "DDK6" and pick_open is not None and pick_open["id"] == "DDK6",
+          f"fermé → {pick_closed and pick_closed['id']} · ouvert → {pick_open and pick_open['id']}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6608,6 +6682,7 @@ def main():
             test_2276,
             test_2277,
             test_2279,
+            test_2280,
             test_scan,
             test_ui,
         )

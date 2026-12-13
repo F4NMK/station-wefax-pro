@@ -1931,6 +1931,10 @@ class HybridModeArbiter:
                 hint = self.app.spectral_best(ids)
             except Exception:
                 hint = None
+        if hint is not None and self._forecast_closed(hint[0]):
+            # 2.27.11 — le 13/12 à 18:01, DDK6 (13 882,5 kHz) « vu net » sur le spectre (pic de bruit, +14) alors
+            # que la prévision le donnait fermé (probabilité 0) : le poste y est retourné après un bulletin RTTY
+            hint = None
         if hint is not None:
             sid, r = hint
             e = self.prop.get(best) if best else None
@@ -1954,6 +1958,21 @@ class HybridModeArbiter:
         st = next((s for s in WEFAX_STATIONS if s["id"] == best), None) if best else None
         self.last_family_choice_reason = reason.strip()
         return st
+
+    SPECTRAL_MIN_P_OPEN = 0.05
+
+    def _forecast_closed(self, sid, now=None):
+        """Fréquence que la prévision de propagation donne fermée (probabilité d'ouverture < 5 %), ou False sans
+        prévision. Sert à écarter un pic de bruit vu sur le spectre, pas à interdire une fréquence entendue."""
+        try:
+            from wefax_station.propagation.advisor import current
+
+            adv = current()
+            st = next((s for s in WEFAX_STATIONS if s["id"] == sid), None)
+            fc = adv.forecast(st, now) if (adv is not None and st is not None) else None
+        except Exception:
+            return False
+        return fc is not None and float(fc.get("p_open", 1.0)) < self.SPECTRAL_MIN_P_OPEN
 
     def _chart_reliable_pct(self):
         """2.11.0 — % de lignes fiables de la carte en cours (None avant 2 min de tracé)."""
@@ -2013,6 +2032,7 @@ class HybridModeArbiter:
             e = self.prop.get(st["id"])
             q = e.quality if (e is not None and e.age_s() <= 1800) else 0
             return (
+                not self._forecast_closed(st["id"], when),  # 2.27.11 : jamais une fréquence prévue fermée
                 fits,
                 WeatherReliabilityEstimator.propagation_bonus_db(st["freq"], when.hour),
                 q,

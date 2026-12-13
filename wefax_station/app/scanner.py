@@ -685,7 +685,30 @@ class ScannerMixin:
             if row is not None and row is not best:
                 self.log_event(f"SCAN_QUIET aucune émission reconnue : {sid} retenu ({why}) au lieu de {best[1]['id']}")
                 best = row
-        hist_pick = self._sister_by_history(best, eligible, ranks)
+        # 2.27.11 — rang 0 partout : chaque mesure vaut −∞ et `eligible` est vide, si bien que le choix ci-dessus
+        # (2.15.9) ne s'appliquait jamais : le poste revenait simplement sur la fréquence de départ du scan. Le 13/12
+        # chez F4NMK, à 17:58 puis au redémarrage de 18:12, il est resté sur DDK6 (13 882,5 kHz, fermé la nuit)
+        # pour la carte de 18:00. On choisit désormais dans la famille de la fréquence de départ, si elle a été
+        # écoutée (un contrôle d'une autre famille sans résultat ramène toujours sur la famille de départ).
+        quiet_rows = []
+        if arb is not None and best is None and self.scan_results:
+            origin = next((s for s in WEFAX_STATIONS if abs(float(s["freq"]) - float(self.scan_origin or 0)) < 0.5), None)
+            fam = origin.get("family") if origin else None
+            quiet_rows = [r for r in self.scan_results if fam and r[1].get("family") == fam]
+            if quiet_rows:
+                try:
+                    sid, why = arb.quiet_scan_choice([r[1]["id"] for r in quiet_rows])
+                except Exception:
+                    sid, why = None, ""
+                row = next((r for r in quiet_rows if r[1]["id"] == sid), None)
+                if row is not None:
+                    if abs(float(row[1]["freq"]) - float(self.scan_origin)) >= 0.5:
+                        self.log_event(
+                            f"SCAN_QUIET aucune émission reconnue : {sid} retenu ({why}) au lieu de "
+                            f"{origin['id']}, fréquence de départ du scan"
+                        )
+                    best = row
+        hist_pick = self._sister_by_history(best, eligible or quiet_rows, ranks)
         if hist_pick is not None:
             row, why = hist_pick
             self.log_event(f"SCAN_HISTORY {row[1]['id']} retenu au lieu de {best[1]['id']} : {why}")
@@ -716,7 +739,7 @@ class ScannerMixin:
         if self.closing:
             return
         self.scan_reference = None
-        self.scan_wefax_reference = best[0] if best else None
+        self.scan_wefax_reference = best[0] if (best and np.isfinite(best[0])) else None
         self.rx_sample_accumulator = np.zeros(0, np.float32)
         self.dsp.reset_filter_states()
         self._sync_ui_from_hardware()
