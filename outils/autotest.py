@@ -6353,6 +6353,50 @@ def test_2276(app, root):
           night == [] and day0 == ["DDK3"] and day == [], f"04:32 {night} · 10:47 {day0} puis {day}")
 
 
+def test_2277(app, root):
+    """2.27.7 — choix entre fréquences sœurs : les cartes reçues des 2 h 30 précédentes départagent."""
+    print("2.27.7 — sœur choisie d'après la qualité des cartes reçues, pas d'après 5 s d'écoute")
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    import wefax_station.propagation.advisor as ADV
+    from wefax_station.core.stations import WEFAX_STATIONS
+
+    st = {s["id"]: s for s in WEFAX_STATIONS}
+    arb = app.hybrid_arbiter
+    now = _dt(2026, 12, 13, 11, 31, tzinfo=_tz.utc)
+    rows = [(5.0, st["DDK3"]), (-1.0, st["DDK6"]), (-2.0, st["DDH3"])]
+    ranks = {"DDK3": 2, "DDK6": 0, "DDH3": 0}
+    hist = []
+    saved_rc, saved_cur = arb.__dict__.get("recent_charts"), ADV.current
+    out = {}
+    try:
+        arb.recent_charts = lambda hours=12, now=None: list(hist)
+        ADV.current = lambda: None
+        hist[:] = [{"station": "DDK6", "rel": 61.5, "time": now - _td(minutes=30)},
+                   {"station": "DDK6", "rel": 67.9, "time": now - _td(minutes=9)},
+                   {"station": "DDK3", "rel": 74.8, "time": now - _td(minutes=100)}]
+        r = app._sister_by_history(rows[0], rows, ranks, now)
+        out["13/12 11:31 (DDK3 meilleur)"] = r[0][1]["id"] if r else None
+        hist[:] = [{"station": "DDK6", "rel": 80.0, "time": now - _td(minutes=20)},
+                   {"station": "DDK3", "rel": 60.0, "time": now - _td(minutes=40)}]
+        r = app._sister_by_history(rows[0], rows, ranks, now)
+        out["DDK6 nettement meilleur"] = (r[0][1]["id"], r[1]) if r else None
+        r = app._sister_by_history(rows[0], rows, {"DDK3": 3, "DDK6": 0, "DDH3": 0}, now)
+        out["structure reconnue sur DDK3"] = r[0][1]["id"] if r else None
+        hist[:] = [{"station": "DDK6", "rel": 70.0, "time": now - _td(minutes=20)}]
+        r = app._sister_by_history(rows[0], rows, ranks, now)
+        out["seul DDK6 a un historique (70 %)"] = r[0][1]["id"] if r else None
+    finally:
+        if saved_rc is None:
+            arb.__dict__.pop("recent_charts", None)
+        ADV.current = saved_cur
+    ok = (out["13/12 11:31 (DDK3 meilleur)"] is None and out["DDK6 nettement meilleur"]
+          and out["DDK6 nettement meilleur"][0] == "DDK6" and out["structure reconnue sur DDK3"] is None
+          and out["seul DDK6 a un historique (70 %)"] == "DDK6")
+    check("Fréquences sœurs : la plus fiable sur les cartes des 2 h 30 précédentes l'emporte sur 5 s d'écoute (avance "
+          "de 8 points) ; une structure WEFAX reconnue reste décisive", ok, str(out)[:400])
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6491,6 +6535,7 @@ def main():
             test_2274,
             test_2275,
             test_2276,
+            test_2277,
             test_scan,
             test_ui,
         )

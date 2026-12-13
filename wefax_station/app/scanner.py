@@ -367,6 +367,68 @@ class ScannerMixin:
         top = max(sisters, key=lambda r: levels[r[1]["id"]])
         return top if levels[top[1]["id"]] >= ref + SISTER_MARGIN_DB else None
 
+    # ------------------------------------------------- 2.27.7 : sœur choisie d'après les cartes reçues
+    HISTORY_HOURS = 2.5
+    HISTORY_MARGIN = 8.0  # points de « pixels fiables » d'avance exigés
+    HISTORY_ALONE_MIN = 65.0  # sœur seule à avoir un historique : il doit être bon
+
+    def _hours_label(self):
+        h = float(self.HISTORY_HOURS)
+        return f"{int(h)} h {int(round((h % 1) * 60)):02d}" if h % 1 else f"{int(h)} h"
+
+    def _sister_by_history(self, best, eligible, ranks, now=None):
+        """Même programme sur plusieurs fréquences : la sœur dont les cartes des 2 h 30 précédentes sont nettement
+        meilleures, plutôt que celle qu'une écoute de 5 s a préférée. Renvoie (ligne du scan, raison) ou None.
+
+        Le 13/12 à 11:31, DDK6 (13 882,5 kHz, près de la MUF) passait de « rien » à « fort » toutes les 2 min :
+        une écoute de 5 s le trouve ou non selon l'instant. Une structure WEFAX reconnue (rang 3) reste décisive ;
+        la sœur doit aussi être prévue ouverte (probabilité ≥ 0,5) si la prévision est disponible."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        if best is None or arb is None or ranks.get(best[1]["id"], 0) >= 3:
+            return None
+        fam = best[1].get("family")
+        if fam not in SIMULCAST_FAMILIES or not hasattr(arb, "recent_charts"):
+            return None
+        try:
+            charts = arb.recent_charts(hours=self.HISTORY_HOURS, now=now)
+        except Exception:
+            return None
+        by_station = {}
+        for c in charts:
+            if c.get("rel") is not None:
+                by_station.setdefault(c.get("station"), []).append(float(c["rel"]))
+        if not by_station:
+            return None
+        q = {sid: float(np.median(v)) for sid, v in by_station.items()}
+        q_best = q.get(best[1]["id"])
+        p_open = {}
+        try:
+            from wefax_station.propagation.advisor import current
+
+            adv = current()
+            if adv is not None:
+                p_open = {s["id"]: fc.get("p_open", 1.0) for s, fc in adv.rank([r[1] for r in eligible], now)}
+        except Exception:
+            p_open = {}
+        rows = [r for r in eligible if r is not best and r[1].get("family") == fam and r[1]["id"] in q
+                and p_open.get(r[1]["id"], 1.0) >= 0.5]
+        if not rows:
+            return None
+        top = max(rows, key=lambda r: q[r[1]["id"]])
+        qt = q[top[1]["id"]]
+        n = len(by_station[top[1]["id"]])
+        if q_best is None:
+            if qt < self.HISTORY_ALONE_MIN:
+                return None
+            why = (f"{n} carte(s) reçue(s) sur {top[1]['id']} en {self._hours_label()} à {qt:.0f} % de pixels "
+                   f"fiables, aucune sur {best[1]['id']} (écoute de 5 s seulement)")
+        else:
+            if qt < q_best + self.HISTORY_MARGIN:
+                return None
+            why = (f"cartes des dernières {self._hours_label()} : {top[1]['id']} {qt:.0f} % de pixels fiables "
+                   f"contre {q_best:.0f} % sur {best[1]['id']} (l'écoute de 5 s ne départage pas un signal qui fade)")
+        return top, why
+
     # ------------------------------------------------- 2.17.2 : relève par une sœur en cours de carte
     def _relief_conditions(self):
         """Carte WEFAX en cours de tracé sur une famille à diffusion simultanée, automatisme aux commandes."""
@@ -623,6 +685,11 @@ class ScannerMixin:
             if row is not None and row is not best:
                 self.log_event(f"SCAN_QUIET aucune émission reconnue : {sid} retenu ({why}) au lieu de {best[1]['id']}")
                 best = row
+        hist_pick = self._sister_by_history(best, eligible, ranks)
+        if hist_pick is not None:
+            row, why = hist_pick
+            self.log_event(f"SCAN_HISTORY {row[1]['id']} retenu au lieu de {best[1]['id']} : {why}")
+            best = row
         target = best[1]["freq"] if best else self.scan_origin
         auto = bool(self.auto_rf_loop_active)
         self.connection_busy = True

@@ -1,3 +1,19 @@
+# Version 2.27.7 (13/12/2026) — fréquences sœurs : départagées par les cartes reçues
+
+Question de F4NMK le 13/12 : « bizarre de rester en pleine journée sur 7 880 kHz ? ». Ses cartes du jour :
+
+| Heure (UTC) | Fréquence | Pixels fiables |
+|---|---|---|
+| 07:04 à 08:17 | DDK3 | 78 à 87 % |
+| 10:50 et 11:11 | DDK6 | 62 et 68 % |
+| 11:35 | DDK3 | 60 % (carte coupée) |
+
+À midi, les deux fréquences se valaient. Le choix, lui, reposait sur une écoute de 5 s par fréquence pendant le scan. Or DDK6 (13 882,5 kHz, près de la MUF) passait de « rien » à « fort » toutes les 2 min (veille spectrale de −5 à +36) : à 11:31 et à 11:42, l'écoute est tombée dans un creux de DDK6.
+
+- Pour un même programme diffusé sur plusieurs fréquences (DWD), la sœur dont les cartes des 2 h 30 précédentes sont nettement meilleures (+8 points de pixels fiables, en médiane) l'emporte désormais sur l'écoute de 5 s. Une sœur seule à avoir des cartes récentes l'emporte si elles dépassent 65 %. Une structure WEFAX reconnue pendant le scan (rang 3) reste décisive, et la sœur doit être prévue ouverte (probabilité ≥ 0,5). Journal : « SCAN_HISTORY … retenu au lieu de … : cartes des dernières 2 h 30 … ».
+- Sur les données du 13/12 à 11:31, la règle garde DDK3 (74,8 % sur DDK3 contre 64,7 % sur DDK6, sur les 2 h 30 précédentes) : le choix de la station était défendable. La règle sert le jour où l'écart est net.
+- Autotest : test_2277.
+
 # Version 2.27.6 (13/12/2026) — relève en cours de carte : seulement vers une fréquence utile
 
 Journaux de F4NMK des 12 et 13/12 : 21 relèves (essai d'une fréquence sœur quand la carte s'effondre), une seule réussie (13:01, DDK3 +13,8 dB). Chaque essai éloigne le poste 12 s de la carte, et l'un d'eux a laissé le P.AMP 2 en place (corrigé en 2.27.5). Les échecs se répartissent ainsi :
