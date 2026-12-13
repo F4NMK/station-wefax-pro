@@ -773,6 +773,10 @@ class RadioLinkMixin:
             )
 
     def _auto_preamp_tick(self, mode):
+        def now_paused_ok(ap):
+            # choix récent de l'opérateur (pause de 15 min) : on n'y touche pas
+            return time.monotonic() >= getattr(ap, "paused_until", -1e9)
+
         ap = getattr(self, "auto_preamp", None)
         if ap is None:
             ap = self.auto_preamp = AutoPreamp()
@@ -780,7 +784,9 @@ class RadioLinkMixin:
         if mode != ap.mode or freq != getattr(self, "_ap_freq", None):
             # 2.8.9 — changement de station : un P.AMP 2 posé par l'automatisme sur l'ancienne fréquence ne
             # suit pas sur la nouvelle (le 18/11, retour en WEFAX à 18:35 resté en P.AMP 2)
-            if (ap.boosted_by_auto or ap.phase != "IDLE") and self.radio.actual_preamp != ap.base_level:
+            # 2.27.5 — aussi un cran au-dessus du réglage de base sans trace d'essai (relève, profil rétabli)
+            if (ap.boosted_by_auto or ap.phase != "IDLE" or self.radio.actual_preamp > ap.base_level) \
+                    and self.radio.actual_preamp != ap.base_level and now_paused_ok(ap):
                 if not self.radio.ovf_active:
                     self.log_event(f"📶 [P.AMP auto] Nouvelle station : retour au réglage de base P.AMP {ap.base_level}.")
                     self.radio.set_preamp(ap.base_level)

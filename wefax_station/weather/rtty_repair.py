@@ -370,8 +370,16 @@ _BASE_WORDS = (
     "OCCASIONALLY LATER VISIBILITY GOOD MODERATE POOR FOG RAIN SHOWERS THUNDERSTORMS SQUALLS GUSTS NORTH SOUTH "
     "EAST WEST NORTHERLY SOUTHERLY EASTERLY WESTERLY VEERING BACKING ROUGH SLIGHT CALM ISSUED VALID UNTIL "
     "SEEWETTERBERICHT VORHERSAGE WETTERLAGE AUSSICHTEN STURM STURMWARNUNG STARKWIND WARNUNG WIND TIEF HOCH "
-    "NORD SUED OST WEST SEEGANG SCHAUER BOEEN GEWITTER NEBEL REGEN DEUTSCHE BUCHT HERAUSGEGEBEN AMTLICHE"
+    "NORD SUED OST WEST SEEGANG SCHAUER BOEEN GEWITTER NEBEL REGEN DEUTSCHE BUCHT HERAUSGEGEBEN AMTLICHE "
+    # 2.27.5 — mots courants des bulletins DWD en anglais (FQMM78 du 13/12 : « APPROX. » reçu « 1-0049/. »)
+    "APPROX KNOTS KNOT NEAR FORCE SIGNIFICANT WAVE WAVES HEIGHT HEIGHTS BETWEEN OVER PART WATERS ADJACENT "
+    "HEAVY VERY ISOLATED VARIOUS DIRECTIONS DIRECTION INITIALLY ADDITIONALLY FROM INTO WITH UNTIL "
+    "MONDAY TUESDAY WEDNESDAY THURSDAY FRIDAY SATURDAY SUNDAY TODAY TONIGHT TOMORROW MORNING EVENING NIGHT "
+    "MEDITERRANEAN WESTERN EASTERN CENTRAL NORTHERN SOUTHERN NORTHWESTERN NORTHEASTERN SOUTHWESTERN "
+    "SOUTHEASTERN MISTRAL TRAMONTANE BORA SCIROCCO LEVANTE VISIBILITIES MAXIMUM MINIMUM"
 )
+# 2.27.5 — nombre, heure, position ou groupe chiffré plausible : jamais touché
+_NUMERIC = re.compile(r"^[(\[]?[-+]?\d+(?:[.,:/\-]\d+)*[)\].,:;]*$")
 
 
 def _vocabulary():
@@ -399,11 +407,21 @@ def _vocabulary():
 
 
 def _shifted_word(tok, vocab):
-    """Version en lettres d'un mot imprimé dans la rangée des chiffres, ou None."""
-    if len(tok) < 3 or not any(c in _FIGS_ONLY for c in tok) or not all(c in _FIGS_ROW for c in tok):
+    """Version en lettres d'un mot imprimé dans la rangée des chiffres, ou None.
+
+    2.27.5 — aussi un mot sans signe propre aux chiffres, s'il n'a rien d'un nombre (« -0049/ » = APPROX : A est
+    « - », P « 0 », R « 4 », O « 9 », X « / ») : il faut alors au moins 4 lettres et un mot connu ; un caractère
+    parasite en tête peut être retiré (« 1-0049/. », bulletin FQMM78 du 13/12)."""
+    if len(tok) < 3 or not all(c in _FIGS_ROW for c in tok):
         return None
-    for core, tail in ((tok, ""), (tok[:-1], tok[-1:])):  # ponctuation finale éventuelle (« GALE. »)
-        if len(core) < 3 or (tail and tail not in ".,:"):
+    strong = any(c in _FIGS_ONLY for c in tok)
+    if not strong and (_NUMERIC.match(tok) or len(tok) < 5):
+        return None
+    tries = [(tok, ""), (tok[:-1], tok[-1:])]  # ponctuation finale éventuelle (« GALE. »)
+    if not strong:
+        tries += [(tok[1:], ""), (tok[1:-1], tok[-1:])]
+    for core, tail in tries:
+        if len(core) < (3 if strong else 4) or (tail and tail not in ".,:"):
             continue
         if not all(c in _F2L for c in core):
             continue

@@ -290,7 +290,12 @@ class AutoPreamp:
 
         # ---- signal revenu : redescendre vers le réglage de base -------------
         # 2.14.5 — aussi pendant une carte (2.9.2 : jamais) : la descente est mesurée et annulée si le SNR baisse
-        if self.boosted_by_auto and level > self.base_level and now >= self.no_down_until:
+        # 2.27.5 — tout cran au-dessus du réglage de base redescend, qu'il ait été posé par un essai ou rétabli par
+        # une relève (le choix de l'opérateur met l'automatisme en pause 15 min, voir plus haut). Le 13/12 chez
+        # F4NMK, un essai de P.AMP 2 lancé à 10:52:16 pendant une relève (DDK6 → DDK3 → DDK6) a été oublié au
+        # retour sur DDK6 (remise à zéro au changement de fréquence, « posé par l'automatisme » perdu) : P.AMP 2
+        # est resté plus de 30 min sur un signal à S9+20.
+        if level > self.base_level and now >= self.no_down_until:
             good = s_raw >= STRONG_RAW or (ref is not None and self.ema >= ref - 1.0 and self.ema >= thr + 3)
             if good:
                 self.before_snr = snr_db

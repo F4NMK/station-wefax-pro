@@ -6282,6 +6282,37 @@ def test_2274(app, root):
           f"lignes lisibles identiques {clean_same}, prefs {None if prefs is None else prefs.get('calm_bands', 'absent')}")
 
 
+def test_2275(app, root):
+    """2.27.5 — P.AMP au-dessus du réglage de base sans trace d'essai (après une relève) : il redescend."""
+    print("2.27.5 — P.AMP 2 oublié après une relève : retour au réglage de base sur signal fort")
+    from wefax_station.radio.auto_preamp import AutoPreamp
+
+    def run(paused):
+        ap = AutoPreamp(mode="WEFAX", base_level=1)
+        ap.reset()  # changement de fréquence (relève) : plus de trace de l'essai
+        if paused:
+            ap.paused_until = 1e9
+        out = None
+        for k in range(12):  # 72 s de signal fort (S9+20), carte en cours
+            r = ap.step(100.0 + 6 * k, 25.0, 2, s_raw=160, chart_active=True)
+            if r is not None:
+                out = r
+                break
+        return out
+
+    res = (run(False), run(True))
+    check("P.AMP 2 resté après une relève, signal S9+20 : retour vers P.AMP 1 (sauf choix récent de l'opérateur)",
+          res == (1, None), str(res))
+
+    from wefax_station.weather.rtty_repair import fix_shifted_words
+
+    txt = "MISTRAL (7 BFT, 1-0049/. 30 KNOTS), WAVES 4-6 M, 41.4N 30-40 KNOTS 12.12.26 00/06 UTC -12.5 1013"
+    fixed, n = fix_shifted_words(txt)
+    check("Bulletin RTTY : « APPROX. » tombé dans la rangée des chiffres (« 1-0049/. ») remis en lettres ; nombres, "
+          "dates, positions inchangés",
+          n == 1 and fixed == txt.replace("1-0049/.", "APPROX."), f"{n} : {fixed}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6418,6 +6449,7 @@ def main():
             test_2272,
             test_2273,
             test_2274,
+            test_2275,
             test_scan,
             test_ui,
         )
