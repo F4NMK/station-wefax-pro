@@ -1,3 +1,14 @@
+# Version 2.27.2 (13/12/2026) — fusion : identification par le programme, cartes partielles complétées
+
+- **Même code ne veut pas dire même carte — renforcé.** Contrôle de nuit sur les cartes du 12/12 : avec le lissage du recalage, l'analyse 12Z (16:36) et l'analyse 06Z (10:50), même fond et isobares voisines, se ressemblent sur 37,5 % des blocs (seuil : 50 %). Sur leurs 400 premières lignes, une copie partielle passait même le test. La station rattache maintenant chaque carte à sa diffusion d'après le programme (core/chart_copies.product_key) :
+  - « rediffusion de 10:50 » (DWD) renvoie à la diffusion de 10:50 ;
+  - « (18Z) » (Northwood) donne l'heure de référence ;
+  - sinon, c'est le créneau du programme le plus proche (±4 min).
+
+  Deux cartes de diffusions différentes ne sont plus jamais fusionnées. Si le programme ne dit rien, l'image décide seule, avec une marge plus large : 75 % de blocs ressemblants, et pas de copie partielle.
+- **Cartes partielles.** Les fragments (cartes/partielles : carte prise en cours de route, ou interrompue) sont aussi cherchés et fusionnés. Ils sont reconnus sur la zone commune : au moins 5 blocs ressemblants, formant 70 % de la zone qu'ils couvrent, avec le même écart vertical d'un bloc au suivant. La copie la plus complète sert de base. Une carte prise en cours de route est ainsi complétée par une réception entière de la même carte, et le résultat est rangé parmi les cartes.
+- Autotest : test_2270 (l'analyse de 04:30, même code, est écartée ; seule la diffusion de 10:50 est retenue), test_2273 (fragment reconnu ; autre carte au même fond refusée ; fragment complété sur toute la hauteur, rangé parmi les cartes).
+
 # Version 2.27.1 (13/12/2026) — nuit : Northwood vraiment écouté pendant le silence du DWD
 
 Veille de la nuit du 12 au 13/12 chez F4NMK (2.26.4). Le DWD n'émet aucune carte de 22:12 à 04:30. La station est pourtant restée sur DDH3, muet, sans prendre une seule carte de Northwood (GYA), qui émet toute la nuit :

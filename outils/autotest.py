@@ -6063,7 +6063,18 @@ def test_2270(app, root):
     write_chart_files(old, b, cb, b, len(b), "OFF", dict(base, utc_debut="2026-12-12T10:51:00+00:00", utc_reception_fin="2026-12-12T11:01:28+00:00",
                                                      station="DDK6"))
     new = root_dir / "20261212_140728_000000_DDK3"
-    meta = dict(base, utc_debut="2026-12-12T13:56:30+00:00", utc_reception_fin="2026-12-12T14:07:28+00:00", lines=len(a))
+    meta = dict(base, utc_debut="2026-12-12T13:56:30+00:00", utc_reception_fin="2026-12-12T14:07:28+00:00", lines=len(a),
+                programme="Analyse de surface (rediffusion de 10:50)")
+    # 2.27.2 — l'analyse de 04:30 (00Z) porte le même code mais n'est pas la même carte : écartée d'après le programme
+    early = root_dir / "20261212_044028_000000_DDH3"
+    write_chart_files(early, other, co, other, len(other), "OFF",
+                      dict(base, utc_debut="2026-12-12T04:30:20+00:00", utc_reception_fin="2026-12-12T04:40:28+00:00",
+                           station="DDH3"))
+    from wefax_station.core.chart_copies import find_copies
+
+    found = [c["stem"].name for c in find_copies(new, meta)]
+    check("Fusion : seule la diffusion d'origine (10:50) est retenue, pas l'analyse de 04:30 au même code",
+          found == [old.name], str(found))
     write_chart_files(new, a, ca, a, len(a), "OFF", meta)
     LOG.clear()
     app.last_fusion_path = None
@@ -6090,7 +6101,7 @@ def test_2270(app, root):
     recs = [read_chart_record(x) is not None for x in sorted(root_dir.glob("*.json"))]
     names = [x.name for x in sorted(root_dir.glob("*.json"))]
     check("Historique des fréquences : la carte fusionnée n'est pas comptée comme une réception de plus",
-          sum(recs) == 2 and len(recs) == 3, f"{names} → comptées {recs}")
+          sum(recs) == 3 and len(recs) == 4, f"{names} → comptées {recs}")
 
 
 def test_2271(app, root):
@@ -6142,6 +6153,94 @@ def test_2272(app, root):
         and out["GYA dans 25 min"] is None
     check("Contrôle de Northwood la nuit : sans émission reconnue, le poste reste sur Northwood si le DWD n'émet "
           "pas dans l'heure (et revient sur le DWD sinon)", ok, str(out))
+
+
+def test_2273(app, root):
+    """2.27.2 — fusion avec une copie partielle : carte prise en cours de route complétée par une rediffusion."""
+    print("2.27.2 — fusion : fragment de carte complété par une réception entière de la même carte")
+    import json
+    from datetime import datetime, timezone
+
+    import cv2
+
+    from wefax_station.core.chart_archive import write_chart_files
+    from wefax_station.dsp.chart_fusion import fuse
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.signals import wefax_broadcast
+
+    def make_chart(seed, lines=420):
+        r = np.random.default_rng(seed)
+        img = np.full((lines, 1809), 250, np.uint8)
+        for x in range(120, 1800, 160):
+            img[:, x : x + 2] = 120
+        for y in range(20, lines, 60):
+            img[y : y + 2, 100:] = 120
+        for k in range(20):
+            pts = np.c_[np.linspace(100, 1800, 12), r.integers(5, lines - 5, 12)].astype(np.int32)
+            cv2.polylines(img, [pts], False, 0, 2)
+        for k in range(150):
+            cv2.putText(img, str(int(r.integers(980, 1040))), (int(r.integers(100, 1700)), int(r.integers(12, lines - 4))),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, 0, 1)
+        return img
+
+    fs, L = 44100, 22050
+
+    def receive(chart, seed, snr):
+        audio, info = wefax_broadcast(chart, fs=fs, shift_hz=850.0, phasing_lines=20, black_tail_s=1.0)
+        y = apply_channel(audio, fs, snr_db=snr, seed=seed)
+        d = WefaxStreamDemodulator(fs)
+        rows, confs = [], []
+        for i in range(0, len(y) - L, L):
+            r, f, c, o = d.process_line(y[i : i + L], shift=850.0)
+            rows.append(r)
+            confs.append(c)
+        return np.array(rows), (np.clip(np.array(confs), 0, 1) * 255).astype(np.uint8)
+
+    chart = make_chart(5)
+    full, cf = receive(chart, 41, 8)
+    frag, cfr = receive(chart, 42, 8)
+    frag, cfr = np.roll(frag[260:], 300, axis=1), np.roll(cfr[260:], 300, axis=1)  # prise en cours de route
+    other, co = receive(make_chart(6), 43, 8)
+    r_ok = fuse(frag, full, cfr, cf)
+    r_no = fuse(other[260:], full, co[260:], cf)
+    check("Fusion d'une copie partielle : la zone commune suffit à reconnaître la carte ; une autre carte au même "
+          "fond reste refusée",
+          r_ok is not None and r_ok["image"] is not None and r_no is not None and r_no["image"] is None,
+          f"même : {r_ok and r_ok['bilan']} · autre : {r_no and r_no['bilan']}")
+
+    day = TMP / "fusion2" / "receptions" / "2026-12-13"
+    cards = day / "cartes"
+    part = cards / "partielles"
+    part.mkdir(parents=True, exist_ok=True)
+    base = {"programme_code": "FSXX36", "programme": "Prévision H+36", "station": "DDK3", "rotation_quarters": 0,
+            "pixels_fiables_pct": 60.0}
+    old = cards / "20261213_052228_000000_DDH3"
+    write_chart_files(old, full, cf, full, len(full), "OFF",
+                      dict(base, utc_debut="2026-12-13T05:12:00+00:00", utc_reception_fin="2026-12-13T05:22:28+00:00",
+                           station="DDH3", lines=len(full), slant_px_per_line=0.0))
+    new = part / "20261213_130712_000000_DDK3"
+    meta = dict(base, utc_debut="2026-12-13T13:02:00+00:00", utc_reception_fin="2026-12-13T13:07:12+00:00",
+                lines=len(frag), slant_px_per_line=0.0,
+                programme="Prévision pression de surface H+36 (rediffusion de 05:12)")
+    write_chart_files(new, frag, cfr, frag, len(frag), "OFF", meta)
+    app.last_fusion_path = None
+    app._pending_fusions = {str(new): dict(stem=new, slope=0.0, meta=meta,
+                                           stamp=datetime(2026, 12, 13, 13, 7, tzinfo=timezone.utc),
+                                           reason="Signal perdu", decodee=frag, confiance=cfr)}
+    app._launch_fusion(str(new))
+    t0 = time.time()
+    while getattr(app, "last_fusion_path", None) is None and time.time() - t0 < 60:
+        root.update()
+        time.sleep(0.01)
+    p = getattr(app, "last_fusion_path", None)
+    ok, detail = False, "pas de carte fusionnée ; " + " | ".join(l for l in LOG if "🧩" in l)[-400:]
+    if p is not None:
+        m = json.loads(Path(str(p).replace("_carte.png", ".json")).read_text(encoding="utf-8"))
+        ok = Path(p).parent == cards and m.get("lines") == len(full) and m.get("fusion_base") == old.name
+        detail = f"{Path(p).parent.name}/{Path(p).name} · {m.get('lines')} lignes · base {m.get('fusion_base')}"
+    check("Fragment (prise en cours de route) complété par la réception entière : carte de "
+          "toute la hauteur, rangée parmi les cartes", ok, detail)
 
 
 def test_2111(app, root):
@@ -6278,6 +6377,7 @@ def main():
             test_2270,
             test_2271,
             test_2272,
+            test_2273,
             test_scan,
             test_ui,
         )

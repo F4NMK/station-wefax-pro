@@ -87,13 +87,41 @@ def register_blocks(a, b, block=BLOCK, track=TRACK):
     return res
 
 
-def same_chart(blocks):
-    """(oui/non, part des blocs ressemblants, corrélation médiane) — sur les blocs qui ont du contenu."""
-    qs = np.array([b[4] for b in blocks if b[2] is not None])
+PARTIAL_MIN_BLOCKS = 5
+PARTIAL_SHARE = 0.7
+
+
+STRICT_SHARE = 0.75
+
+
+def same_chart(blocks, strict=False):
+    """(oui/non, part des blocs ressemblants, corrélation médiane) — sur les blocs qui ont du contenu.
+
+    2.27.2 — copie partielle (carte prise en cours de route, ou interrompue) : seuls les blocs de la zone
+    commune peuvent se ressembler. Acceptée aussi si au moins PARTIAL_MIN_BLOCKS blocs se ressemblent et
+    qu'ils forment au moins PARTIAL_SHARE de la zone qu'ils couvrent (de leur premier à leur dernier bloc).
+    Deux cartes différentes au même fond n'ont donné que 0 à 1 bloc ressemblant (12/12)."""
+    content = [b for b in blocks if b[2] is not None]
+    qs = np.array([b[4] for b in content])
     if len(qs) < 6:
         return False, 0.0, 0.0
-    share = float(np.mean(qs >= MATCH_Q))
-    return share >= MATCH_SHARE, share, float(np.median(qs))
+    good = qs >= MATCH_Q
+    share = float(np.mean(good))
+    if strict:
+        # carte non rattachée au programme : l'image seule décide, avec une marge plus large
+        return share >= STRICT_SHARE, share, float(np.median(qs))
+    if share >= MATCH_SHARE:
+        return True, share, float(np.median(qs))
+    idx = np.nonzero(good)[0]
+    if len(idx) >= PARTIAL_MIN_BLOCKS:
+        span = good[idx[0] : idx[-1] + 1]
+        # une même carte garde le même écart vertical d'un bloc au suivant ; des ressemblances fortuites
+        # (fond de carte commun) tombent à des écarts quelconques
+        dys = np.array([content[i][2] for i in idx])
+        steady = float(np.mean(np.abs(np.diff(dys)) <= 3)) if len(dys) > 1 else 0.0
+        if float(np.mean(span)) >= PARTIAL_SHARE and steady >= 0.8:
+            return True, float(np.mean(span)), float(np.median(qs[idx[0] : idx[-1] + 1]))
+    return False, share, float(np.median(qs))
 
 
 def align_rows(a, b, blocks):
@@ -165,15 +193,17 @@ def _as_conf(c, shape):
     return c / 255.0 if c.max() > 1.5 else c
 
 
-def fuse(a, b, conf_a=None, conf_b=None, min_q=MATCH_Q):
+def fuse(a, b, conf_a=None, conf_b=None, min_q=MATCH_Q, strict=False):
     """Fusionne la copie b dans la copie a (repère de a). Renvoie None si ce n'est pas la même carte, sinon
-    {"image", "confiance", "bilan"}. Images uint8 « décodées » (avant restauration), confiances 0..255 ou 0..1."""
+    {"image", "confiance", "bilan"}. Images uint8 « décodées » (avant restauration), confiances 0..255 ou 0..1.
+    `strict` : le programme ne permet pas de dire que c'est la même carte ; il faut 75 % de blocs ressemblants
+    et une copie partielle n'est pas acceptée."""
     a = np.asarray(a, np.uint8)
     b = np.asarray(b, np.uint8)
     if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[1] or len(a) < 64 or len(b) < 64:
         return None
     blocks = register_blocks(a, b)
-    ok, share, qmed = same_chart(blocks)
+    ok, share, qmed = same_chart(blocks, strict=strict)
     if not ok:
         return {"image": None, "confiance": None,
                 "bilan": {"meme_carte": False, "blocs_ressemblants_pct": round(100 * share, 1),

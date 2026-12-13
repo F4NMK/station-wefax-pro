@@ -1464,16 +1464,36 @@ class ReceptionMixin:
                 copies = find_copies(job["stem"], job["meta"])
                 if not copies:
                     return
-                img = np.asarray(job["decodee"], np.uint8)
-                conf = job.get("confiance")
-                used, refused = [], []
+                current = {"stem": job["stem"], "meta": job["meta"], "seconde_passe": bool(job.get("seconde_passe")),
+                           "quand": None, "partielle": Path(str(job["stem"])).parent.name == "partielles",
+                           "img": np.asarray(job["decodee"], np.uint8), "conf": job.get("confiance"),
+                           "slope": float(job["slope"])}
+                pieces = [current]
                 for c in copies:
+                    other = load_gray(c["decodee"])
+                    if other is None or other.shape[1] != current["img"].shape[1]:
+                        continue
+                    c = dict(c, img=other, conf=load_gray(c["confiance"]),
+                             slope=float(c["meta"].get("slant_px_per_line") or 0.0))
+                    pieces.append(c)
+                # 2.27.2 — base : la copie la plus complète. Une carte prise en cours de route (ou interrompue)
+                # est ainsi complétée par une réception entière de la même carte, et non l'inverse.
+                base = current
+                longest = max(pieces, key=lambda d: len(d["img"]))
+                if longest is not current and len(longest["img"]) >= 1.2 * len(current["img"]):
+                    base = longest
+                img, conf = base["img"], base["conf"]
+                used, refused = [], []
+                for c in pieces:
+                    if c is base:
+                        continue
                     if getattr(self, "closing", False):
                         return
-                    other = load_gray(c["decodee"])
-                    if other is None or other.shape[1] != img.shape[1]:
-                        continue
-                    res = fuse(img, other, conf, load_gray(c["confiance"]))
+                    other = c["img"]
+                    # le programme dit « même carte » (rediffusion) ou ne dit rien : l'image décide alors seule,
+                    # avec une marge plus large
+                    unsure = (c.get("meme_produit") if c is not current else base.get("meme_produit")) is None
+                    res = fuse(img, other, conf, c["conf"], strict=unsure)
                     if res is None:
                         continue
                     if res["image"] is None:
@@ -1485,23 +1505,33 @@ class ReceptionMixin:
                     if refused:
                         c, b = refused[0]
                         self.log_event(
-                            f"🧩 Pas de fusion : la carte de {c['quand']:%H:%M} UTC ({c['meta'].get('station', '?')}) "
+                            "🧩 Pas de fusion : la carte de "
+                            + (f"{c['quand']:%H:%M} UTC" if c.get("quand") else "cette réception")
+                            + f" ({c['meta'].get('station', '?')}) "
                             f"porte le même code ({job['meta'].get('programme_code')}) mais n'est pas la même carte "
                             f"({b.get('blocs_ressemblants_pct', 0):.0f} % de blocs ressemblants)."
                         )
                     return
-                body = render_body(img, conf, job["slope"], rotation, restore)
-                self.run_on_ui_thread(lambda: self._fusion_done(job, img, conf, body, used))
+                body = render_body(img, conf, base["slope"], rotation, restore)
+                where = None
+                if current["partielle"] and not base.get("partielle"):
+                    where = Path(str(job["stem"])).parent.parent  # carte complétée : parmi les cartes
+                self.run_on_ui_thread(lambda: self._fusion_done(job, img, conf, body, used, base, where))
             except Exception as exc:
                 self.log_event("🧩 Fusion des rediffusions impossible : " + repr(exc))
 
         threading.Thread(target=work, name="fusion_rediffusions", daemon=True).start()
 
-    def _fusion_done(self, job, img, conf, body, used):
+    def _fusion_done(self, job, img, conf, body, used, base=None, where=None):
         try:
             signed = self.signed_chart(body, job["stamp"], job["reason"])
-            stem2 = Path(str(job["stem"]) + "_fusion")
+            stem0 = Path(str(job["stem"]))
+            stem2 = (Path(where) if where else stem0.parent) / (stem0.name + "_fusion")
             meta2 = dict(job["meta"] or {})
+            if base is not None and Path(str(base["stem"])) != stem0:
+                meta2["fusion_base"] = Path(str(base["stem"])).name
+                meta2["lines"] = int(len(img))
+                meta2["slant_px_per_line"] = float(base.get("slope", 0.0))
             meta2.update(
                 {
                     "fusion": [
@@ -1514,7 +1544,8 @@ class ReceptionMixin:
             )
             files, _ = write_chart_files(stem2, img, conf, signed, body.shape[0], "OFF", meta2, on_warning=self.log_event)
             desc = ", ".join(
-                f"{c['quand']:%H:%M} UTC {c['meta'].get('station', '?')}"
+                (f"{c['quand']:%H:%M} UTC" if c.get("quand") else "réception actuelle")
+                + f" {c['meta'].get('station', '?')}"
                 f" ({b.get('lignes_fusionnees', 0)} lignes, {b.get('lignes_meilleures_dans_l_autre_copie', 0)} meilleures)"
                 for c, b in used
             )
