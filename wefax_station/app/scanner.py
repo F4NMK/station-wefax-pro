@@ -42,6 +42,8 @@ RELIEF_GAIN_DB = 6.0  # la sœur doit être meilleure d'au moins 6 dB…
 RELIEF_MIN_DB = 8.0  # … et dépasser 8 dB
 RELIEF_COOLDOWN_S = 240.0
 RELIEF_MAX_PER_CHART = 2
+RELIEF_MIN_P_OPEN = 0.2  # 2.27.6 — sœur prévue fermée : pas essayée (sauf entendue depuis 15 min)
+RELIEF_MAX_SCORE_GAP_DB = 15.0  # 2.27.6 — ni une sœur prévue 15 dB sous la fréquence d'origine
 from wefax_station.dsp.wefax_signature import wefax_signature
 
 
@@ -399,15 +401,41 @@ class ScannerMixin:
         night = hour >= 17 or hour < 7
 
         # 2.26.0 — à défaut de mesure récente, la prévision de propagation classe les sœurs (sinon jour / nuit)
-        pred = {}
+        pred, p_open, origin_score = {}, {}, None
         try:
             from wefax_station.propagation.advisor import current
 
             adv = current()
             if adv is not None:
-                pred = {s["id"]: fc["score_db"] for s, fc in adv.rank(sisters, now_utc)}
+                for s, fc in adv.rank(sisters + [st], now_utc):
+                    pred[s["id"]] = fc["score_db"]
+                    p_open[s["id"]] = fc.get("p_open", 1.0)
+                origin_score = pred.pop(st["id"], None)
+                p_open.pop(st["id"], None)
         except Exception:
-            pred = {}
+            pred, p_open, origin_score = {}, {}, None
+
+        # 2.27.6 — sœurs inutiles écartées. Le 13/12 chez F4NMK, sur 21 relèves en deux jours, une seule réussie :
+        # DDK3 (7 880 kHz) essayé à 04:32, 04:37, 05:29 et 05:33 UTC alors que la prévision le donnait fermé
+        # (probabilité d'ouverture 0,06), et la même sœur réessayée dans la même carte après un échec. Sont
+        # écartées : une sœur déjà essayée sans gain pendant cette carte, et une sœur prévue fermée (probabilité
+        # d'ouverture < 0,2) ou prévue à plus de 15 dB sous la fréquence d'origine (DDH3 à midi, −25,6 dB contre
+        # −2,5 dB pour DDK6), que rien n'a entendue depuis 15 min.
+        failed = getattr(self, "_relief_failed", set())
+
+        def heard_recently(s):
+            e = arb.prop.get(s["id"]) if arb is not None else None
+            return e is not None and e.active and e.age_s() < 900
+
+        def plausible(s):
+            if heard_recently(s):
+                return True
+            if p_open.get(s["id"], 1.0) < RELIEF_MIN_P_OPEN:
+                return False  # prévue fermée
+            # très en dessous de la fréquence d'origine (DDH3 en plein jour : absorption de la couche D)
+            return origin_score is None or pred.get(s["id"], origin_score) >= origin_score - RELIEF_MAX_SCORE_GAP_DB
+
+        sisters = [s for s in sisters if s["id"] not in failed and plausible(s)]
 
         def key(s):
             e = arb.prop.get(s["id"]) if arb is not None else None
@@ -432,6 +460,7 @@ class ScannerMixin:
         gen = getattr(self, "generation", None)
         if getattr(self, "_relief_gen", None) != gen:  # nouvelle carte : compteurs remis à zéro
             self._relief_gen, self._relief_count, self._relief_snr = gen, 0, []
+            self._relief_failed, self._relief_none_logged = set(), False
         snr = float(getattr(self, "current_snr_db", 0.0) or 0.0)
         if probe is not None:
             if probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S:
@@ -461,6 +490,12 @@ class ScannerMixin:
             return None
         cands = self._relief_candidates(st)
         if not cands:
+            if not getattr(self, "_relief_none_logged", False):
+                self._relief_none_logged = True
+                self.log_event(
+                    f"🛟 {st['id']} effondré depuis {int(RELIEF_WINDOW_S)} s, mais aucune autre fréquence n'est "
+                    "ouverte d'après la prévision (ou toutes ont déjà été essayées) : la carte continue ici."
+                )
             return None
         sister = cands[0]
         self._relief_last = now
@@ -513,6 +548,7 @@ class ScannerMixin:
                 f"— la carte continue sur {sister['id']} ({sister['freq']:.1f} kHz)."
             )
             return True
+        self.__dict__.setdefault("_relief_failed", set()).add(sister["id"])
         self.log_event(
             f"🛟 Relève sans gain : {sister['id']} {got:+.1f} dB (il faut {max(RELIEF_MIN_DB, probe['baseline'] + RELIEF_GAIN_DB):+.1f} dB) "
             f"— retour sur {origin['id']} ({origin['freq']:.1f} kHz)."

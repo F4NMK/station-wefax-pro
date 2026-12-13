@@ -6313,6 +6313,46 @@ def test_2275(app, root):
           n == 1 and fixed == txt.replace("1-0049/.", "APPROX."), f"{n} : {fixed}")
 
 
+def test_2276(app, root):
+    """2.27.6 — relève : sœur prévue fermée ou déjà essayée sans gain, écartée."""
+    print("2.27.6 — relève en cours de carte : pas de sœur fermée, pas deux fois la même dans une carte")
+    from datetime import datetime as _dt, timezone as _tz
+
+    import wefax_station.propagation.advisor as ADV
+    from wefax_station.core.stations import WEFAX_STATIONS
+
+    st = {s["id"]: s for s in WEFAX_STATIONS}
+    probs = {"DDK3": 0.06, "DDK6": 0.0, "DDH3": 0.99}
+    scores = {}
+
+    class FakeAdv:
+        def rank(self, stations, when=None, now=None):
+            out = [(s, {"score_db": scores.get(s["id"], -10.0 * (1 - probs.get(s["id"], 1.0))),
+                        "p_open": probs.get(s["id"], 1.0)}) for s in stations]
+            return sorted(out, key=lambda p: -p[1]["score_db"])
+
+    saved_cur, saved_get = ADV.current, app.hybrid_arbiter.prop.__dict__.get("get")
+    saved_failed = getattr(app, "_relief_failed", set())
+    try:
+        ADV.current = lambda: FakeAdv()
+        app.hybrid_arbiter.prop.get = lambda sid: None
+        app._relief_failed = set()
+        night = [s["id"] for s in app._relief_candidates(st["DDH3"], _dt(2026, 12, 13, 4, 32, tzinfo=_tz.utc))]
+        probs.update({"DDK3": 1.0, "DDH3": 1.0, "DDK6": 0.8})
+        scores.update({"DDK6": -2.5, "DDK3": -9.4, "DDH3": -25.6})  # prévision du 13/12 à 10:47
+        day0 = [s["id"] for s in app._relief_candidates(st["DDK6"], _dt(2026, 12, 13, 10, 47, tzinfo=_tz.utc))]
+        app._relief_failed = {"DDK3"}
+        day = [s["id"] for s in app._relief_candidates(st["DDK6"], _dt(2026, 12, 13, 10, 47, tzinfo=_tz.utc))]
+    finally:
+        ADV.current = saved_cur
+        if saved_get is None:
+            app.hybrid_arbiter.prop.__dict__.pop("get", None)
+        app._relief_failed = saved_failed
+    check("Relève : DDK3 et DDK6 prévus fermés à 04:32 ne sont pas essayés ; à 10:47 DDK3 seul (DDH3 absorbé à "
+          "midi) ; une sœur déjà essayée sans gain dans la carte ne l'est pas de nouveau",
+          night == [] and day0 == ["DDK3"] and day == [], f"04:32 {night} · 10:47 {day0} puis {day}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6450,6 +6490,7 @@ def main():
             test_2273,
             test_2274,
             test_2275,
+            test_2276,
             test_scan,
             test_ui,
         )

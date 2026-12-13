@@ -1,3 +1,15 @@
+# Version 2.27.6 (13/12/2026) — relève en cours de carte : seulement vers une fréquence utile
+
+Journaux de F4NMK des 12 et 13/12 : 21 relèves (essai d'une fréquence sœur quand la carte s'effondre), une seule réussie (13:01, DDK3 +13,8 dB). Chaque essai éloigne le poste 12 s de la carte, et l'un d'eux a laissé le P.AMP 2 en place (corrigé en 2.27.5). Les échecs se répartissent ainsi :
+
+- **Sœur prévue fermée.** DDK3 (7 880 kHz) a été essayé à 04:32, 04:37, 05:29 et 05:33 UTC alors que la prévision de propagation lui donnait 6 % de chances d'être ouvert. Ces sœurs sont maintenant écartées (probabilité d'ouverture inférieure à 0,2), sauf si elles ont été entendues depuis 15 min.
+- **Sœur très en dessous de la fréquence d'origine.** C'est le cas de DDH3 à midi : −25,6 dB prévus contre −2,5 dB pour DDK6, à cause de l'absorption de la couche D. Une sœur prévue à plus de 15 dB sous la fréquence d'origine est écartée.
+- **Même sœur réessayée dans la même carte.** Une sœur essayée sans gain n'est plus réessayée avant la carte suivante.
+
+S'il ne reste aucune sœur, le journal l'indique une fois (« 🛟 … aucune autre fréquence n'est ouverte d'après la prévision ») et la carte continue sur sa fréquence.
+
+- Autotest : test_2276 (à 04:32, DDK3 et DDK6 fermés ne sont pas essayés ; à 10:47, DDK3 seul, DDH3 absorbé ; DDK3 déjà essayé, plus rien).
+
 # Version 2.27.5 (13/12/2026) — P.AMP : un cran oublié après une relève redescend ; bulletins RTTY mieux réparés
 
 Signalé par F4NMK le 13/12 à 11:21 UTC : signal très fort, et P.AMP 2. Son écran montre DDK6 (13 882,5 kHz) à S9+20 et un S/N de bande de +7,9 dB seulement.
