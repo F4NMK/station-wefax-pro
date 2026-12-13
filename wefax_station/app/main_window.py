@@ -130,6 +130,7 @@ class StationWefaxApp(
         self.fft_notch_var = tk.BooleanVar(value=True)
         self.tensor_var = tk.BooleanVar(value=True)
         self.adapt_bin_var = tk.BooleanVar(value=False)
+        self.calm_bands_var = tk.BooleanVar(value=False)
         self.dept_overlay_var = tk.BooleanVar(value=False)
         self.operator_callsign_var = tk.StringVar(value="")
         self.stage_badge_widgets = {}

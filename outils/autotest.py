@@ -6243,6 +6243,45 @@ def test_2273(app, root):
           "toute la hauteur, rangée parmi les cartes", ok, detail)
 
 
+def test_2274(app, root):
+    """2.27.3 — réglage à cocher « Affichage calme des bandes noyées »."""
+    print("2.27.3 — affichage calme des bandes noyées (réglage à cocher, désactivé par défaut)")
+    import json
+
+    import cv2
+
+    from wefax_station.dsp import chart_restore as CR
+
+    rng = np.random.default_rng(8)
+    img = np.full((300, 1809), 235, np.uint8)
+    for k in range(40):
+        cv2.putText(img, str(int(rng.integers(980, 1040))), (int(rng.integers(60, 1700)), int(rng.integers(15, 295))),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, 30, 2)
+    noisy = img.astype(np.float32) + rng.normal(0, 4, img.shape)
+    noisy[120:200] += rng.normal(0, 60, (80, 1809))  # bande noyée
+    noisy = np.clip(noisy, 0, 255).astype(np.uint8)
+    default_off = not bool(app.calm_bands_var.get()) and not CR.CALM_BANDS
+    base = CR.restore_chart(noisy)
+    was = bool(app.calm_bands_var.get())
+    try:
+        app.toggle_restoration("calm_bands_var")
+        on = bool(app.calm_bands_var.get()) and CR.CALM_BANDS
+        calm = CR.restore_chart(noisy)
+        cfg = json.loads(Path(app.config_path).read_text(encoding="utf-8"))
+        prefs = next((v for v in cfg.values() if isinstance(v, dict) and "calm_bands" in v), None)
+    finally:
+        if bool(app.calm_bands_var.get()) != was:
+            app.toggle_restoration("calm_bands_var")
+    band_std = (float(np.std(base[130:190].astype(float))), float(np.std(calm[130:190].astype(float))))
+    clean_same = bool(np.array_equal(base[20:100], calm[20:100]))
+    check("Affichage calme : désactivé par défaut ; coché, la bande noyée devient calme (écart-type réduit d'au moins "
+          "30 %) et les lignes lisibles restent identiques ; décoché, retour au rendu habituel",
+          default_off and on and band_std[1] < 0.7 * band_std[0] and clean_same and not CR.CALM_BANDS
+          and prefs is not None and prefs.get("calm_bands") is True,
+          f"défaut désactivé {default_off}, coché {on}, bande {band_std[0]:.0f} → {band_std[1]:.0f}, "
+          f"lignes lisibles identiques {clean_same}, prefs {None if prefs is None else prefs.get('calm_bands', 'absent')}")
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6378,6 +6417,7 @@ def main():
             test_2271,
             test_2272,
             test_2273,
+            test_2274,
             test_scan,
             test_ui,
         )

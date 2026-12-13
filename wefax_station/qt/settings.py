@@ -312,6 +312,9 @@ class SettingsDialog(QDialog):
                            ("Binarisation forte (avancé)", "adapt_bin_var")):
             row.addWidget(toggle(label, getattr(s, var).get(), lambda var=var: self._restoration(var)))
         v.addLayout(row)
+        # 2.27.3 — bandes noyées dans le bruit (cartes de nuit) fondues dans un gris calme
+        v.addWidget(toggle("Affichage calme des bandes noyées dans le bruit (cartes de nuit)",
+                           s.calm_bands_var.get(), lambda: self._restoration("calm_bands_var")))
         row = QHBoxLayout()
         row.addWidget(QLabel("Image affichée :"))
         self.g_disp = QButtonGroup(box)

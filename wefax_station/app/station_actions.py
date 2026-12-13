@@ -541,6 +541,10 @@ class StationActionsMixin:
         opt.set(not opt.get())
         if name == "adapt_bin_var" and opt.get() and float(getattr(self, "current_snr_db", 99.0)) < 10.0:
             self.warn_operator("Binarisation forte activée sur un signal bruité (< 10 dB) : risque de grain noir.")
+        if name == "calm_bands_var":
+            from wefax_station.dsp.chart_restore import set_calm_bands
+
+            set_calm_bands(opt.get())
         if not self.pin_completed:
             self.reprocess_chart()
         self.save_preferences()

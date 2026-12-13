@@ -301,6 +301,11 @@ class OperatorProfileMixin:
                 self.fft_notch_var.set(bool(di.get("fft_notch", True)))
                 self.tensor_var.set(bool(di.get("structure_tensor", True)))
                 self.adapt_bin_var.set(bool(di.get("adaptive_bin", False)))
+                if hasattr(self, "calm_bands_var"):
+                    self.calm_bands_var.set(bool(di.get("calm_bands", False)))
+                    from wefax_station.dsp.chart_restore import set_calm_bands
+
+                    set_calm_bands(self.calm_bands_var.get())
 
                 if "slant_slider" in di:
                     self.set_slant_value(float(di["slant_slider"]))
@@ -383,6 +388,7 @@ class OperatorProfileMixin:
                     "fft_notch": bool(self.fft_notch_var.get()),
                     "structure_tensor": bool(self.tensor_var.get()),
                     "adaptive_bin": bool(self.adapt_bin_var.get()),
+                    "calm_bands": bool(getattr(self, "calm_bands_var", None) is not None and self.calm_bands_var.get()),
                     "slant_slider": float(self.slant_value()),
                     "split_ratio": float(self.split_ratio),
                     "display_mode": self.display_mode,

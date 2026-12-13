@@ -332,9 +332,43 @@ def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, den
         out = np.clip(f, 0, 255).astype(np.uint8)
         if clean and flatten and not gentle:
             out = clean_background(out)
+    if CALM_BANDS and flatten and not binarize:
+        out = calm_noisy_bands(out, a)
     if binarize:
         out = cv2.adaptiveThreshold(out, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 25, 10)
     return out
+
+
+# 2.27.3 — « Affichage calme des bandes noyées » (réglage à cocher, désactivé par défaut). Choix de F4NMK le
+# 13/12 après comparaison sur sa carte DDH3 de 22:11 : dans les bandes où le signal est noyé (bruit par ligne
+# 20 à 30 sur 255, contre 4 à 8 dans les bandes lisibles), le rendu complet trace une grêle noire qui distrait
+# l'œil ; ces lignes sont fondues dans un gris calme (débruitage fort), au prix des rares traits encore
+# visibles. Les lignes lisibles ne sont pas touchées (bruit sous CALM_LO).
+CALM_BANDS = False
+CALM_LO = 14.0
+CALM_SPAN = 12.0
+CALM_MAX = 0.85
+
+
+def set_calm_bands(active):
+    global CALM_BANDS
+    CALM_BANDS = bool(active)
+
+
+def calm_noisy_bands(out_u8, raw_u8):
+    """Fond les lignes noyées dans le bruit (bruit par ligne de l'image décodée > CALM_LO) dans une version
+    fortement débruitée, d'autant plus que le bruit est fort (jusqu'à CALM_MAX)."""
+    raw = np.asarray(raw_u8, np.uint8)
+    out = np.asarray(out_u8, np.uint8)
+    if raw.shape != out.shape or raw.ndim != 2 or len(raw) < 8:
+        return out
+    sg = row_noise_sigma(raw)
+    w = np.clip((sg - CALM_LO) / CALM_SPAN, 0.0, CALM_MAX).astype(np.float32)
+    if float(w.max()) <= 0.0:
+        return out
+    sm = cv2.fastNlMeansDenoising(raw, None, h=55.0, templateWindowSize=7, searchWindowSize=21).astype(np.float32)
+    calm = soft_paper_tone(flatten_paper(sm))
+    return np.clip(out.astype(np.float32) * (1.0 - w[:, None]) + calm * w[:, None], 0, 255).astype(np.uint8)
 
 
 # 2.15.2 — restauration EN DIRECT par bande. L'aperçu était recalculé sur toute la carte reçue toutes les

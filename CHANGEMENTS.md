@@ -1,3 +1,11 @@
+# Version 2.27.3 (13/12/2026) — réglage « Affichage calme des bandes noyées »
+
+Choix de F4NMK le 13/12 au matin, après comparaison sur sa carte DDH3 de 22:11 : un réglage à cocher.
+
+- **Réglages › Image › « Affichage calme des bandes noyées dans le bruit (cartes de nuit) »**, désactivé par défaut et enregistré dans les préférences. Dans les bandes où le signal est noyé (bruit par ligne de l'image décodée au-delà de 14/255, et 20 à 30/255 dans les évanouissements de DDH3, contre 4 à 8 dans les bandes lisibles), le rendu complet trace une grêle noire. Ces lignes sont fondues dans une version fortement débruitée, d'autant plus que le bruit est fort (jusqu'à 85 %). Les lignes lisibles ne sont pas touchées. En contrepartie, les rares traits encore visibles dans ces bandes sont atténués.
+- S'applique partout où la carte est restaurée : affichage en cours, carte archivée, seconde passe, fusion des rediffusions. Sans effet avec la binarisation forte.
+- Autotest : test_2274 (désactivé par défaut ; coché, la bande noyée se calme et les lignes lisibles restent identiques ; préférence enregistrée ; décoché, retour au rendu habituel).
+
 # Version 2.27.2 (13/12/2026) — fusion : identification par le programme, cartes partielles complétées
 
 - **Même code ne veut pas dire même carte — renforcé.** Contrôle de nuit sur les cartes du 12/12 : avec le lissage du recalage, l'analyse 12Z (16:36) et l'analyse 06Z (10:50), même fond et isobares voisines, se ressemblent sur 37,5 % des blocs (seuil : 50 %). Sur leurs 400 premières lignes, une copie partielle passait même le test. La station rattache maintenant chaque carte à sa diffusion d'après le programme (core/chart_copies.product_key) :

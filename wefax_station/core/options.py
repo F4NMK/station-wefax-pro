@@ -35,6 +35,7 @@ LOGIC_OPTIONS = {
     "fft_notch_var": True,
     "tensor_var": True,
     "adapt_bin_var": False,
+    "calm_bands_var": False,
     "qrn_blanker_var": True,
     "apply_usb_offset": True,
     "zone_var": "",
