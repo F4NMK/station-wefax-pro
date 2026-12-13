@@ -388,10 +388,35 @@ class StationWindow(QMainWindow):
         self.set_presentation(prefs.get("presentation", "standard"), save=False)
         return prefs
 
+    # 2.27.4 — bulletin texte en cours : le téléscripteur s'agrandit (capture de F4NMK du 13/12, bulletin
+    # Méditerranée occidentale sur DDK9 : 5 lignes de texte visibles sous une feuille de carte vide qui occupait
+    # l'écran). Au retour aux cartes, le bandeau du bas reprend sa hauteur.
+    TEXT_MODE_SHARE = 0.42
+    _text_layout_saved_h = None
+
+    def text_mode_layout(self, active):
+        """Agrandit (active=True) ou rend sa hauteur (False) au bandeau du bas (journal + téléscripteur)."""
+        dock = self.dock_teleprinter
+        try:
+            if dock.isFloating() or not dock.isVisible():
+                return
+            if active and self._text_layout_saved_h is None:
+                self._text_layout_saved_h = int(dock.height())
+                target = max(self._text_layout_saved_h, int(self.height() * self.TEXT_MODE_SHARE))
+                if target > self._text_layout_saved_h:
+                    self.resizeDocks([dock], [target], Qt.Vertical)
+            elif not active and self._text_layout_saved_h is not None:
+                self.resizeDocks([dock], [self._text_layout_saved_h], Qt.Vertical)
+                self._text_layout_saved_h = None
+        except Exception:
+            self._text_layout_saved_h = None
+
     def save_ui_prefs(self):
         import base64
         import json
 
+        if self._text_layout_saved_h is not None:
+            self.text_mode_layout(False)  # la disposition enregistrée est celle des cartes
         try:
             p = self.ui_prefs_path()
             p.parent.mkdir(parents=True, exist_ok=True)

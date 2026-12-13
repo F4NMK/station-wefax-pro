@@ -1,3 +1,10 @@
+# Version 2.27.4 (13/12/2026) — interface : téléscripteur agrandi pendant un bulletin
+
+Capture de l'écran de F4NMK le 13/12 à 10:28 UTC (2.27.3), pendant le bulletin RTTY Méditerranée occidentale sur DDK9 (copie 100 %) : la feuille de carte, vide, occupait le centre de l'écran, et le téléscripteur ne montrait que 5 lignes du bulletin.
+
+- Pendant un bulletin texte (RTTY / NAVTEX), le bandeau du bas (journal + téléscripteur) s'agrandit à 42 % de la hauteur de la fenêtre. Au retour aux cartes, il reprend sa hauteur. La disposition enregistrée à la fermeture reste celle des cartes. Rien ne change si le téléscripteur est détaché ou masqué.
+- essai_qt : « téléscripteur agrandi pendant un bulletin ».
+
 # Version 2.27.3 (13/12/2026) — réglage « Affichage calme des bandes noyées »
 
 Choix de F4NMK le 13/12 au matin, après comparaison sur sa carte DDH3 de 22:11 : un réglage à cocher.

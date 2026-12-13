@@ -370,6 +370,9 @@ class QtViewMixin:
             arb = getattr(self, "hybrid_arbiter", None)
             rtty = bool(arb is not None and arb.active_pipeline == "RTTY")
             w.bargraphs.dimmed = ("Qualité WEFAX",) if rtty else ("Qualité RTTY",)
+            if rtty != getattr(self, "_text_layout_on", False) and hasattr(w, "text_mode_layout"):
+                self._text_layout_on = rtty
+                w.text_mode_layout(rtty)
             w.bargraphs.set_rows(self.quality_rows())
             st = self.spectrum_state()
             w.spectrum.set_state(st)

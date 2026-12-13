@@ -301,6 +301,26 @@ def exercise_all(st, win, app):
 
     run("prévision de propagation", propagation)
 
+    def text_layout():
+        # 2.27.4 — bulletin texte en cours : le téléscripteur s'agrandit, puis reprend sa hauteur
+        arb = st.hybrid_arbiter
+        saved = arb.active_pipeline
+        h0 = win.dock_teleprinter.height()
+        try:
+            arb.active_pipeline = "RTTY"
+            st.refresh_signal_views()
+            app.processEvents()
+            h1 = win.dock_teleprinter.height()
+            arb.active_pipeline = "WEFAX"
+            st.refresh_signal_views()
+            app.processEvents()
+            h2 = win.dock_teleprinter.height()
+        finally:
+            arb.active_pipeline = saved
+        expect(h1 > h0 + 40 and abs(h2 - h0) <= 6, f"téléscripteur {h0} → {h1} → {h2} px")
+
+    run("téléscripteur agrandi pendant un bulletin", text_layout)
+
     def image_tools():
         n = 400
         st.raw_wefax_img[:n] = st.reference_sim_chart[:n]
