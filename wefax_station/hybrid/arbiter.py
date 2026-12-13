@@ -859,6 +859,10 @@ class HybridModeArbiter:
         # vient. Le 01/12 à 17:11, le contrôle de GYA parti de DDH3 n'a rien trouvé et a laissé le poste sur
         # GYA3 (fréquence par défaut de la famille contrôlée), faible ce soir-là.
         self.app.scan_origin = cur_f if (code == "CONTROLE" and cur_f) else default_freq
+        if code == "CONTROLE" and cur_wf_st is not None and cur_wf_st.get("family") != target_family:
+            stay = self.silent_family_fallback(cur_wf_st.get("family"), target_family, family_stations)
+            if stay is not None:
+                self.app.scan_origin = float(stay["freq"])
         self.app.scan_offset = bool(self.app.apply_usb_offset.get())
         # 2.15.6 — une bande après l'autre, en partant de celle du poste
         from wefax_station.core.band_order import order_by_band
@@ -1557,9 +1561,7 @@ class HybridModeArbiter:
                 if nxt is not None:
                     wait_s = (nxt - now).total_seconds() - self.FAMILY_ARRIVAL_LEAD_S
                     if wait_s > 20:
-                        self.scheduler.last_wefax_recheck = (
-                            mono + wait_s - self.scheduler.WEFAX_SILENCE_RECHECK_S
-                        )
+                        self._defer_recheck(mono, wait_s)
                         self.app.log_event(
                             f"⏳ Contrôle de {fam} reporté à {now + timedelta(seconds=wait_s):%H:%M:%S} UTC : arrivée "
                             f"juste avant la carte de {nxt:%H:%M} pour la recevoir entière."
@@ -1595,6 +1597,18 @@ class HybridModeArbiter:
             self.scheduler.last_wefax_recheck = mono
             if self.app.radio.handshake_ok and self.app.audio_live_connected:
                 self.trigger_targeted_wefax_prescan(fam, "PROGRAMME", "avant la carte", force=True)
+
+    def _defer_recheck(self, mono, wait_s):
+        """2.27.1 — contrôle d'une autre famille repoussé de `wait_s` secondes (arrivée juste avant sa carte).
+        Le report n'est pas un contrôle : la série de contrôles sans résultat n'augmente pas. Le prochain
+        contrôle part quand `recheck_interval()` s'est écoulé depuis `last_wefax_recheck` ; le report doit donc
+        utiliser cet intervalle (8, 16 ou 32 min selon la série), pas les 8 min de base. Nuit du 12 au 13/12
+        chez F4NMK : contrôle de Northwood reporté à 22:58:30, fait à 23:06:36 (8 min trop tard, intervalle de
+        16 min), reporté de nouveau, et ainsi de suite jusqu'à 23:58 : aucune carte de Northwood n'a pu être
+        prise pendant le silence nocturne du DWD (22:12 à 04:30)."""
+        sch = self.scheduler
+        sch.recheck_streak = max(0, int(getattr(sch, "recheck_streak", 0)) - 1)
+        sch.last_wefax_recheck = mono + float(wait_s) - sch.recheck_interval()
 
     def plan_summary(self, n=3, now=None):
         """(ligne « maintenant », ligne « ensuite ») pour l'interface."""
@@ -2239,6 +2253,36 @@ class HybridModeArbiter:
             path.write_text(json.dumps(data[-300:], ensure_ascii=False, indent=0), encoding="utf-8")
         except Exception:
             pass
+
+    TARGET_SLOT_SOON_MIN = 10
+
+    def silent_family_fallback(self, origin_family, target_family, target_stations, now=None):
+        """2.27.1 — contrôle d'une autre famille sans émission reconnue : revenir sur la famille d'origine
+        n'a de sens que si elle émet bientôt. Nuit du 12 au 13/12 chez F4NMK : le DWD n'émet pas de 22:12 à
+        04:30, le contrôle de Northwood (fait 90 s avant sa carte de 00:00, porteuse coupée entre deux cartes)
+        ne trouvait rien et ramenait le poste sur DDH3, muet pour 4 h. Si la famille d'origine n'a aucune carte
+        prévue dans l'heure et la famille contrôlée en a une dans les 10 min, le poste reste sur la famille
+        contrôlée, à la fréquence de sa dernière carte reçue ou à celle conseillée par l'historique et la
+        propagation (quiet_scan_choice). Le retour vers la famille de référence avant ses cartes (GO_FAMILY)
+        n'est pas touché. Renvoie la station retenue ou None."""
+        now = now or datetime.now(timezone.utc)
+        if not origin_family or origin_family == target_family:
+            return None
+        if self._next_family_slot(origin_family, now) is not None:
+            return None  # la famille d'origine émet dans l'heure : on y revient
+        nxt = self._next_family_slot(target_family, now)
+        if nxt is None or (nxt - now).total_seconds() > self.TARGET_SLOT_SOON_MIN * 60:
+            return None
+        ids = [s["id"] for s in target_stations]
+        sid, why = self.quiet_scan_choice(ids)
+        st = next((s for s in target_stations if s["id"] == sid), None)
+        if st is None:
+            return None
+        self.app.log_event(
+            f"🌙 {origin_family} n'a aucune carte prévue dans l'heure : sans émission reconnue, le poste restera sur "
+            f"{target_family} {st['id']} ({st['freq']:.1f} kHz, {why}) pour la carte de {nxt:%H:%M} UTC."
+        )
+        return st
 
     def quiet_scan_choice(self, ids):
         """2.15.9 — contrôle de fréquences sans aucune émission reconnue (porteuse coupée entre deux cartes) :

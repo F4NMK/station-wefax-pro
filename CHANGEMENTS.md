@@ -1,3 +1,11 @@
+# Version 2.27.1 (13/12/2026) — nuit : Northwood vraiment écouté pendant le silence du DWD
+
+Veille de la nuit du 12 au 13/12 chez F4NMK (2.26.4). Le DWD n'émet aucune carte de 22:12 à 04:30. La station est pourtant restée sur DDH3, muet, sans prendre une seule carte de Northwood (GYA), qui émet toute la nuit :
+
+- **Contrôle reporté qui ne partait jamais à l'heure — corrigé.** Pour arriver juste avant une carte de Northwood, le contrôle est reporté (« ⏳ Contrôle de GYA reporté à 22:58:30 »). Le report était calculé avec l'intervalle de base de 8 min, alors que le prochain contrôle attend 16 ou 32 min après une série de contrôles sans résultat. Il partait donc 8 min trop tard (23:06:36 au lieu de 22:58:30), après le début de la carte, puis était reporté de nouveau, à 23:10:30, 23:22:30 et 23:34:30. Chaque report comptait de plus comme un contrôle sans résultat et allongeait l'intervalle. Le report utilise maintenant l'intervalle réel et ne compte plus comme un contrôle (arbiter._defer_recheck).
+- **Retour sur une famille muette — corrigé.** Le seul contrôle fait (23:58:37, 90 s avant la carte de 00:00) ne trouvait aucune émission reconnue : Northwood coupe sa modulation entre deux cartes ; sur GYA2 seule une raie faible à 2 300 Hz, environ 12 dB. Le poste revenait donc sur DDH3, muet pour encore 4 h 30. Désormais, si la famille d'origine n'a aucune carte prévue dans l'heure et que la famille contrôlée en a une dans les 10 min, le poste reste sur la famille contrôlée. La fréquence retenue est celle de sa dernière carte reçue, ou celle conseillée par l'historique et la propagation (« 🌙 DWD n'a aucune carte prévue dans l'heure… »). De jour, ou quand le DWD émet bientôt, rien ne change : le retour du 01/12 à 17:11 (2.16.3) reste valable. Le retour vers la famille de référence avant ses cartes (04:30) n'est pas touché.
+- Autotest : test_2271 (report à l'heure annoncée, pour les intervalles de 8, 16 et 32 min), test_2272 (DWD muet : reste sur Northwood ; DWD dans 30 min ou Northwood dans 25 min : retour).
+
 # Version 2.27.0 (13/12/2026) — fusion des rediffusions : une carte plus lisible à partir de plusieurs réceptions faibles
 
 Demande de F4NMK (12/12 au soir) : les cartes de nuit sur DDH3 sont peu lisibles, à cause de la propagation et de l'installation. Améliorer la lecture aiderait tous les OM dans le même cas.

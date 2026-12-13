@@ -4389,6 +4389,9 @@ def test_2166(app, root):
     try:
         app.continue_scan = lambda: origins.append(app.scan_origin)
         app.set_busy_state = lambda *a, **k: None
+        # 2.27.1 — cas « DWD émet dans l'heure » (le silence nocturne du DWD est vérifié par test_2272) ;
+        # sans cela, le résultat dépendait de l'heure à laquelle l'autotest tourne
+        arb.silent_family_fallback = lambda *a, **k: None
         for code in ("CONTROLE", "AVANT"):
             radio.handshake_ok, app.audio_live_connected = True, True
             app.carrier_scan_active = app.connection_busy = False
@@ -4397,6 +4400,7 @@ def test_2166(app, root):
     finally:
         app.__dict__.pop("continue_scan", None)
         app.__dict__.pop("set_busy_state", None)
+        arb.__dict__.pop("silent_family_fallback", None)
         (radio.handshake_ok, app.audio_live_connected, app.carrier_scan_active, app.connection_busy,
          radio.actual_freq_khz, app.scan_origin, arb.wefax_guard_until_mono, app.scan_candidates,
          app.scan_results) = saved
@@ -6089,6 +6093,57 @@ def test_2270(app, root):
           sum(recs) == 2 and len(recs) == 3, f"{names} → comptées {recs}")
 
 
+def test_2271(app, root):
+    """2.27.1 — contrôle d'une autre famille reporté : il part bien à l'heure annoncée."""
+    print("2.27.1 — contrôle reporté (Northwood la nuit) : départ à l'heure annoncée, quel que soit l'intervalle")
+    arb = app.hybrid_arbiter
+    sch = arb.scheduler
+    saved = (getattr(sch, "recheck_streak", 0), sch.last_wefax_recheck)
+    res = []
+    try:
+        for streak in (1, 2, 6):  # la décision WEFAX_RECHECK vient d'incrémenter la série
+            sch.recheck_streak = streak
+            mono, wait_s = 10_000.0, 950.0
+            arb._defer_recheck(mono, wait_s)
+            fire = sch.last_wefax_recheck + sch.recheck_interval()
+            res.append((streak, sch.recheck_streak, round(fire - mono)))
+    finally:
+        sch.recheck_streak, sch.last_wefax_recheck = saved
+    check("Contrôle reporté : il part exactement à l'heure annoncée (intervalle 8, 16 ou 32 min) et le report ne "
+          "compte pas comme un contrôle sans résultat",
+          all(f == 950 and s2 == s - 1 for s, s2, f in res), str(res))
+
+
+def test_2272(app, root):
+    """2.27.1 — contrôle de Northwood pendant le silence nocturne du DWD : le poste reste sur Northwood."""
+    print("2.27.1 — silence de la famille d'origine : contrôle sans émission reconnue, le poste reste sur l'autre famille")
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.core.stations import WEFAX_STATIONS
+
+    arb = app.hybrid_arbiter
+    gya = [s for s in WEFAX_STATIONS if s.get("family") == "GYA"]
+    now = datetime(2026, 12, 12, 23, 58, 30, tzinfo=timezone.utc)
+    saved = arb.__dict__.get("_next_family_slot")
+    out = {}
+    try:
+        for label, dwd, gy in (("DWD muet, GYA à 00:00", None, 90), ("DWD dans 30 min", 1800, 90),
+                               ("GYA dans 25 min", None, 1500)):
+            arb._next_family_slot = (lambda d, g: (lambda fam, n: None if (d if fam == "DWD" else g) is None
+                                                   else n + timedelta(seconds=(d if fam == "DWD" else g))))(dwd, gy)
+            st = arb.silent_family_fallback("DWD", "GYA", gya, now=now)
+            out[label] = st["id"] if st else None
+    finally:
+        if saved is None:
+            arb.__dict__.pop("_next_family_slot", None)
+        else:
+            arb._next_family_slot = saved
+    ok = out["DWD muet, GYA à 00:00"] in {s["id"] for s in gya} and out["DWD dans 30 min"] is None \
+        and out["GYA dans 25 min"] is None
+    check("Contrôle de Northwood la nuit : sans émission reconnue, le poste reste sur Northwood si le DWD n'émet "
+          "pas dans l'heure (et revient sur le DWD sinon)", ok, str(out))
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6221,6 +6276,8 @@ def main():
             test_2263,
             test_2264,
             test_2270,
+            test_2271,
+            test_2272,
             test_scan,
             test_ui,
         )
