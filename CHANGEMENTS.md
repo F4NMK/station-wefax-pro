@@ -1,3 +1,12 @@
+# Version 2.27.13 (13/12/2026) — relève de nuit : une sœur entendue dans l'heure est essayée
+
+Le 13/12 au soir chez F4NMK, les cartes de nuit sur DDH3 (3 855 kHz) étaient médiocres : glaces de 21:00 à 52,7 % de pixels fiables, contre 60 à 75 % les nuits précédentes, avec un SNR entre 0 et 17 dB. Pendant ces cartes, la relève (2.27.6) refusait DDK3 (7 880 kHz) parce que la prévision le donnait fermé (« MUF 5,0 à 5,6 MHz »). Pourtant DDK3 portait à +38 sur la veille spectrale à 20:35 et donnait 22,8 dB de SNR à 20:47.
+
+- Une station « réellement entendue dans l'heure » n'est plus jugée fermée par la prévision. C'est le cas d'une porteuse « forte » (+20) sur la veille spectrale, d'une émission WEFAX reconnue par un scan ou, pour la relève, d'une carte reçue à 50 % de pixels fiables ou plus. Elle peut alors être essayée en relève pendant une carte, et elle reste possible pour le choix d'une fréquence sans émission.
+- Inchangé : une sœur prévue fermée que rien n'a entendue reste écartée. Les essais inutiles de DDK3 à 04:32–05:33 UTC (2.27.6) ne reviennent pas.
+- Limite : la veille spectrale et la table des mesures sont en mémoire, si bien qu'après un redémarrage de l'appli, l'« entendu dans l'heure » repart de zéro.
+- Autotest : test_2276 complété.
+
 # Version 2.27.12 (13/12/2026) — l'écoute réelle l'emporte sur la prévision
 
 Le 13/12 à 20:50, avec la 2.27.11, le contrôle sans émission a quitté DDK3 (7 880 kHz) pour DDH3 (3 855 kHz) sur la seule prévision (« MUF 5,0 MHz »). Or DDK3 portait : porteuse de repos à +38 sur la veille spectrale à 20:35, fin de carte et STOP reçus à 19:15, SNR 22,8 dB. Sur DDH3, le SNR est tombé à 5,5 dB.

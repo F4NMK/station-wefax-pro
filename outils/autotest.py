@@ -6353,11 +6353,16 @@ def test_2276(app, root):
 
     saved_cur, saved_get = ADV.current, app.hybrid_arbiter.prop.__dict__.get("get")
     saved_failed = getattr(app, "_relief_failed", set())
+    heard = set()
     try:
         ADV.current = lambda: FakeAdv()
         app.hybrid_arbiter.prop.get = lambda sid: None
+        app.hybrid_arbiter.observed_open = lambda sid, max_age_s=None, charts=False: sid in heard
         app._relief_failed = set()
         night = [s["id"] for s in app._relief_candidates(st["DDH3"], _dt(2026, 12, 13, 4, 32, tzinfo=_tz.utc))]
+        heard.add("DDK3")  # 13/12 21:04 : DDK3 prévu fermé mais entendu à +38 dans l'heure
+        evening = [s["id"] for s in app._relief_candidates(st["DDH3"], _dt(2026, 12, 13, 21, 4, tzinfo=_tz.utc))]
+        heard.clear()
         probs.update({"DDK3": 1.0, "DDH3": 1.0, "DDK6": 0.8})
         scores.update({"DDK6": -2.5, "DDK3": -9.4, "DDH3": -25.6})  # prévision du 13/12 à 10:47
         day0 = [s["id"] for s in app._relief_candidates(st["DDK6"], _dt(2026, 12, 13, 10, 47, tzinfo=_tz.utc))]
@@ -6368,9 +6373,12 @@ def test_2276(app, root):
         if saved_get is None:
             app.hybrid_arbiter.prop.__dict__.pop("get", None)
         app._relief_failed = saved_failed
+        app.hybrid_arbiter.__dict__.pop("observed_open", None)
     check("Relève : DDK3 et DDK6 prévus fermés à 04:32 ne sont pas essayés ; à 10:47 DDK3 seul (DDH3 absorbé à "
           "midi) ; une sœur déjà essayée sans gain dans la carte ne l'est pas de nouveau",
           night == [] and day0 == ["DDK3"] and day == [], f"04:32 {night} · 10:47 {day0} puis {day}")
+    check("Relève (2.27.13) : une sœur prévue fermée mais entendue dans l'heure est essayée (DDK3 le 13/12 à 21:04)",
+          evening == ["DDK3"], str(evening))
 
 
 def test_2277(app, root):

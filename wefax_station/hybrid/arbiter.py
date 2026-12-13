@@ -1978,11 +1978,33 @@ class HybridModeArbiter:
             return False
         # l'observation l'emporte sur le modèle : le 13/12 au soir, DDK3 (7 880 kHz) prévu fermé (MUF 5,0 MHz)
         # portait à +38 sur le spectre et a donné 17 à 23 dB de SNR
+        return not self.observed_open(sid)
+
+    OBSERVED_OPEN_S = 3600
+
+    def observed_open(self, sid, max_age_s=None, charts=False):
+        """2.27.13 — station réellement entendue dans l'heure : porteuse « forte » (+20) sur la veille spectrale,
+        émission WEFAX reconnue par un scan, ou (charts=True) carte reçue à 50 % de pixels fiables au moins.
+        La prévision de propagation peut se tromper d'une bande entière (13/12 au soir : « MUF 5,0 MHz » alors que
+        7 880 kHz portait) ; ce qui a été entendu prime."""
+        max_age_s = self.OBSERVED_OPEN_S if max_age_s is None else max_age_s
         try:
-            peak = self.app.spectral_peak(sid, max_age_s=900) if hasattr(self.app, "spectral_peak") else None
+            peak = self.app.spectral_peak(sid, max_age_s=max_age_s) if hasattr(self.app, "spectral_peak") else None
         except Exception:
             peak = None
-        return not (peak is not None and peak >= 20.0)
+        if peak is not None and peak >= 20.0:
+            return True
+        e = self.prop.get(sid) if getattr(self, "prop", None) is not None else None
+        if e is not None and e.active and e.age_s() <= max_age_s:
+            return True
+        if charts:
+            try:
+                for c in self.recent_charts(hours=max_age_s / 3600.0):
+                    if c.get("station") == sid and float(c.get("rel") or 0) >= 50.0:
+                        return True
+            except Exception:
+                pass
+        return False
 
     def _chart_reliable_pct(self):
         """2.11.0 — % de lignes fiables de la carte en cours (None avant 2 min de tracé)."""

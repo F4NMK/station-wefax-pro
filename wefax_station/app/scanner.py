@@ -495,6 +495,14 @@ class ScannerMixin:
         def plausible(s):
             if heard_recently(s):
                 return True
+            # 2.27.13 — entendue dans l'heure (porteuse forte, scan, carte) : essayée même si la prévision la dit
+            # fermée. Le 13/12 de 21:04 à 21:16, DDH3 s'effondrait (SNR 0 à 9 dB) et la relève refusait DDK3,
+            # « prévu fermé », alors qu'il portait à +38 à 20:35 avec 22,8 dB de SNR à 20:47
+            try:
+                if arb is not None and arb.observed_open(s["id"], charts=True):
+                    return True
+            except Exception:
+                pass
             if p_open.get(s["id"], 1.0) < RELIEF_MIN_P_OPEN:
                 return False  # prévue fermée
             # très en dessous de la fréquence d'origine (DDH3 en plein jour : absorption de la couche D)
