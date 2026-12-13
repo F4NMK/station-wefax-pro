@@ -4670,6 +4670,26 @@ def test_2190(app, root):
         day = arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=12))
         check("Mesures toutes faibles : la nuit la fréquence la plus basse (DDK2), le jour la plus haute (DDK9)",
               night == "DDK2" and day == "DDK9", f"nuit {night} · jour {day}")
+        import wefax_station.propagation.advisor as _adv
+
+        saved_cur = _adv.current
+        try:
+            _adv.current = lambda: None
+            arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=23))
+            why_hour = getattr(arb, "_weak_pick_why", "")
+            saved_fp = arb.__dict__.get("forecast_pick")
+            arb.forecast_pick = lambda ids, when=None, margin_db=3.0: ("DDH7", "prévision de propagation : DDH7 ouvert")
+            pick_fc = arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=17))
+            why_fc = getattr(arb, "_weak_pick_why", "")
+        finally:
+            _adv.current = saved_cur
+            if saved_fp is None:
+                arb.__dict__.pop("forecast_pick", None)
+            else:
+                arb.forecast_pick = saved_fp
+        check("Bulletin RTTY, mesures toutes faibles : le journal donne la vraie raison du choix (prévision ou règle "
+              "jour / nuit)", "selon l'heure" in why_hour and pick_fc == "DDH7" and "prévision" in why_fc,
+              f"{why_hour} | {pick_fc} : {why_fc}")
     try:
         from wefax_station.qt.ham_panel import qrg_text
     except Exception as exc:  # PySide6 absent : la version Tkinter reste testée

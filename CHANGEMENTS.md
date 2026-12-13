@@ -1,3 +1,8 @@
+# Version 2.27.10 (13/12/2026) — bulletin RTTY : la vraie raison du choix de fréquence
+
+- Le 13/12 à 17:14, pour l'avis aux navigateurs de 17:15, le journal disait « DDH7 : … fréquence choisie selon l'heure (nuit : la plus basse) ». En réalité, DDH7 (7 646 kHz) avait été retenu par la prévision de propagation : la règle jour / nuit aurait donné DDK2 (4 583 kHz). Le journal donne maintenant la raison réelle : la prévision et son détail, ou la règle jour / nuit quand la prévision ne départage pas.
+- À observer : le 13/12, 7 880 kHz et 7 646 kHz se sont tus vers 16:40 UTC chez F4NMK, alors que le modèle les donnait encore ouverts à 17:15 (probabilité 0,95). La veille, le 12/12, ces deux fréquences s'entendaient encore à 17:18 UTC : le modèle n'est pas changé, ce point sera vérifié sur les soirées suivantes.
+
 # Version 2.27.9 (13/12/2026) — journal du préampli automatique fidèle au plafond de bande
 
 - Sous 10 MHz, le préampli automatique ne dépasse jamais P.AMP 1 : c'est le plafond de bande, en place depuis la version 2.18.0. Le journal annonçait pourtant « Fading … → essai P.AMP 2 » (cinq fois le 13/12 sur 7 880 kHz) sans que ce réglage soit jamais envoyé au poste. La ligne dit désormais « Fading … → P.AMP 2 non essayé (plafond P.AMP 1 sur cette bande, réglage actuel P.AMP 1) ». Le comportement du poste ne change pas.

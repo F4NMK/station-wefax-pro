@@ -1791,9 +1791,11 @@ class HybridModeArbiter:
         self._item_chars_start = len(self.rtty_raw_buffer or "")
         self._reset_rtty_tracking()
         if weak_pick is not None:
+            # 2.27.10 — la raison dite est celle du choix réel : le 13/12 à 17:14, DDH7 venait de la prévision de
+            # propagation, pas de la règle jour / nuit qu'annonçait le journal
+            why = getattr(self, "_weak_pick_why", "") or "fréquence choisie selon l'heure"
             self.switch_to_rtty_pipeline(self._rtty_station(weak_pick), reason=f"{reason} — {weak_pick} : "
-                                         "toutes les mesures sont faibles, fréquence choisie selon l'heure (nuit : la "
-                                         "plus basse ; jour : la plus haute)")
+                                         f"toutes les mesures sont faibles, {why}")
             self._reset_rtty_tracking()
             return
         if item.is_navtex:
@@ -1834,10 +1836,12 @@ class HybridModeArbiter:
             return None
         fp = self.forecast_pick([s["id"] for s in stations], now, margin_db=0.0)  # 2.26.0
         if fp is not None:
+            self._weak_pick_why = fp[1]
             return fp[0]
         hour = (now or datetime.now(timezone.utc)).hour
         night = hour >= 17 or hour < 7
         pick = min(stations, key=lambda s: s["freq"]) if night else max(stations, key=lambda s: s["freq"])
+        self._weak_pick_why = "fréquence choisie selon l'heure (nuit : la plus basse ; jour : la plus haute)"
         return pick["id"]
 
     WEAK_BULLETIN_CHART_GAP_S = 6 * 60
