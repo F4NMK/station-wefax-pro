@@ -232,7 +232,12 @@ def fuse(a, b, conf_a=None, conf_b=None, min_q=MATCH_Q, strict=False):
     wb = (0.15 + cbw) / (sb[:, None] ** 2 + 9.0)
     wb[~use] = 0.0
     fused = (wa * af + wb * bw) / (wa + wb)
-    conf = np.maximum(ca, np.where(use[:, None], cbw, 0.0))
+    # 2.27.8 — la confiance de l'autre copie ne compte qu'à proportion de sa part dans le pixel fusionné.
+    # Avant : max(ca, cb), même là où l'autre copie, plus bruitée, ne pèse presque rien. Le 13/12 (rediffusion de
+    # 12:36 avec la carte de 11:01) : 87.8 % de pixels fiables annoncés, 81.8 % avec ce calcul, image identique
+    # à 1 % des pixels près.
+    share_b = wb / (wa + wb)
+    conf = np.clip(ca + (1.0 - ca) * cbw * share_b, 0.0, 1.0)
     gain_rows = int(use.sum())
     better_rows = int(np.sum(use & (sb < sa)))
     bilan = {

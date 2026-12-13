@@ -1,3 +1,9 @@
+# Version 2.27.8 (13/12/2026) — fusion des rediffusions : indice de fiabilité honnête
+
+Première fusion réelle chez F4NMK le 13/12 : rediffusion de 12:36 (DDK3, analyse de surface de 10:50) combinée avec la réception de 11:01 (DDK6). 1 140 lignes recalées sur 1 295, corrélation médiane 0,74. La partie basse de la carte, délavée sur la copie de 12:36, est complétée.
+
+- Le pourcentage de « pixels fiables » de la carte fusionnée prenait, pour chaque pixel, la meilleure confiance des deux copies, même là où l'autre copie, plus bruitée (bruit 10,4 contre 3,3), ne pèse presque rien dans l'image. Il annonçait 87,8 %. La confiance de l'autre copie compte désormais à proportion de sa part dans chaque pixel : 81,8 % sur la même carte (copie seule : 70,6 %). L'image fusionnée change sur 1 % des pixels, sans différence visible.
+
 # Version 2.27.7 (13/12/2026) — fréquences sœurs : départagées par les cartes reçues
 
 Question de F4NMK le 13/12 : « bizarre de rester en pleine journée sur 7 880 kHz ? ». Ses cartes du jour :
