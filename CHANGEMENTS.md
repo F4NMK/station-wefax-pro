@@ -1,3 +1,8 @@
+# Version 2.27.9 (13/12/2026) — journal du préampli automatique fidèle au plafond de bande
+
+- Sous 10 MHz, le préampli automatique ne dépasse jamais P.AMP 1 : c'est le plafond de bande, en place depuis la version 2.18.0. Le journal annonçait pourtant « Fading … → essai P.AMP 2 » (cinq fois le 13/12 sur 7 880 kHz) sans que ce réglage soit jamais envoyé au poste. La ligne dit désormais « Fading … → P.AMP 2 non essayé (plafond P.AMP 1 sur cette bande, réglage actuel P.AMP 1) ». Le comportement du poste ne change pas.
+- Bilan de l'après-midi du 13/12 : six rediffusions DWD fusionnées avec la bonne copie d'origine. Les cartes de 14:44 et 15:04 (programme d'émission) ont 80 à 82 % de pixels fiables, celle de 15:19 (glaces de l'Atlantique Nord-Ouest) 72 %. Quatre bulletins RTTY DDK9 ont été archivés avec une fiabilité de 86 à 100 %. Redémarrage en 2.27.8 à 16:28 sans erreur.
+
 # Version 2.27.8 (13/12/2026) — fusion des rediffusions : indice de fiabilité honnête
 
 Première fusion réelle chez F4NMK le 13/12 : rediffusion de 12:36 (DDK3, analyse de surface de 10:50) combinée avec la réception de 11:01 (DDK6). 1 140 lignes recalées sur 1 295, corrélation médiane 0,74. La partie basse de la carte, délavée sur la copie de 12:36, est complétée.

@@ -820,7 +820,13 @@ class RadioLinkMixin:
         # 2.9.3 — le 19/11 après 07:21, le P.AMP changeait sans aucune ligne au journal : la liste des
         # événements, plafonnée à 20, gardait la même longueur et « events[n:] » était toujours vide
         n_new = min(len(ap.events), max(0, getattr(ap, "events_total", 0) - n_tot))
+        cap_now = self._preamp_ceiling()
         for _, txt in (ap.events[-n_new:] if n_new else []):
+            # 2.27.9 — sous le plafond de bande, « essai P.AMP 2 » n'est jamais appliqué : le 13/12 sur 7 880 kHz,
+            # le journal l'annonçait cinq fois sans qu'aucun « P.AMP demandé=2 » ne suive
+            if target is not None and target > cap_now and f"essai P.AMP {target}" in txt:
+                txt = (txt.replace(f"essai P.AMP {target}", f"P.AMP {target} non essayé")
+                       + f" (plafond P.AMP {cap_now} sur cette bande, réglage actuel P.AMP {int(self.radio.actual_preamp)})")
             self.log_event(f"📶 [P.AMP auto {mode}] {txt}")
         # 2.18.0 — plafond par bande : sous 10 MHz le bruit de bande (atmosphérique, industriel) dépasse de loin le
         # bruit propre du récepteur ; le préampli n'y ajoute que de l'intermodulation (bande de radiodiffusion 75 m

@@ -6397,6 +6397,57 @@ def test_2277(app, root):
           "de 8 points) ; une structure WEFAX reconnue reste décisive", ok, str(out)[:400])
 
 
+def test_2279(app, root):
+    """2.27.9 — journal du P.AMP automatique : un essai au-dessus du plafond de bande n'est pas annoncé comme fait."""
+    print("2.27.9 — « essai P.AMP 2 » non annoncé sous le plafond de bande (7 880 kHz)")
+    from wefax_station.radio.auto_preamp import AutoPreamp
+
+    r = app.radio
+    logs, sets = [], []
+    names = ("auto_preamp", "_ap_freq", "_auto_preamp_snr", "_auto_rf_gain_tick", "show_radio_controls", "log_event")
+    saved_app = {n: app.__dict__[n] for n in names if n in app.__dict__}
+    saved_r = (r.actual_freq_khz, r.s_meter_raw, r.actual_preamp, r.__dict__.get("set_preamp"))
+    out = {}
+    try:
+        for freq, cur in ((7880.0, 1), (13882.5, 1)):
+            logs.clear(); sets.clear()
+            ap = AutoPreamp()
+            ap.set_mode("WEFAX")
+
+            def fake_step(now, snr, level, s_raw=0, ovf=False, chart_active=False, ap=ap):
+                ap.expected_level = level
+                return ap._act(now, 2, "Fading : SNR 14.8 dB, référence 20.0 dB → essai P.AMP 2")
+
+            ap.step = fake_step
+            app.auto_preamp, app._ap_freq = ap, round(freq, 1)
+            app._ap_profile_epoch = getattr(r, "app_profile_epoch", 0)
+            app._auto_preamp_snr = lambda mode: 14.8
+            app._auto_rf_gain_tick = lambda *a, **k: None
+            app.show_radio_controls = lambda *a, **k: None
+            app.log_event = lambda msg, *a, **k: logs.append(str(msg))
+            r.actual_freq_khz, r.s_meter_raw, r.actual_preamp = freq, 100, cur
+            r.set_preamp = lambda lvl: sets.append(lvl)
+            app._auto_preamp_tick("WEFAX")
+            out[freq] = ([m for m in logs if "P.AMP auto WEFAX" in m], list(sets))
+    finally:
+        for n in names:
+            if n in saved_app:
+                app.__dict__[n] = saved_app[n]
+            else:
+                app.__dict__.pop(n, None)
+        r.actual_freq_khz, r.s_meter_raw, r.actual_preamp = saved_r[:3]
+        if saved_r[3] is None:
+            r.__dict__.pop("set_preamp", None)
+        else:
+            r.set_preamp = saved_r[3]
+    low, high = out[7880.0], out[13882.5]
+    ok = (low[1] == [] and low[0] and "non essayé" in low[0][0] and "plafond P.AMP 1" in low[0][0]
+          and "essai P.AMP 2" not in low[0][0]
+          and high[1] == [2] and high[0] and "essai P.AMP 2" in high[0][0])
+    check("P.AMP auto : sur 7 880 kHz le journal dit « P.AMP 2 non essayé (plafond P.AMP 1) » et rien n'est envoyé ; "
+          "sur 13 882,5 kHz l'essai P.AMP 2 est fait et annoncé", ok, str(out)[:400])
+
+
 def test_2111(app, root):
     print("2.11.1 — choix opérateur : l'automatisme continue de décider (nuit du 24/11)")
     arb = app.hybrid_arbiter
@@ -6536,6 +6587,7 @@ def main():
             test_2275,
             test_2276,
             test_2277,
+            test_2279,
             test_scan,
             test_ui,
         )
