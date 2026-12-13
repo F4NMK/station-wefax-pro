@@ -1,3 +1,12 @@
+# Version 2.27.12 (13/12/2026) — l'écoute réelle l'emporte sur la prévision
+
+Le 13/12 à 20:50, avec la 2.27.11, le contrôle sans émission a quitté DDK3 (7 880 kHz) pour DDH3 (3 855 kHz) sur la seule prévision (« MUF 5,0 MHz »). Or DDK3 portait : porteuse de repos à +38 sur la veille spectrale à 20:35, fin de carte et STOP reçus à 19:15, SNR 22,8 dB. Sur DDH3, le SNR est tombé à 5,5 dB.
+
+- Scan sans aucune émission reconnue : la fréquence de départ est gardée si sa porteuse a été vue « forte » (+20 ou plus) sur la veille spectrale dans les 15 dernières minutes. Journal : « SCAN_QUIET … DDK3 gardé, porteuse vue forte … ». La veille garde pour cela l'historique d'une heure de chaque station, car le fading fait varier une même porteuse de +8 à +38 d'un balayage à l'autre.
+- Une station n'est plus jugée « fermée » par la prévision si elle a été vue forte sur le spectre dans les 15 dernières minutes.
+- Bandeau « Ensuite : » : la station indiquée pour une carte à venir n'est plus une station prévue fermée (« 21:00 glaces [DDK6] » affiché le 13/12 à 20:55).
+- Autotest : test_2280 complété.
+
 # Version 2.27.11 (13/12/2026) — scan sans émission : plus de retour aveugle sur 13 882,5 kHz la nuit
 
 Soirée du 13/12 chez F4NMK : à 17:58, avant la carte DWD de 18:00, puis au redémarrage de 18:12, aucune des trois fréquences du DWD n'émettait. Les deux fois, le poste est allé sur DDK6 (13 882,5 kHz), fermé la nuit. À 18:04, le programme observé a même noté le créneau de 18:00 « muet » alors que le poste écoutait une fréquence fermée.

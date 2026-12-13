@@ -100,11 +100,14 @@ class SpectralWatchMixin:
         now = time.time() if now is None else now
         res = scope.analyze_sweep(sweep["points"], sweep["center_hz"], sweep["span_hz"], self._spectral_stations())
         seen = getattr(self, "spectral_seen", {})
+        hist = self.__dict__.setdefault("spectral_hist", {})
         changes = []
         for sid, r in res.items():
             old = seen.get(sid)
             r = dict(r, ts=now, center_khz=sweep["center_hz"] / 1000.0)
             seen[sid] = r
+            h = [x for x in hist.get(sid, []) if now - x[0] <= 3600] + [(now, float(r.get("contrast", 0.0)))]
+            hist[sid] = h[-60:]
             if old is None or old["label"] != r["label"]:
                 changes.append(sid)
         self.spectral_seen = seen
@@ -128,6 +131,14 @@ class SpectralWatchMixin:
         if r is None or now - r["ts"] > max_age_s:
             return None
         return r
+
+    def spectral_peak(self, sid, max_age_s=900, now=None):
+        """2.27.11 — plus fort contraste vu sur le spectre pour `sid` dans les `max_age_s` dernières secondes (None
+        si la station n'a pas été dans la fenêtre du spectre). Le fading fait varier une même porteuse de +8 à +38
+        d'un balayage à l'autre : le pic dit si la station porte, la dernière mesure non."""
+        now = time.time() if now is None else now
+        vals = [c for ts, c in (getattr(self, "spectral_hist", {}) or {}).get(sid, []) if now - ts <= max_age_s]
+        return max(vals) if vals else None
 
     def spectral_best(self, ids, max_age_s=300, min_contrast=10, now=None):
         """Station la plus forte vue récemment sur le spectre parmi `ids`, ou None."""

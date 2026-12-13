@@ -367,6 +367,9 @@ class ScannerMixin:
         top = max(sisters, key=lambda r: levels[r[1]["id"]])
         return top if levels[top[1]["id"]] >= ref + SISTER_MARGIN_DB else None
 
+    QUIET_KEEP_PEAK_DB = 20.0  # « fort » sur la veille spectrale
+    QUIET_KEEP_PEAK_AGE_S = 900
+
     # ------------------------------------------------- 2.27.7 : sœur choisie d'après les cartes reçues
     HISTORY_HOURS = 2.5
     HISTORY_MARGIN = 8.0  # points de « pixels fiables » d'avance exigés
@@ -695,6 +698,24 @@ class ScannerMixin:
             origin = next((s for s in WEFAX_STATIONS if abs(float(s["freq"]) - float(self.scan_origin or 0)) < 0.5), None)
             fam = origin.get("family") if origin else None
             quiet_rows = [r for r in self.scan_results if fam and r[1].get("family") == fam]
+            peak = None
+            if origin is not None and hasattr(self, "spectral_peak"):
+                try:
+                    peak = self.spectral_peak(origin["id"], max_age_s=self.QUIET_KEEP_PEAK_AGE_S)
+                except Exception:
+                    peak = None
+            if quiet_rows and peak is not None and peak >= self.QUIET_KEEP_PEAK_DB:
+                # la fréquence de départ porte (porteuse vue forte sur le spectre) : on y reste. Le 13/12 à 20:50,
+                # DDK3 (7 880 kHz, porteuse à +38) a été quitté pour DDH3 sur la seule prévision (MUF 5,0 MHz) :
+                # SNR 22,8 dB sur DDK3, 5,5 dB sur DDH3
+                row = next((r for r in quiet_rows if r[1]["id"] == origin["id"]), None)
+                if row is not None:
+                    self.log_event(
+                        f"SCAN_QUIET aucune émission reconnue : {origin['id']} gardé, porteuse vue forte sur le spectre "
+                        f"dans les {self.QUIET_KEEP_PEAK_AGE_S // 60} dernières minutes ({peak:+.0f})"
+                    )
+                    best = row
+                    quiet_rows = []
             if quiet_rows:
                 try:
                     sid, why = arb.quiet_scan_choice([r[1]["id"] for r in quiet_rows])

@@ -1742,7 +1742,9 @@ class HybridModeArbiter:
             prop = getattr(self, "prop", None)
             if prop is not None and fam:
                 ids = [s["id"] for s in get_wefax_stations_by_family(fam)]
-                best_st = prop.best(ids, max_age_s=3600) or primary_station_id(fam)
+                # 2.27.11 — pas de station prévue fermée dans le bandeau (« 21:00 glaces [DDK6] » le 13/12 à 20:55)
+                open_ids = [i for i in ids if not self._forecast_closed(i)] or ids
+                best_st = prop.best(open_ids, max_age_s=3600) or primary_station_id(fam)
             else:
                 best_st = primary_station_id(fam) if fam else ""
             st_suffix = f" [{best_st}]" if best_st else ""
@@ -1972,7 +1974,15 @@ class HybridModeArbiter:
             fc = adv.forecast(st, now) if (adv is not None and st is not None) else None
         except Exception:
             return False
-        return fc is not None and float(fc.get("p_open", 1.0)) < self.SPECTRAL_MIN_P_OPEN
+        if fc is None or float(fc.get("p_open", 1.0)) >= self.SPECTRAL_MIN_P_OPEN:
+            return False
+        # l'observation l'emporte sur le modèle : le 13/12 au soir, DDK3 (7 880 kHz) prévu fermé (MUF 5,0 MHz)
+        # portait à +38 sur le spectre et a donné 17 à 23 dB de SNR
+        try:
+            peak = self.app.spectral_peak(sid, max_age_s=900) if hasattr(self.app, "spectral_peak") else None
+        except Exception:
+            peak = None
+        return not (peak is not None and peak >= 20.0)
 
     def _chart_reliable_pct(self):
         """2.11.0 — % de lignes fiables de la carte en cours (None avant 2 min de tracé)."""

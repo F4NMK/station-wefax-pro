@@ -6479,7 +6479,7 @@ def test_2280(app, root):
     st = {s["id"]: s for s in WEFAX_STATIONS}
     inf = float("-inf")
     names_app, names_arb = ("_prepare_rf",), ("quiet_scan_choice", "_forecast_closed")
-    saved = (getattr(app, "scan_results", []), getattr(app, "_scan_signal_ranks", {}), app.scan_origin)
+    saved = (getattr(app, "scan_results", []), getattr(app, "_scan_signal_ranks", {}), getattr(app, "scan_origin", 0.0))
     out = {}
 
     def run(rows, origin, quiet):
@@ -6508,6 +6508,13 @@ def test_2280(app, root):
         # contrôle de Northwood depuis le DWD sans résultat : retour sur la famille de départ, inchangé
         gya = [(inf, st["GYA3"]), (inf, st["GYA2"])]
         out["GYA rien, départ DDH3"] = run(gya, 3855.0, lambda ids: ("GYA2", "ne doit pas servir"))
+        # 13/12 20:50 : départ DDK3, porteuse vue à +38 sur le spectre 15 min plus tôt → DDK3 gardé
+        now_s = _t.time()
+        app.__dict__["spectral_hist"] = {"DDK3": [(now_s - 840, 38.0), (now_s - 60, 16.0)], "DDK6": [(now_s - 60, 14.0)]}
+        out["DWD rien, départ DDK3 fort"] = run(dwd, 7880.0, lambda ids: ("DDH3", "prévision : DDH3 ouverte"))
+        app.__dict__["spectral_hist"] = {"DDK3": [(now_s - 1200, 38.0), (now_s - 60, 9.0)]}
+        out["DWD rien, départ DDK3 faible"] = run(dwd, 7880.0, lambda ids: ("DDH3", "prévision : DDH3 ouverte"))
+        app.__dict__.pop("spectral_hist", None)
     finally:
         app.scan_results, app._scan_signal_ranks, app.scan_origin = saved
         for obj, name in [(app.radio, "set_wefax_frequency")] + [(app, n) for n in names_app] + [(arb, n) for n in names_arb]:
@@ -6522,6 +6529,10 @@ def test_2280(app, root):
           "fréquence de départ",
           "target_khz=3855.0" in a[0] and "SCAN_QUIET" in a[1] and a[2] is None
           and "target_khz=3855.0" in b[0] and not b[1], str(out)[:420])
+    c, d = out["DWD rien, départ DDK3 fort"], out["DWD rien, départ DDK3 faible"]
+    check("Fréquence de départ qui porte (porteuse « fort » sur le spectre dans les 15 min) : gardée malgré une "
+          "prévision contraire (DDK3 le 13/12 à 20:50) ; pic trop ancien : choix habituel",
+          "target_khz=7880.0" in c[0] and "gardé" in c[1] and "target_khz=3855.0" in d[0], f"{c[:2]} | {d[:2]}")
     # pic de bruit sur le spectre : ignoré sur une fréquence prévue fermée
     saved_sb = app.__dict__.get("spectral_best")
     try:
