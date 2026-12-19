@@ -1,3 +1,20 @@
+# Version 2.32.5 (20/12/2026, audit de nuit n°1) — P.AMP auto : plus d'essai à la baisse pendant une carte ou un bulletin
+
+Audit des journaux de F4NMK, de 21:45 à 23:30 UTC (2.32.2 toujours en service : la 2.32.4 n'était pas encore installée).
+
+- **P.AMP automatique.** Quand le signal est stable, l'automatisme essaie le cran inférieur : c'est une exploration, qui peut attendre. Il le faisait pourtant en pleine réception :
+  - le 19/12 à 18:10, en pleine carte DDH3 : P.AMP 0, SNR −4 dB pendant environ 25 s ;
+  - à 23:21, en plein bulletin DDK2 : −8,9 dB, caractères perdus ;
+  - à 21:08 : « descente refusée », après un essai déjà perdant.
+
+  Cet essai se fait désormais seulement entre deux cartes ou bulletins. En RTTY, un bulletin compte comme en cours tant que du texte est arrivé dans les 20 dernières secondes. Les réactions au fading (cran supérieur, retour) ne changent pas.
+- Constaté sans être une anomalie du logiciel :
+  - cartes DDH3 de 22:00 (complète) et GYA2 de 23:12 (prise en cours de route, signal faible) archivées ;
+  - bulletins DDK9 de 21:55 et 22:15 archivés ;
+  - bulletin DDK2 de 23:15 interrompu par la carte GYA de 23:24 (règle « cartes prioritaires ») et non archivé ; avec la 2.32.3, la partie reçue l'aurait été si son texte avait été un bulletin ;
+  - ni gel ni perte audio, mémoire stable (≈ 260 Mo).
+- Autotest : test_v2312 (10 vérifications), P.AMP automatique (72 vérifications) conformes.
+
 # Version 2.32.4 (19/12/2026) — mise à jour automatique (option)
 
 - **Aide › « Mise à jour automatique »**, demandée par F4NMK le 19/12 : « la nuit je dors ». L'option est désactivée par défaut et mémorisée dans `configuration/mise_a_jour.json`. Quand elle est cochée, chaque nouvelle version publiée sur GitHub est programmée sans question, puis installée avec les mêmes règles que la mise à jour à la main : jamais pendant une carte, une seconde passe, un bulletin, une session Winlink ou une veille APRS, ni à moins de 4 min d'une carte prévue. La station redémarre ensuite seule. Un fichier du programme modifié à la main l'empêche, et le journal le dit une fois.

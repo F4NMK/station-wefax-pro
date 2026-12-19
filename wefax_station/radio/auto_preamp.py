@@ -312,9 +312,13 @@ class AutoPreamp:
                 self.recovered_since = None
 
         # ---- 2.15.4 : signal stable au cran de base → essai du cran inférieur ----
+        # 2.32.5 — cet essai n'est qu'une exploration : jamais pendant une carte ou un bulletin texte. Le 19/12, P.AMP 0
+        # essayé en pleine carte DDH3 (18:10, SNR −4 dB pendant 25 s) et en plein bulletin DDK2 (23:21, −8,9 dB) :
+        # autant de lignes et de caractères perdus pour une économie de préampli qui peut attendre le prochain trou.
         if (
             level == self.base_level
             and level > 0
+            and not chart_active
             and not faded
             and now >= self.no_below_until
             and ref is not None

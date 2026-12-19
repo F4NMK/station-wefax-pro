@@ -7256,6 +7256,20 @@ def test_v2312(app, root):
     check("Bulletin et boucle de service collés sur une seule ligne : le bulletin est gardé, la boucle retirée",
           "12Z" in kept and "FREQUENCIES" not in kept and _hb(kept) and _ss("CQ CQ CQ DE DDK2 FREQUENCIES 4583 KHZ") == "",
           kept[-60:])
+    # 2.32.5 — essai exploratoire du cran inférieur jamais pendant une carte ou un bulletin
+    from wefax_station.radio.auto_preamp import AutoPreamp
+
+    def descent(chart):
+        ap = AutoPreamp(mode="WEFAX", base_level=1)
+        ap.expected_level, lvl = 1, 1
+        for k in range(80):
+            r = ap.step(6.0 * k, 18.0, lvl, 80, False, chart_active=chart)
+            if r is not None and r < lvl:
+                return True
+        return False
+
+    check("P.AMP auto : cran inférieur essayé entre deux cartes, jamais pendant une carte ou un bulletin",
+          descent(False) and not descent(True))
     # 2.32.4 — mise à jour automatique (option)
     LOG.clear()
     app._update_pending = False

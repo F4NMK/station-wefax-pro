@@ -795,9 +795,12 @@ class RadioLinkMixin:
         return snr
 
     def _auto_preamp_chart_active(self, mode):
-        """2.9.2 — carte WEFAX en cours de tracé (START reçu, lignes en cours, pas encore de STOP)."""
+        """2.9.2 — carte WEFAX en cours de tracé (START reçu, lignes en cours, pas encore de STOP).
+        2.32.5 — en RTTY : bulletin dont du texte est arrivé depuis moins de 20 s (mêmes règles plus calmes)."""
         if mode != "WEFAX":
-            return False
+            arb = getattr(self, "hybrid_arbiter", None)
+            last = float(getattr(arb, "rtty_last_text_mono", 0.0) or 0.0) if arb is not None else 0.0
+            return bool(last) and time.monotonic() - last < 20.0
         return (
             bool(getattr(self, "rx_image_armed", False))
             and int(getattr(self, "rx_current_line", 0) or 0) > 0
