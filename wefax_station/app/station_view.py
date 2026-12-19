@@ -88,6 +88,12 @@ class StationViewMixin:
         }
 
     # ------------------------------------------------------------------ messages
+    def show_update_indicator(self, info):
+        """2.31.2 — interface Tk : la mise à jour disponible est dite dans la ligne d'état."""
+        if info:
+            self.show_status(f"⬆️ Mise à jour disponible ({info['behind']} modification(s)) : Aide › Mettre à jour "
+                             "le logiciel", "#facc15")
+
     def show_alert_banner(self, text, notify=False):
         """2.28.0 — interface Tk : l'alerte s'affiche en rouge dans la ligne d'état."""
         if text:

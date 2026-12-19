@@ -195,6 +195,12 @@ class QtViewMixin:
             self.close_station("mise a jour")
         QApplication.exit(int(code))
 
+    def show_update_indicator(self, info):
+        """2.31.2 — voyant « Mise à jour » de la barre d'outils (None : caché)."""
+        w = getattr(self, "window", None)
+        if w is not None and hasattr(w, "show_update_indicator"):
+            w.show_update_indicator(info)
+
     def show_alert_banner(self, text, notify=False):
         """2.28.0 — bandeau rouge persistant (None : l'efface)."""
         w = getattr(self, "window", None)

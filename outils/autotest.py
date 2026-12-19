@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 TMP = Path(tempfile.mkdtemp(prefix="wefax_autotest_"))
 os.environ["LOCALAPPDATA"] = str(TMP)
+os.environ["WEFAX_NO_UPDATE_WATCH"] = "1"  # 2.31.2 — pas d'interrogation de GitHub pendant les essais
 
 import numpy as np  # noqa: E402
 import tkinter as tk  # noqa: E402
@@ -3073,7 +3074,11 @@ def test_2100_core(app, root):
     arb = app.hybrid_arbiter
     saved_entries = dict(arb.prop.entries)
     saved_hint = app.__dict__.get("spectral_best")
+    import wefax_station.propagation.advisor as _adv  # 2.31.2 — règle jour / nuit seule : ni prévision, ni historique
+    saved_adv, saved_hist = _adv._CURRENT, arb.__dict__.get("reception_history")
     try:
+        _adv._CURRENT = None
+        arb.reception_history = lambda: type("H", (), {"advice": lambda self, *a, **k: (None, "")})()
         app.spectral_best = lambda ids: None
         night = datetime(2026, 11, 19, 20, 1, tzinfo=timezone.utc).timestamp()
         arb.prop.entries.clear()
@@ -3085,6 +3090,11 @@ def test_2100_core(app, root):
         arb.prop.update("DDK6", 13882.5, "WEFAX", 80, True, "structure WEFAX", when=time.time())
         st_active = arb.best_family_station("DWD", now_ts=night)
     finally:
+        _adv._CURRENT = saved_adv
+        if saved_hist is None:
+            arb.__dict__.pop("reception_history", None)
+        else:
+            arb.reception_history = saved_hist
         arb.prop.entries.clear()
         arb.prop.entries.update(saved_entries)
         if saved_hint is None:
@@ -4478,7 +4488,10 @@ def test_2172(app, root):
         r.actual_freq_khz = float(f)
         return True
 
+    import wefax_station.propagation.advisor as _adv
+    saved_adv = _adv._CURRENT
     try:
+        _adv._CURRENT = None  # 2.31.2 — sans prévision (rendue variable par les tests précédents)
         arb.prop.get = lambda sid: None  # ordre jour / nuit seul
         night = [s["id"] for s in app._relief_candidates(st["DDK3"], _dt(2026, 12, 1, 18, 0, tzinfo=_tz.utc))]
         day = [s["id"] for s in app._relief_candidates(st["DDK3"], _dt(2026, 12, 1, 12, 0, tzinfo=_tz.utc))]
@@ -4525,6 +4538,7 @@ def test_2172(app, root):
         app._relief_gen = None
         held = [app._sister_relief_tick(3000.0 + 2 * i) for i in range(40)]
     finally:
+        _adv._CURRENT = saved_adv
         arb.prop.__dict__.pop("get", None)
         r.__dict__.pop("set_wefax_frequency", None)
         r.port_open, r.handshake_ok, r.actual_freq_khz = saved["port"], saved["hs"], saved["freq"]
@@ -7158,6 +7172,29 @@ def test_v2312(app, root):
     saves = [x for x in LOG if "SAUVEGARDE VERIFIEE" in x]
     check("Archive au QSY puis archive de la suite (2 cartes enregistrées)", cut and len(saves) >= 2, f"{len(saves)} : {saves}")
     check("Signalé : feuille déjà archivée, nouvelle feuille", any("déjà archivée" in x for x in LOG))
+    # NR du poste affiché ; voyant « mise à jour disponible »
+    r = app.radio
+    po = r.port_open
+    try:
+        r.port_open = False
+        r.set_noise_reduction(True)
+        nr_on = app.vfo_state()["nr"]
+        r.set_noise_reduction(False)
+        nr_off = app.vfo_state()["nr"]
+    finally:
+        r.port_open = po
+    check("NR du poste repris dans le bandeau (marche puis arrêt)", nr_on and not nr_off)
+    LOG.clear()
+    res = {"ok": True, "behind": 2, "subjects": ["2.31.2 — essai", "2.31.1 — essai"]}
+    app._update_watch_result(res)
+    app._update_watch_result(res)
+    shown = dict(app.update_available or {})
+    app._update_watch_result({"ok": False, "error": "hors ligne"})
+    kept = app.update_available is not None
+    app._update_watch_result({"ok": True, "behind": 0, "subjects": []})
+    check("Mise à jour disponible : voyant allumé, journal une seule fois, gardé hors ligne, éteint une fois à jour",
+          shown.get("behind") == 2 and sum("Mise à jour disponible" in x for x in LOG) == 1 and kept
+          and app.update_available is None, str(shown))
     # avis de lisibilité sur des cartes archivées avant 2.30.0 (fiche sans « bruit ») : métriques recalculées
     import json as _json, tempfile
     from PIL import Image

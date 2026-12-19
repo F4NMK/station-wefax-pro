@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "outils"))
 TMP = Path(tempfile.mkdtemp(prefix="wefax_essai_qt_"))
 os.environ["LOCALAPPDATA"] = str(TMP)
+os.environ["WEFAX_NO_UPDATE_WATCH"] = "1"  # 2.31.2 — pas d'interrogation de GitHub pendant les essais
 
 
 def main():
@@ -443,6 +444,16 @@ def exercise_all(st, win, app):
         expect(win.lbl_alert.isVisibleTo(win), "bandeau d'alerte")
         st.show_alert_banner(None)
         expect(not win.lbl_alert.isVisibleTo(win), "bandeau d'alerte retiré")
+        st.show_update_indicator({"behind": 3, "subjects": ["2.31.2 — essai"]})  # 2.31.2
+        app.processEvents()
+        expect(win.btn_update.isVisibleTo(win) and "3" in win.btn_update.text(), "voyant mise à jour")
+        st.show_update_indicator(None)
+        expect(not win.btn_update.isVisibleTo(win), "voyant mise à jour éteint")
+        st.radio.actual_nr = True
+        st._refresh_vfo_now() if hasattr(st, "_refresh_vfo_now") else None
+        app.processEvents()
+        expect("NR" in win.vfo.radio_chips.text() if hasattr(win, "vfo") else True, "NR dans le bandeau")
+        st.radio.actual_nr = False
 
     run("message Winlink du bulletin, bandeau d'alerte (2.28-2.29)", winlink_message)
 

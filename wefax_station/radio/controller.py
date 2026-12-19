@@ -59,6 +59,7 @@ class _UnifiedRadioControllerBase:
         self.actual_dial_khz = 7878.10
         self.actual_preamp = 1
         self.actual_att = False
+        self.actual_nr = False  # 2.31.2
         self.actual_mode_str = "USB-D"
         self.actual_filter_str = "FIL1"
         self.actual_agc_str = "FAST"
@@ -776,12 +777,17 @@ class _UnifiedRadioControllerBase:
         l'opérateur ; le profil WEFAX le remet à l'arrêt. Icom : 0x16 0x40 ; Yaesu : NR0x;."""
         if not self.port_open:
             self.log(f"ℹ️ [SIMU] NR {'ON' if on else 'OFF'}")
+            self.actual_nr = bool(on)
             return True
         if "ICOM" in self.protocol:
             rep = self._civ_transaction([0x16, 0x40, 0x01 if on else 0x00])
-            return rep == [0xFB] or bool(rep)
+            ok = rep == [0xFB] or bool(rep)
+            if ok:
+                self.actual_nr = bool(on)
+            return ok
         if "YAESU CAT ASCII" in self.protocol:
             self._yaesu_ascii_cmd(f"NR0{1 if on else 0};", read_reply=False)
+            self.actual_nr = bool(on)
             return True
         return False
 
@@ -994,6 +1000,11 @@ class _UnifiedRadioControllerBase:
             if rep_a and len(rep_a) >= 2 and rep_a[0] == 0x11:
                 self.actual_att = rep_a[1] > 0
 
+            # 2.31.2 — réducteur de bruit (NR) : lecture seule, pour l'afficher dans le bandeau du poste
+            rep_nr = self._civ_transaction([0x16, 0x40])
+            if rep_nr and len(rep_nr) >= 3 and rep_nr[0] == 0x16 and rep_nr[1] == 0x40:
+                self.actual_nr = rep_nr[2] == 1
+
             gain = self._read_rf_gain()
             if gain is not None:
                 self.actual_rf_gain = gain
@@ -1006,6 +1017,9 @@ class _UnifiedRadioControllerBase:
                 self.s_meter_valid = True
                 self._update_s_label(self.s_meter_raw, max_s9=130)
                 self.ovf_active = self.s_meter_raw > 235
+                nr = self._yaesu_ascii_cmd("NR0;", read_reply=True)  # 2.31.2 — NR affiché (lecture seule)
+                if len(nr) >= 4 and nr.startswith("NR0") and nr[3] in "01":
+                    self.actual_nr = nr[3] == "1"
                 return True
             self.s_meter_valid = False
             return False

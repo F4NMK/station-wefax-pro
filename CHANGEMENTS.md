@@ -1,3 +1,10 @@
+# Version 2.31.3 (19/12/2026) — NR affiché dans le bandeau du poste, voyant « mise à jour disponible »
+
+- **NR affiché** (remarque F4NMK du 19/12). Quand le réducteur de bruit du poste est en marche, la ligne du poste en haut à gauche (VFO · mode · FIL · AGC · P.AMP) affiche « NR », qu'il ait été mis en marche par l'essai A/B de l'appli ou à la main sur le poste. Sur Icom, l'état est relu toutes les 6 s avec la commande 16 40 en lecture seule ; sur Yaesu, avec NR0;. Le profil WEFAX remet le NR à l'arrêt à chaque changement de fréquence, et l'affichage suit.
+- **Voyant « ⬆ Mise à jour (n) »** dans la barre d'outils, demandé par F4NMK : il apparaît quand GitHub a une nouvelle version. La station interroge GitHub 1 min 30 après le démarrage puis toutes les 3 h, en lecture seule (git fetch) ; rien n'est installé sans accord. L'info-bulle liste les modifications, et un clic programme la mise à jour habituelle, faite entre deux cartes. La disponibilité est notée une fois dans le journal, et le voyant garde son état hors ligne. Avec l'interface Tk, le message s'affiche dans la ligne d'état.
+- Autotest : 2 vérifications de plus (test_v2312) ; essai Qt : voyant et NR vérifiés (22 fonctions sur 22). Les essais n'interrogent pas GitHub (WEFAX_NO_UPDATE_WATCH).
+- Contrôle GitHub de la 2.31.2 en échec sur 2 vérifications qui ne concernent pas le code livré : le choix jour / nuit des fréquences DWD (test_2100_core, test_2172) dépendait de la prévision de propagation et de l'historique laissés par les tests précédents. Ces deux tests isolent maintenant la règle qu'ils vérifient. Les mêmes tests passaient ici dans l'ordre complet. Contrat d'interface : show_update_indicator documenté dans INTERFACE.md.
+
 # Version 2.31.2 (19/12/2026) — carte perdue après un changement de fréquence en pleine carte ; avis de lisibilité
 
 Contrôle de l'appli qui tourne chez F4NMK (2.31.1, démarrée à 14:37 UTC) le 19/12 à 17:09 UTC.

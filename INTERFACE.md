@@ -102,6 +102,7 @@ logique manque dans ce tableau ou dans l'application.
 | `show_day_night()` | pastille JOUR / NUIT UTC (chien de garde du poste, toutes les 6 s) |
 | `show_sector_outlook(nowcast)` | situation et prévision 3-6 h du secteur (bouton « Météo & bulletin ») |
 | `show_status(texte, couleur=None)` | ligne d'état |
+| `show_update_indicator(info)` | voyant « ⬆ Mise à jour (n) » : `{"behind": n, "subjects": [...]}`, ou None pour le cacher (2.31.2) |
 | `show_audio_source(texte)` | titre du spectre BF (source audio) |
 | `show_cat_port(port, vitesse)`, `show_com_ports(ports)`, `show_audio_devices(noms, index)` | listes de réglages remplies par la détection automatique |
 | `show_option_states()` | boutons des options d'après l'état (P.AMP auto, gain RF auto, conditionneur…) et puces du bandeau |

@@ -203,6 +203,15 @@ class StationWindow(QMainWindow):
         self.lbl_daynight = QLabel("")
         self.lbl_net = QLabel("")
         self.lbl_snr = QLabel("SNR —")
+        # 2.31.2 — voyant « mise à jour disponible » (caché tant que GitHub n'a rien de nouveau) ; un clic lance la
+        # mise à jour habituelle (faite entre deux cartes, sans rien couper)
+        self.btn_update = QPushButton("⬆ Mise à jour")
+        self.btn_update.setObjectName("chip")
+        self.btn_update.setStyleSheet("QPushButton{background:#854d0e;color:#fef08a;border:1px solid #facc15;"
+                                      "font-weight:bold;}")
+        self.btn_update.hide()
+        self.btn_update.clicked.connect(self._update_clicked)
+        bar.addWidget(self.btn_update)
         for w in (self.lbl_daynight, self.lbl_net, self.lbl_snr):
             w.setObjectName("badge")
             bar.addWidget(w)
@@ -533,6 +542,8 @@ class StationWindow(QMainWindow):
                 total += b.fontMetrics().horizontalAdvance(full) + 34
         for w in (self.lbl_daynight, self.lbl_net, self.lbl_snr, self.btn_zoom_out, self.btn_zoom_in, self.btn_zoom_fit):
             total += w.sizeHint().width()
+        if self.btn_update.isVisibleTo(self):
+            total += self.btn_update.sizeHint().width()
         return total + 6
 
     def _apply_bar_texts(self):
@@ -917,6 +928,19 @@ class StationWindow(QMainWindow):
         self.showNormal() if self.isFullScreen() else self.showFullScreen()
 
     # ------------------------------------------------------------------ alerte (2.28.0)
+    def show_update_indicator(self, info):
+        if not info:
+            self.btn_update.hide()
+            return
+        self.btn_update.setText(f"⬆ Mise à jour ({info['behind']})")
+        self.btn_update.setToolTip("Nouvelle version sur GitHub :\n" + "\n".join("• " + s for s in info.get("subjects", []))
+                                   + "\n\nCliquer pour la programmer : elle sera faite entre deux cartes.")
+        self.btn_update.show()
+
+    def _update_clicked(self):
+        if self.station is not None:
+            self.station.software_update_check()
+
     def show_alert_banner(self, text, notify=False):
         """Bandeau rouge sous la barre d'outils ; notification Windows et clignotement de la barre des tâches."""
         if not text:

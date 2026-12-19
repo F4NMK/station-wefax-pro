@@ -278,6 +278,7 @@ class StationCoreMixin:
         (7000, "_weather_station_loop"),  # 2.29.0 — station météo de l'opérateur (réseau local)
         (8000, "_aprs_loop"),  # 2.30.0 — veille APRS en VHF pendant les silences du programme
         (9500, "_second_rx_loop"),  # 2.30.0 — second récepteur SDR (option)
+        (90000, "_update_watch_loop"),  # 2.31.2 — voyant « mise à jour disponible »
     )
 
     def start_station_loops(self):
@@ -892,6 +893,7 @@ class StationCoreMixin:
             agc=str(r.actual_agc_str),
             preamp=int(r.actual_preamp or 0),
             att=bool(r.actual_att),
+            nr=bool(getattr(r, "actual_nr", False)),  # 2.31.2 — NR du poste affiché dans le bandeau
             # 2.14.4 — gain RF du poste (Icom) et automatismes de réception de l'application
             rf_gain=(int(r.actual_rf_gain) if (connected and "ICOM" in r.protocol) else None),
             options=self._vfo_options(),

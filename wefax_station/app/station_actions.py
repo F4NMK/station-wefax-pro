@@ -448,6 +448,41 @@ class StationActionsMixin:
 
     # ------------------------------------------------------------------ mise à jour différée (2.28.0)
     UPDATE_POLL_MS = 5000
+    UPDATE_WATCH_MS = 3 * 3600 * 1000  # 2.31.2 — GitHub interrogé toutes les 3 h (lecture seule : git fetch)
+
+    def _update_watch_loop(self):
+        """2.31.2 — voyant « mise à jour disponible » : GitHub est interrogé dans un fil, sans rien installer."""
+        from wefax_station.core import self_update
+
+        if getattr(self, "closing", False):
+            return
+        try:
+            ok, _why = self_update.availability()
+            if ok and not os.environ.get("WEFAX_NO_UPDATE_WATCH"):
+                def worker():
+                    res = self_update.check()
+                    self.run_on_ui_thread(lambda r=res: self._update_watch_result(r))
+
+                threading.Thread(target=worker, daemon=True, name="maj-veille").start()
+        except Exception as exc:
+            note_swallowed("app.station_actions:update_watch", exc)
+        self.call_later(self.UPDATE_WATCH_MS, self._update_watch_loop)
+
+    def _update_watch_result(self, res):
+        if not res.get("ok"):
+            return  # hors ligne : le voyant garde son dernier état
+        n = int(res.get("behind") or 0)
+        prev = getattr(self, "update_available", None)
+        self.update_available = {"behind": n, "subjects": list(res.get("subjects") or [])[:6]} if n else None
+        if n and (not prev or prev.get("behind") != n):
+            first = (res.get("subjects") or [""])[0]
+            self.log_event(f"⬆️ Mise à jour disponible sur GitHub : {n} modification(s)"
+                           + (f" (dernière : {first[:90]})" if first else "")
+                           + ". Voyant « Mise à jour » ou Aide › Mettre à jour le logiciel.")
+        try:
+            self.show_update_indicator(self.update_available)
+        except Exception as exc:
+            note_swallowed("app.station_actions:update_indicator", exc)
 
     def software_update_check(self):
         """Menu Aide › Mettre à jour le logiciel : interroge GitHub dans un fil, puis propose la mise à jour."""
@@ -480,6 +515,8 @@ class StationActionsMixin:
         threading.Thread(target=worker, daemon=True, name="maj-verif").start()
 
     def _software_update_checked(self, res):
+        if res.get("ok"):
+            self._update_watch_result(res)  # 2.31.2 — le voyant suit aussi la vérification demandée
         if not res.get("ok"):
             self.notify_warning("Mise à jour du logiciel", f"Vérification impossible : {res.get('error')}")
             return

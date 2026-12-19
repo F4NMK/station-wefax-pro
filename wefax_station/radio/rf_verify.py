@@ -156,6 +156,7 @@ class RFVerified705:
         self.ensure("PBT2_CENTER", [0x14, 8], [1, 0x28])
         self.ensure("AGC_FAST", [0x16, 0x12], [1])
         self.ensure("NR_OFF", [0x16, 0x40], [0])
+        self.r.actual_nr = False  # 2.31.2 — bandeau du poste
         self.ensure("AUTO_NOTCH_OFF", [0x16, 0x41], [0])
         self.ensure("MANUAL_NOTCH_OFF", [0x16, 0x48], [0])
         # NB conserve : journalise et verifie, ne declare pas NB ON optimal.

@@ -450,6 +450,8 @@ class VfoHeader(QFrame):
         ]
         if st.get("att"):
             parts.append("ATT")
+        if st.get("nr"):
+            parts.append("NR")
         if st.get("rf_gain") is not None:
             parts.append(f"RF {round(int(st['rf_gain']) * 100 / 255)} %")
         if self.presentation == "radioamateur":

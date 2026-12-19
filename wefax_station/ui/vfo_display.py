@@ -363,6 +363,8 @@ class VfoDisplay(tk.Canvas):
             ]
             if st.get("att"):
                 chips.append("ATT")
+            if st.get("nr"):
+                chips.append("NR")
             for c in chips if not compact else chips[1:4]:
                 cx = self._chip(cx - 6, H - 16, c)
             # 2.14.4 — gain RF du poste (ambre s'il est réduit), puis automatismes de l'application
