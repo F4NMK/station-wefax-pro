@@ -1,3 +1,7 @@
+# Version 2.31.1 (19/12/2026) — avertissement « divide by zero » sur un audio silencieux
+
+- La console affichait `RuntimeWarning: divide by zero encountered in log10` (wefax_demod.py, ligne 266). Ce message venait de la recherche d'une porteuse parasite dans le canal WEFAX, quand le bloc audio reçu était entièrement nul (silence numérique). Il n'avait aucun effet sur la réception : la ligne en cause était simplement ignorée. Le calcul est maintenant borné et l'avertissement ne s'affiche plus. Vérifié avec des avertissements transformés en erreurs ; tests rapides : 16 sur 16.
+
 # Version 2.31.0 (19/12/2026) — vigilance avec fin de validité, accès rapide au bulletin, bulletin cohérent
 
 Contrôle du rapport ADRASEC de F4NMK du 19/12 à 14:01 UTC, avec la vigilance de la préfecture saisie (jaune pluies-inondations, 8h47).

@@ -263,7 +263,7 @@ class WefaxStreamDemodulator:
         f = np.fft.fftshift(np.fft.fftfreq(n, 1.0 / fsd))
         self.carrier_ema = p if self.carrier_ema is None or len(self.carrier_ema) != n else 0.7 * self.carrier_ema + 0.3 * p
         bg = median_filter(self.carrier_ema, size=max(11, int(200.0 / (fsd / n))) | 1, mode="nearest") + 1e-30
-        r = 10.0 * np.log10(self.carrier_ema / bg)
+        r = 10.0 * np.log10((self.carrier_ema + 1e-30) / bg)  # 2.31.1 : audio nul (silence numérique) sans avertissement
         half = self.last_shift / 2.0
         inside = np.abs(f) < half + 60.0  # z est déjà centré sur le centre corrigé de l'AFC
         for edge in (-half, half):  # le blanc du fond de carte et le noir sont, eux, des raies normales
