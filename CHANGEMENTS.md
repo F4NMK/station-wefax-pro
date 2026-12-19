@@ -1,3 +1,8 @@
+# Version 2.32.2 (19/12/2026) — façade radioamateur condensée : puces plus petites, spectre jusqu'en haut
+
+- Remarque de F4NMK sur sa capture de la 2.32.1 : les puces (P.AMP1, CAT, RF100 %…) étaient trop grosses. Leur rangée s'étendait jusqu'au-dessus de la zone du spectre, ce qui empêchait spectre et chute d'eau de monter jusqu'en haut de l'afficheur. En mode spectre, la rangée des puces est désormais plus basse (14 % de la hauteur de l'afficheur au lieu de 19 %) et ses textes plus petits. Avec toutes les puces allumées (CAT, RF100 %), la rangée s'arrête avant le spectre, qui reprend toute la hauteur. La ligne du bas (bande, VFO, cadence, QTH) est aussi écrite plus petit.
+- Rendu contrôlé ici à 1910 px de large, poste simulé (CAT et RF100 % allumés). Essai Qt : 23 fonctions sur 23.
+
 # Version 2.32.1 (19/12/2026) — façade radioamateur condensée : spectre plus haut, S-mètre remonté, bargraphes HAM
 
 Demande de F4NMK du 19/12, d'après sa capture de la 2.32.0.

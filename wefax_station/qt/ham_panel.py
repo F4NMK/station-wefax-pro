@@ -288,7 +288,9 @@ class LcdPanel(QWidget):
         x0, y0, w, h = g.left() + pad, g.top() + pad * 0.7, g.width() - 2 * pad, g.height() - 1.4 * pad
 
         # rangée du haut : service (inversé), annonciateurs, RX / TX
-        top_h = h * 0.19
+        # 2.32.2 — mode spectre : rangée des puces plus basse et plus fine (F4NMK, 19/12 : « P.AMP1, CAT, RF100 % trop
+        # gros », la rangée débordait sur la zone du spectre et en réduisait la hauteur)
+        top_h = h * (0.14 if self.split_spectrum else 0.19)
         p.setFont(_font(top_h * 0.78, True))
         fm = QFontMetricsF(p.font())
         service = str(st.get("service", "WEFAX"))
@@ -407,7 +409,7 @@ class LcdPanel(QWidget):
         # ligne du bas : bande, VFO, mode du service, QTH ; qualité de copie à droite
         bot_y = mid_y + mid_h + h * 0.05
         bot_h = y0 + h - bot_y
-        p.setFont(_font(bot_h * 0.72))
+        p.setFont(_font(bot_h * (0.56 if self.split_spectrum else 0.72)))
         dial = st.get("dial_khz")
         parts = [st.get("band", ""), (f"VFO {qrg_text(dial).strip()}" if dial else ""), st.get("service_detail", "")]
         if self.locator:
