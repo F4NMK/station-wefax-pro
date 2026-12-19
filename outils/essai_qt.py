@@ -621,7 +621,8 @@ def exercise_all(st, win, app):
         win.resize(1000, 700)
         settle(lambda: win.bar_compact)
         compact = win.bar_compact and win.btn_history.text() == "🗂" and "Historique" in win.btn_history.toolTip()
-        win.resize(1700, 950)
+        # largeur suffisante quelles que soient les polices du système (contrôle GitHub : polices plus larges)
+        win.resize(max(1700, win._bar_needed_width() + 120), 950)
         settle(lambda: not win.bar_compact)
         expect(compact and not win.bar_compact and win.btn_history.text() == "🗂 Historique", "barre abrégée / complète")
         # fenêtre trop grande ramenée à l'écran ; boutons qui passent à la ligne

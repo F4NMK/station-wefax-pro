@@ -4076,10 +4076,16 @@ def test_2162(app, root):
 
     vfo = getattr(app, "vfo", None)
     if vfo is not None:
+        # 2.30.0 — largeur fixée : sur le contrôle GitHub, les polices plus larges réduisaient la fenêtre à 1092 px
+        # et la quatrième puce passait à la ligne suivante (hors du dessin)
+        saved_geo = root.geometry()
+        root.geometry("1700x950")
+        pump(root, 0.8)
         app._refresh_vfo_now()
         root.update_idletasks()
         check("Bandeau : quatre puces cliquables (AUTO P.AMP/ATT, AUTO GAIN RF, ANTI-QRM, NETTETÉ)",
               set(vfo.option_keys()) == {"auto_rf", "auto_gain", "anti_qrm", "sharpness"}, str(vfo.option_keys()) + f" (largeur {vfo.winfo_width()} px)")
+        root.geometry(saved_geo)
     saved_prefs = app._save_preferences
     app._save_preferences = lambda *a, **k: None
     try:
