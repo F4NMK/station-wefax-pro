@@ -1,10 +1,27 @@
+# Version 2.28.0 (19/12/2026) — audit du 19/12, priorité 1 : rien ne se perd sans le savoir
+
+Audit complet du 19/12 (fonctionnement réel du 12 au 19/12 chez F4NMK). Six corrections de priorité 1 et un nettoyage du dépôt.
+
+- **Port du poste tenu par un autre programme.** Le 18/12, Decodium a tenu COM14 de 20:27 à 06:49. La station a réessayé toutes les 15 s, mais rien ne le montrait après le message de 20:31 : dix heures sans carte. Désormais :
+  - un bandeau rouge « AUCUNE RÉCEPTION » reste affiché jusqu'à la libération du port ;
+  - une notification Windows apparaît et la barre des tâches clignote au premier refus ;
+  - le journal rappelle chaque heure la durée sans réception ;
+  - à la libération, le journal donne le temps perdu.
+- **Rétention par nature de fichier.** Les images et l'audio restent gardés 7 jours, les fiches JSON des cartes et les bulletins reçus 60 jours, les journaux 30 jours et vos bulletins (mes_bulletins) 1 an. Le choix des fréquences d'après l'historique (45 jours) ne voyait jusqu'ici que 7 jours. Les durées se règlent dans `configuration/politique_retention.json` (`fiches_days`, `journaux_days`, `bulletins_adrasec_days`).
+- **Veille spectrale enregistrée.** La dernière heure de mesures est écrite dans `configuration/veille_spectrale.json` et relue au démarrage : « station entendue dans l'heure » survit à un redémarrage ou à une mise à jour. (Correction de la note de la 2.27.13 : la table de propagation était déjà enregistrée, seule la veille spectrale était perdue.)
+- **Créneaux DWD recalés sur ce qui est vraiment émis.** Le programme observé relève l'écart de chaque START à l'heure du programme, jusqu'à ±15 min. Quand deux jours concordent, le créneau est recalé : la carte de 18:51 du 13/12 (4 min 41 s après le créneau de 18:47) était archivée sans nom. Un créneau muet 5 jours et jamais reçu n'est plus attendu, et il le redevient dès qu'un START y est entendu. Cela concerne 10 créneaux DWD chez F4NMK, dont 05:12, 13:08, 18:34 et 19:39. Le programme officiel n'est pas modifié. Le journal donne une ligne par jour avec les créneaux recalés et retirés.
+- **Mise à jour sans couper une carte.** Le menu Aide propose « Mettre à jour le logiciel (après la carte en cours) ». La station vérifie GitHub, puis attend qu'aucune carte, aucun bulletin texte, aucune session Winlink ni aucun enregistrement ne soit en cours. Elle fait alors `git pull --ff-only` et redémarre seule dans la nouvelle version (le gardien relance tout de suite, hors du compte des plantages). Cela fonctionne seulement pour une installation par `git clone`, avec Git installé. Une modification locale d'un fichier du programme bloque la mise à jour, et le message le dit.
+- **Contrôle automatique sur GitHub.** À chaque publication, `.github/workflows/controle.yml` lance pyflakes, la vérification du découpage, les tests rapides (bloquants), l'essai de l'interface Qt et l'autotest complet.
+- **Nettoyage.** Sont supprimés `docs/REVUE_2.23.md` (revue périmée), deux captures d'écran inutilisées (`docs/img/image.jpg`, `docs/img/receptions.jpg`) et `outils/reorganiser_archives.py`. Ce dernier rangeait les jours d'avant la 2.11.0, qui ont tous dépassé la rétention. Le paquet .exe n'embarque plus que le guide construit, sans ses sources ni ses images. Les avertissements pyflakes ont été corrigés (imports inutilisés).
+- Autotest : test_v2280 (16 vérifications). Autotest complet : 428 sur 428 vérifications conformes ; essai Qt : 21 fonctions sur 21 ; tests rapides : 16 sur 16.
+
 # Version 2.27.13 (13/12/2026) — relève de nuit : une sœur entendue dans l'heure est essayée
 
 Le 13/12 au soir chez F4NMK, les cartes de nuit sur DDH3 (3 855 kHz) étaient médiocres : glaces de 21:00 à 52,7 % de pixels fiables, contre 60 à 75 % les nuits précédentes, avec un SNR entre 0 et 17 dB. Pendant ces cartes, la relève (2.27.6) refusait DDK3 (7 880 kHz) parce que la prévision le donnait fermé (« MUF 5,0 à 5,6 MHz »). Pourtant DDK3 portait à +38 sur la veille spectrale à 20:35 et donnait 22,8 dB de SNR à 20:47.
 
 - Une station « réellement entendue dans l'heure » n'est plus jugée fermée par la prévision. C'est le cas d'une porteuse « forte » (+20) sur la veille spectrale, d'une émission WEFAX reconnue par un scan ou, pour la relève, d'une carte reçue à 50 % de pixels fiables ou plus. Elle peut alors être essayée en relève pendant une carte, et elle reste possible pour le choix d'une fréquence sans émission.
 - Inchangé : une sœur prévue fermée que rien n'a entendue reste écartée. Les essais inutiles de DDK3 à 04:32–05:33 UTC (2.27.6) ne reviennent pas.
-- Limite : la veille spectrale et la table des mesures sont en mémoire, si bien qu'après un redémarrage de l'appli, l'« entendu dans l'heure » repart de zéro.
+- Limite : la veille spectrale est en mémoire, si bien qu'après un redémarrage de l'appli, l'« entendu dans l'heure » d'après le spectre repart de zéro (la table de propagation, elle, est enregistrée). Corrigé en 2.28.0.
 - Autotest : test_2276 complété.
 
 # Version 2.27.12 (13/12/2026) — l'écoute réelle l'emporte sur la prévision

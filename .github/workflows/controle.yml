@@ -1,0 +1,45 @@
+# Contrôle automatique de chaque publication (2.28.0).
+# À chaque envoi sur main et à chaque demande de fusion : analyse statique, tests rapides (bloquants), essai
+# de l'interface Qt, autotest complet. Aucune radio ni carte son : seuls les simulateurs sont utilisés.
+name: Controle
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Bibliothèques système (son, affichage virtuel)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libportaudio2 xvfb libegl1 libxkbcommon-x11-0 libxcb-cursor0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1 python3-tk
+      - name: Dépendances Python
+        run: |
+          python -m pip install --upgrade pip
+          sed 's/^opencv-python$/opencv-python-headless/' requirements.txt > /tmp/req.txt
+          python -m pip install -r /tmp/req.txt -r requirements-qt.txt pyflakes
+      - name: Analyse statique (pyflakes)
+        run: python -m pyflakes station_wefax_pro.py station_wefax_pro_qt.py wefax_station outils
+      - name: Découpage des modules
+        run: python outils/verifier_decoupage.py
+      - name: Tests rapides (bloquants)
+        run: python outils/test_rapide.py
+      - name: Essai de l'interface Qt
+        run: xvfb-run -a -s "-screen 0 1600x900x24" python outils/essai_qt.py
+      - name: Autotest complet
+        run: HOME=$RUNNER_TEMP xvfb-run -a -s "-screen 0 1600x900x24" python outils/autotest.py

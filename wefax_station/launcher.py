@@ -40,10 +40,10 @@ def write_ui_choice(ui):
 
 def qt_available():
     try:
-        import PySide6  # noqa: F401
+        import PySide6
     except Exception:
         return False
-    return True
+    return bool(PySide6.__name__)
 
 
 def wanted_ui(default, argv=None):
@@ -112,6 +112,7 @@ RESTART_DELAY_S = 15
 RESTART_MAX = 3  # par heure : au-delà, un défaut permanent ferait boucler la relance
 RESTART_WINDOW_S = 3600
 CHILD_FLAG = "--enfant"
+UPDATE_EXIT_CODE = 75  # 2.28.0 — même valeur que core/self_update.UPDATE_EXIT_CODE
 
 
 def restart_wanted(rc):
@@ -162,6 +163,11 @@ def supervise(script=None):
         except OSError as exc:
             print(f"Gardien : lancement impossible ({exc}) ; démarrage direct.")
             return None
+        if rc == UPDATE_EXIT_CODE:  # 2.28.0 — mise à jour appliquée : relance immédiate, hors du compte des plantages
+            _restart_log(0, "mise a jour")
+            print("Mise à jour appliquée : relance dans la nouvelle version.")
+            env.pop("WEFAX_RELANCE_INFO", None)
+            continue
         if not restart_wanted(rc):
             return rc
         now = time.time()

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from wefax_station.qt.ham_panel import STYLE_HAM, HamFacePanel  # noqa: F401  (STYLE_HAM : thème de la fenêtre)
+from wefax_station.qt.ham_panel import HamFacePanel
 
 # 2.23.0 — thème « standard » refait : toute l'interface est couverte (menus, listes, tableaux, onglets, champs,
 # cases, barres de défilement, fenêtres de réglages), coins arrondis, contrôles plus hauts (souris ou écran tactile),

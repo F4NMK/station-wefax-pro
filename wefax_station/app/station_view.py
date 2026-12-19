@@ -87,6 +87,11 @@ class StationViewMixin:
         }
 
     # ------------------------------------------------------------------ messages
+    def show_alert_banner(self, text, notify=False):
+        """2.28.0 — interface Tk : l'alerte s'affiche en rouge dans la ligne d'état."""
+        if text:
+            self.show_status(text, "#f87171")
+
     def show_status(self, text, color=None):
         """Ligne d'état sous l'image."""
         try:

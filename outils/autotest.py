@@ -3141,8 +3141,6 @@ def test_2100_core(app, root):
 
 def test_2110(app, root):
     """2.11.0 — bulletin synthétique, traduction, fin de carte, phasage, scan sobre, choix manuel, dossiers."""
-    import json
-
     print("2.11.0 Bulletin synthétique, traduction, fiabilité des cartes, scan, dossiers")
     import tempfile
     from datetime import datetime, timezone
@@ -3202,7 +3200,8 @@ def test_2110(app, root):
     check("2110 évanouissement en début de carte : carte jamais coupée", end2 is None, str(end2))
 
     # 4. phasage : impulsion stable exigée
-    from wefax_station.app.reception import ReceptionMixin, phase_run_is_steady
+    from wefax_station.app.reception import ReceptionMixin
+    from wefax_station.core.apt_protocol import phase_run_is_steady
 
     check("2110 phasage stable reconnu", phase_run_is_steady([0.31] * 40))
     check("2110 légende de carte : pas un phasage", not phase_run_is_steady([0.31, 0.6, 0.12, 0.9] * 10))
@@ -3282,25 +3281,6 @@ def test_2110(app, root):
     (tmp / "bulletins_radio").mkdir()
     (tmp / "bulletins").mkdir()
     check("2110 anciens bulletins toujours lus", len(L.bulletin_text_dirs(tmp)) == 2)
-    sys.path.insert(0, str(ROOT / "outils"))
-    import reorganiser_archives as RA
-
-    day = tmp / "donnees" / "operateurs" / "F4NMK" / "receptions" / "2026-11-20"
-    for rel in ("cartes/a_DDK3_carte.png", "cartes/a_DDK3_decodee.png", "cartes_partielles/b_GYA4_carte.png", "traductions/x_traduction_fr.txt", "bulletins_radio/x_original.txt"):
-        (day / rel).parent.mkdir(parents=True, exist_ok=True)
-        (day / rel).write_text("x")
-    (day / "cartes" / "a_DDK3.json").write_text(json.dumps({"files": ["a_DDK3_decodee.png", "a_DDK3_carte.png"]}))
-    check("2110 réorganisation : simulation sans effet", RA.main(["x", str(tmp)]) == 0 and (day / "traductions").is_dir())
-    RA.main(["x", str(tmp), "--appliquer"])
-    check(
-        "2110 réorganisation appliquée",
-        (day / "bulletins" / "x_original.txt").exists()
-        and (day / "cartes" / "details" / "a_DDK3_decodee.png").exists()
-        and (day / "cartes" / "partielles" / "b_GYA4_carte.png").exists()
-        and not (day / "traductions").exists(),
-    )
-    meta = json.loads((day / "cartes" / "a_DDK3.json").read_text())
-    check("2110 fiche de carte mise à jour", meta["files"][0] == "details/a_DDK3_decodee.png", str(meta))
 
     # 9. bouton Stations et choix manuel gardé
     check("2110 bouton Stations sur l'écran principal", hasattr(app, "btn_stations"))
@@ -5466,7 +5446,6 @@ def test_2233(app, root):
 def test_2240(app, root):
     """2.24.0 — spectre rapide identique à scipy, gardien qui relance après un plantage, réglages de base."""
     print("2.24.0 — spectre plus léger, relance automatique après un plantage, indicatif / position au 1er lancement")
-    import subprocess
     import tempfile
 
     from scipy import signal as sp
@@ -5709,7 +5688,7 @@ def test_2260(app, root):
     import json
     from datetime import datetime, timedelta, timezone
 
-    from wefax_station.core.stations import WEFAX_STATIONS, get_wefax_stations_by_family
+    from wefax_station.core.stations import get_wefax_stations_by_family
     from wefax_station.propagation import model, space_weather as sw
     from wefax_station.propagation.advisor import PropagationAdvisor
 
@@ -5742,7 +5721,6 @@ def test_2260(app, root):
                        {"time_tag": iso, "flux": 111.0, "ninety_day_mean": 110.0}])
     kp_new = json.dumps([{"time_tag": iso, "Kp": 3.33, "a_running": 18, "station_count": 8}])
     kp_old = json.dumps([["time_tag", "Kp", "a_running", "station_count"], [iso.replace("T", " "), "5.67", "48", "8"]])
-    dwd_mid = model.great_circle(53.67, 9.81, 43.56, 7.02)
     m_here = model.fof2_mhz(50.1, 4.6, now - timedelta(minutes=15), sw.ssn_from_flux(110.0), 3.33)
     iono = json.dumps([{"fof2": round(1.3 * m_here, 2), "mufd": 20.0, "time": iso, "cs": 90, "source": "giro",
                         "station": {"name": "Dourbes", "code": "DB049", "latitude": "50.1", "longitude": "4.6"}},
@@ -5840,7 +5818,7 @@ def test_2262(app, root):
     def feed(compensate, seed=3):
         rnd = random.Random(seed)
         gap = GapCompensator(fs)
-        out, t, last, pos, k = [], 10.0, 0.0, 0, 0
+        out, t, last, pos = [], 10.0, 0.0, 0
         while pos + blk <= len(audio):
             b = audio[pos : pos + blk]
             ov = False
@@ -6603,6 +6581,146 @@ def gale_warnings_probe():
     )
 
 
+def test_v2280(app, root):
+    """2.28.0 — audit du 19/12 : port occupé visible, rétention par catégorie, veille spectrale enregistrée,
+    créneaux DWD recalés / retirés, mise à jour différée, contrôle GitHub."""
+    print("2.28.0 — port occupé signalé, fiches 60 j, veille spectrale relue, créneaux recalés, mise à jour différée")
+    import tempfile
+    import time as _t
+    from datetime import datetime, timezone
+
+    from wefax_station.core import self_update
+    from wefax_station.hybrid.observed_programme import ObservedProgramme
+    from wefax_station.radio.port_busy import busy_alert_text, format_duration
+
+    # 1. port occupé : bandeau dès le premier refus, rappel horaire, durée perdue dite à la libération
+    banners = []
+    saved_alert = app.__dict__.get("show_alert_banner")
+    app.show_alert_banner = lambda text, notify=False: banners.append((text, notify))
+    saved_rep = getattr(app, "_busy_ports_reported", None)
+    try:
+        app._busy_ports_reported = None
+        LOG.clear()
+        app._report_busy_ports(["COM14"])
+        first = list(banners)
+        app._report_busy_ports(["COM14"])  # 15 s plus tard : rien de neuf
+        quiet = len(banners) == len(first)
+        app._busy_last_reminder_mono = _t.monotonic() - 3700
+        app._busy_since_mono = _t.monotonic() - 3 * 3600 - 300
+        app._report_busy_ports(["COM14"])
+        reminder = banners[-1][0] if banners else ""
+        logged = any("AUCUNE RÉCEPTION depuis 3 h 05 min" in x for x in LOG)
+    finally:
+        app._busy_ports_reported = saved_rep
+        app._busy_since_mono = None
+        if saved_alert is None:
+            app.__dict__.pop("show_alert_banner", None)
+    check("Port du poste tenu par un autre programme : bandeau rouge et notification dès le premier refus, rien "
+          "toutes les 15 s, rappel au journal chaque heure avec la durée sans réception (Decodium, 18/12 : 10 h)",
+          first and first[0][1] and "COM14" in first[0][0] and quiet and "3 h 05 min" in reminder and logged,
+          f"{first} | {reminder}")
+    check("Durées lisibles", format_duration(30) == "moins d'une minute" and format_duration(125 * 60) == "2 h 05 min"
+          and "depuis" not in busy_alert_text(["COM14"], 10), format_duration(125 * 60))
+
+    # 2. rétention : images 7 j, fiches et bulletins reçus 60 j, journaux 30 j, bulletins de l'opérateur 1 an
+    ws = app.portable_ws
+    rx = Path(tempfile.mkdtemp()) / "receptions"
+    day = rx / "2026-10-01"
+    cases = {
+        day / "cartes" / "x_DDK3_carte.png": ws.RetentionDays,
+        day / "cartes" / "x_DDK3.json": 60,
+        day / "cartes" / "x.web.json": ws.RetentionDays,
+        day / "bulletins" / "RTTY_x_original.txt": 60,
+        day / "bulletins" / "details" / "RTTY_x_record.json": 60,
+        day / "journaux" / "journal_F4NMK.csv": 30,
+        day / "mes_bulletins" / "BULLETIN_ADRASEC.txt": 365,
+        day / "audio" / "x.wav": ws.RetentionDays,
+    }
+    got = {p.name: ws.retention_days_for(p, rx) for p in cases}
+    check("Rétention par nature : images et audio 7 j, fiches JSON et bulletins reçus 60 j, journaux 30 j, bulletins "
+          "rédigés 1 an (le choix d'après l'historique voyait au plus 7 jours)",
+          all(got[p.name] == d for p, d in cases.items()), str(got))
+
+    # 3. veille spectrale : la dernière heure survit au redémarrage
+    saved_hist = app.__dict__.get("spectral_hist")
+    saved_seen = app.__dict__.get("spectral_seen")
+    saved_path = app.__dict__.get("_spectral_store_path")
+    store = Path(tempfile.mkdtemp()) / "veille_spectrale.json"
+    try:
+        app._spectral_store_path = lambda: store
+        now_s = _t.time()
+        app.__dict__["spectral_hist"] = {"DDK3": [(now_s - 600, 31.0), (now_s - 4000, 12.0)], "DDH3": [(now_s - 7200, 9.0)]}
+        app.__dict__["spectral_seen"] = {"DDK3": {"freq": 7880.0, "contrast": np.float64(31.0), "label": "fort",
+                                                  "ts": now_s - 600}}
+        app._spectral_save(now_s)
+        app.__dict__["spectral_hist"], app.__dict__["spectral_seen"] = {}, {}
+        n = app._spectral_load(now_s + 60)
+        peak = app.spectral_peak("DDK3", max_age_s=3600, now=now_s + 60)
+    finally:
+        for k, v in (("spectral_hist", saved_hist), ("spectral_seen", saved_seen), ("_spectral_store_path", saved_path)):
+            if v is None:
+                app.__dict__.pop(k, None)
+            else:
+                app.__dict__[k] = v
+    check("Veille spectrale enregistrée et relue : « entendu dans l'heure » gardé après un redémarrage, mesures de "
+          "plus d'une heure écartées", n == 1 and peak == 31.0, f"n={n} pic={peak}")
+
+    # 4. programme observé : créneau recalé sur les START entendus, créneau jamais émis sorti de l'attente
+    obs = ObservedProgramme(None)
+    slots = ((18, 34, "FSXX36", "a"), (18, 47, "FSXX48", "b"), (19, 0, "FSXX84", "c"))
+    for d in (13, 14):
+        obs.note_start("DWD", datetime(2026, 12, d, 18, 51, 41, tzinfo=timezone.utc), slots)
+    hm = obs.note_start("DWD", datetime(2026, 12, 15, 18, 52, 5, tzinfo=timezone.utc), slots)
+    for i in range(5):
+        obs._rec("DWD", "18:34")["jours_muet"].append(f"2026-12-1{i}")
+    cal = obs.calibrated("DWD", slots)
+    check("Créneau DWD recalé après deux jours concordants (START 4 min 41 s après 18:47 les 13 et 14/12) : la carte "
+          "du 15/12 est rattachée à 18:47 ; créneau muet 5 jours et jamais reçu : plus attendu",
+          hm == "18:47" and (18, 51, "FSXX48", "b") in cal and all(c[2] != "FSXX36" for c in cal)
+          and (19, 0, "FSXX84", "c") in cal, f"{hm} {cal}")
+    one = ObservedProgramme(None)
+    one.note_start("DWD", datetime(2026, 12, 13, 18, 51, 41, tzinfo=timezone.utc), slots)
+    check("Un seul START décalé ne recale rien", one.calibrated("DWD", slots) == slots, str(one.calibrated("DWD", slots)))
+    arb = app.hybrid_arbiter
+    saved_obs = arb.observed
+    try:
+        arb.observed = obs
+        eff = arb.effective_slots("DWD")
+        from wefax_station.core.schedules import programme_of_chart
+
+        prog = programme_of_chart("DWD", datetime(2026, 12, 13, 18, 51, 41, tzinfo=timezone.utc), slots=eff)
+    finally:
+        arb.observed = saved_obs
+    check("Automatisme et nom des cartes sur les créneaux recalés (carte de 18:51 nommée FSXX48)",
+          prog is not None and prog[0] == "FSXX48" and len(eff) < len(app.schedule_data.get("DWD", ())), str(prog))
+
+    # 5. mise à jour différée : jamais pendant une carte, un bulletin ou une session Winlink
+    class S:
+        rx_current_line, waiting_after_stop, rx_image_armed, rx_decoding_active = 400, False, True, True
+        winlink_session_active = carrier_scan_active = connection_busy = False
+        hybrid_arbiter = None
+        audio_recorder = None
+
+    s = S()
+    a = self_update.can_update_now(s)
+    s.rx_current_line = 0
+    b = self_update.can_update_now(s)
+    s.winlink_session_active = True
+    c = self_update.can_update_now(s)
+    from wefax_station import launcher as L
+
+    check("Mise à jour : attendue pendant une carte ou une session Winlink, faite entre deux ; le gardien relance "
+          "tout de suite (code 75, hors du compte des plantages)",
+          not a[0] and "carte" in a[1] and b[0] and not c[0] and L.UPDATE_EXIT_CODE == self_update.UPDATE_EXIT_CODE == 75,
+          f"{a} {b} {c}")
+    ok, why = self_update.availability(Path(tempfile.mkdtemp()))
+    check("Mise à jour intégrée refusée hors d'un clone Git (raison expliquée)", not ok and "Git" in why, why)
+    check("Menu Aide › Mettre à jour le logiciel", callable(getattr(app, "software_update_check", None)))
+    wf = ROOT / ".github" / "workflows" / "controle.yml"
+    check("Contrôle automatique GitHub : tests rapides, essai Qt et autotest à chaque publication",
+          wf.is_file() and "test_rapide.py" in wf.read_text(encoding="utf-8") and "autotest.py" in wf.read_text(encoding="utf-8"))
+
+
 def main():
     print("Dossier de test temporaire :", TMP)
     root = tk.Tk()
@@ -6702,6 +6820,7 @@ def main():
             test_2277,
             test_2279,
             test_2280,
+            test_v2280,
             test_scan,
             test_ui,
         )

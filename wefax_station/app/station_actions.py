@@ -352,6 +352,97 @@ class StationActionsMixin:
             self.notify_error("Ouverture", str(exc))
             return False
 
+    # ------------------------------------------------------------------ mise à jour différée (2.28.0)
+    UPDATE_POLL_MS = 5000
+
+    def software_update_check(self):
+        """Menu Aide › Mettre à jour le logiciel : interroge GitHub dans un fil, puis propose la mise à jour."""
+        from wefax_station.core import self_update
+
+        ok, why = self_update.availability()
+        if not ok:
+            self.notify_info("Mise à jour du logiciel", f"Mise à jour intégrée indisponible : {why}.")
+            return
+        if getattr(self, "_update_pending", False):
+            self.notify_info("Mise à jour du logiciel", "Mise à jour déjà programmée : elle sera faite dès la fin "
+                             "de la carte ou du bulletin en cours.")
+            return
+        self.show_status("Mise à jour : interrogation de GitHub…")
+
+        def worker():
+            res = self_update.check()
+            self.run_on_ui_thread(lambda r=res: self._software_update_checked(r))
+
+        threading.Thread(target=worker, daemon=True, name="maj-verif").start()
+
+    def _software_update_checked(self, res):
+        if not res.get("ok"):
+            self.notify_warning("Mise à jour du logiciel", f"Vérification impossible : {res.get('error')}")
+            return
+        if not res.get("behind"):
+            self.notify_info("Mise à jour du logiciel", f"Le logiciel est à jour (version {SOFTWARE_VERSION}).")
+            return
+        changes = "\n".join("• " + s for s in res.get("subjects", [])[:6])
+        local = res.get("local_changes") or []
+        warn = (f"\n\nAttention : {len(local)} fichier(s) du programme modifié(s) sur ce PC ({', '.join(local[:3])}"
+                f"{'…' if len(local) > 3 else ''}) : la mise à jour sera refusée tant qu'ils le restent." if local else "")
+        if not self.ask_yes_no(
+            "Mise à jour du logiciel",
+            f"{res['behind']} modification(s) disponible(s) sur GitHub :\n{changes}{warn}\n\n"
+            "La mise à jour sera faite dès que rien n'est en cours (carte, bulletin, session Winlink), puis la "
+            "station redémarrera seule dans la nouvelle version. Programmer la mise à jour ?",
+        ):
+            return
+        self._update_pending = True
+        self._update_wait_logged = ""
+        self.log_event(f"⬇️ Mise à jour programmée ({res['behind']} modification(s)) : elle sera faite à la fin de "
+                       "la carte ou du bulletin en cours, sans rien couper.")
+        self.call_later(1000, self._software_update_poll)
+
+    def _software_update_poll(self):
+        from wefax_station.core import self_update
+
+        if getattr(self, "closing", False) or not getattr(self, "_update_pending", False):
+            return
+        ok, why = self_update.can_update_now(self)
+        if not ok:
+            if why != getattr(self, "_update_wait_logged", ""):
+                self._update_wait_logged = why
+                self.show_status(f"Mise à jour programmée : attente de la fin ({why})")
+            self.call_later(self.UPDATE_POLL_MS, self._software_update_poll)
+            return
+        self._update_pending = False
+        self.show_status("Mise à jour : téléchargement depuis GitHub…")
+
+        def worker():
+            res = self_update.apply()
+            self.run_on_ui_thread(lambda r=res: self._software_update_applied(r))
+
+        threading.Thread(target=worker, daemon=True, name="maj-pull").start()
+
+    def _software_update_applied(self, res):
+        from wefax_station.core import self_update
+
+        ok, msg = res
+        if not ok:
+            self.notify_warning("Mise à jour du logiciel", f"Mise à jour refusée : {msg}\nLa station continue dans la "
+                                "version actuelle.")
+            return
+        if self_update.supervised():
+            self.log_event("⬇️ Mise à jour appliquée : redémarrage dans la nouvelle version.")
+            self.restart_for_update(self_update.UPDATE_EXIT_CODE)
+        else:
+            self.notify_info("Mise à jour du logiciel", "Mise à jour appliquée. Fermez puis relancez la station pour "
+                             "utiliser la nouvelle version (relance automatique désactivée).")
+
+    def restart_for_update(self, code):
+        """Fermeture propre puis sortie avec `code` (le gardien relance aussitôt). Interface : voir qt/view.py."""
+        quit_fn = getattr(self, "quit_with_code", None)
+        if quit_fn is None:
+            self.notify_info("Mise à jour du logiciel", "Mise à jour appliquée : relancez la station.")
+            return
+        quit_fn(code)
+
     def open_illustrated_guide(self):
         """2.10.0 — guide illustré autonome (docs/Guide_Station_WEFAX_PRO.html), lisible sans Internet."""
         from wefax_station.version import PROJECT_ROOT

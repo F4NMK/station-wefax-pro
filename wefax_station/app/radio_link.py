@@ -64,9 +64,45 @@ class RadioLinkMixin:
         from wefax_station.radio.port_busy import busy_message, suspect_programs
 
         if busy == getattr(self, "_busy_ports_reported", None):
+            self._busy_port_reminder(busy)
             return
         self._busy_ports_reported = list(busy)
-        self.log_event(busy_message(busy, getattr(self.radio, "last_good_port", None), suspect_programs()))
+        import time as _t
+
+        self._busy_since_mono = _t.monotonic()
+        self._busy_last_reminder_mono = self._busy_since_mono
+        suspects = suspect_programs()
+        self._busy_suspects = list(suspects)
+        self.log_event(busy_message(busy, getattr(self.radio, "last_good_port", None), suspects))
+        self._busy_port_alert(busy, 0.0, first=True)
+
+    BUSY_REMINDER_S = 3600
+
+    def _busy_port_reminder(self, busy):
+        """2.28.0 — audit du 19/12 : COM14 tenu par Decodium de 20:27 à 06:49, un seul message à 20:31 et rien
+        ensuite ; dix heures sans carte, sans que rien ne le montre. Le nouvel essai d'ouverture (toutes les 15 s)
+        continue ; le journal le rappelle chaque heure et le bandeau rouge reste affiché jusqu'à la libération."""
+        import time as _t
+
+        now = _t.monotonic()
+        since = getattr(self, "_busy_since_mono", None) or now
+        if now - getattr(self, "_busy_last_reminder_mono", since) < self.BUSY_REMINDER_S:
+            return
+        self._busy_last_reminder_mono = now
+        self._busy_port_alert(busy, now - since, first=False)
+
+    def _busy_port_alert(self, busy, elapsed_s, first):
+        from wefax_station.radio.port_busy import busy_alert_text
+
+        text = busy_alert_text(busy, elapsed_s, getattr(self, "_busy_suspects", ()))
+        if not first:
+            self.log_event(text)
+        alert = getattr(self, "show_alert_banner", None)
+        if alert is not None:
+            try:
+                alert(text, notify=True)
+            except Exception as exc:
+                self.log_event(f"Bandeau d'alerte indisponible : {exc!r}")
 
     def _startup_retry_later(self, msg):
         if not getattr(self, "_startup_waiting_radio", False):
@@ -197,9 +233,22 @@ class RadioLinkMixin:
             self.notify_warning("Connexion CAT échouée", "CAT non établi après 3 tentatives.\n" + str(msg))
             return
         if getattr(self, "_busy_ports_reported", None):
+            import time as _t
+
+            lost = _t.monotonic() - (getattr(self, "_busy_since_mono", None) or _t.monotonic())
+            from wefax_station.radio.port_busy import format_duration
+
             self.log_event(f"🔓 Port {', '.join(self._busy_ports_reported)} libéré : liaison avec le poste rétablie "
-                           f"sur {port}, la station reprend son fonctionnement normal.")
+                           f"sur {port} après {format_duration(lost)} sans réception ; la station reprend son "
+                           "fonctionnement normal.")
             self._busy_ports_reported = None
+            self._busy_since_mono = None
+            alert = getattr(self, "show_alert_banner", None)
+            if alert is not None:
+                try:
+                    alert(None)
+                except Exception:
+                    pass
         self._wl_reconnect_hint = False
         if getattr(self, "_startup_waiting_radio", False):
             self._startup_waiting_radio = False

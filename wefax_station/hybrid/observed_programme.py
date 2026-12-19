@@ -7,8 +7,17 @@ ne sont plus émises ou si leur START a été manqué. Ce relevé tient donc les
 * « reçu » : un START entendu à ±4 min de l'heure du programme ;
 * « muet » : le poste écoutait la famille à l'heure prévue, sans carte en cours de tracé, avec un signal
   correct, et aucun START n'est venu dans les 4 min.
-Un créneau muet au moins 3 jours et jamais reçu est signalé à l'opérateur (« à vérifier »). Rien n'est
-retiré du programme automatiquement. Fichier : configuration/programme_observe.json (aucun réseau).
+Un créneau muet au moins 3 jours et jamais reçu est signalé à l'opérateur (« à vérifier »). Fichier :
+configuration/programme_observe.json (aucun réseau).
+
+2.28.0 — recalage (audit du 19/12) :
+* chaque START est relevé avec son écart au créneau le plus proche (jusqu'à ±15 min) ; quand les deux
+  derniers écarts d'un créneau, sur deux jours différents au moins, concordent à 2,5 min près, le créneau
+  est « recalé » de leur médiane : la carte de 18:51 du 13/12 (START 4 min 41 s après 18:47) est nommée et
+  attendue à l'heure où le DWD l'émet vraiment ;
+* un créneau muet au moins RETIRE_DAYS jours différents et jamais reçu sort de l'attente (l'automatisme
+  ne l'attend plus et ne le nomme plus) ; il y revient dès qu'un START y est entendu. Le programme officiel
+  n'est pas modifié : seul l'usage qu'en fait l'automatisme change.
 """
 
 import json
@@ -18,6 +27,10 @@ MATCH_S = 240
 LISTEN_BEFORE_S = 30
 LISTEN_AFTER_S = 120
 SUSPECT_DAYS = 3
+RECAL_WINDOW_S = 900  # 2.28.0 — un START à moins de 15 min d'un créneau en donne l'écart
+RECAL_MIN_S = 60  # écart en dessous duquel le créneau n'est pas recalé
+RECAL_SPREAD_S = 150  # concordance exigée entre les derniers écarts
+RETIRE_DAYS = 5  # jours muets (jamais reçu) avant de sortir un créneau de l'attente
 
 
 class ObservedProgramme:
@@ -47,33 +60,93 @@ class ObservedProgramme:
     def _rec(self, fam, hm):
         return self.data.setdefault(fam, {}).setdefault(hm, {"recu": 0, "muet": 0, "jours_recu": [], "jours_muet": []})
 
-    @staticmethod
-    def _slot_times(slots, now):
+    # ------------------------------------------------------------------ recalage (2.28.0)
+    def offset_s(self, fam, hm):
+        """Écart appris (secondes, signé) du créneau HH:MM, ou 0 s'il n'est pas établi."""
+        rec = (self.data.get(fam) or {}).get(hm) or {}
+        pts = [p for p in (rec.get("ecarts") or []) if isinstance(p, (list, tuple)) and len(p) == 2][-3:]
+        if len(pts) < 2 or len({d for d, _o in pts[-2:]}) < 2:
+            return 0
+        last = sorted(float(o) for _d, o in pts[-2:])
+        if last[-1] - last[0] > RECAL_SPREAD_S:
+            return 0
+        med = sorted(float(o) for _d, o in pts)[len(pts) // 2] if len(pts) == 3 else sum(last) / 2.0
+        return int(round(med)) if abs(med) >= RECAL_MIN_S else 0
+
+    def retired(self, fam, hm):
+        """Créneau muet au moins RETIRE_DAYS jours différents et jamais reçu : hors de l'attente."""
+        rec = (self.data.get(fam) or {}).get(hm) or {}
+        return not rec.get("recu") and len(set(rec.get("jours_muet") or [])) >= RETIRE_DAYS
+
+    def calibrated(self, fam, slots):
+        """Créneaux tels que l'automatisme doit les attendre : recalés, sans les créneaux retirés."""
+        out = []
+        for h, m, code, desc in slots or ():
+            hm = f"{int(h):02d}:{int(m):02d}"
+            if self.retired(fam, hm):
+                continue
+            off = self.offset_s(fam, hm)
+            if off:
+                tot = (int(h) * 60 + int(m)) * 60 + off
+                tot %= 86400
+                out.append((tot // 3600, (tot % 3600) // 60, code, desc))
+            else:
+                out.append((h, m, code, desc))
+        return tuple(out)
+
+    def calibration_report(self, fam):
+        """[(HH:MM, écart s)] recalés et [HH:MM] retirés, pour le journal et l'aide."""
+        shifted, retired = [], []
+        for hm in sorted(self.data.get(fam) or {}):
+            if self.retired(fam, hm):
+                retired.append(hm)
+            elif self.offset_s(fam, hm):
+                shifted.append((hm, self.offset_s(fam, hm)))
+        return shifted, retired
+
+    def _slot_times(self, slots, now, fam=None):
         base = now.replace(hour=0, minute=0, second=0, microsecond=0)
         out = []
         for h, m, code, desc in slots or ():
+            off = self.offset_s(fam, f"{int(h):02d}:{int(m):02d}") if fam else 0
             for day in (-1, 0):
-                out.append((base + timedelta(days=day, hours=int(h), minutes=int(m)), code, desc))
+                out.append((base + timedelta(days=day, hours=int(h), minutes=int(m), seconds=off), code, desc,
+                            f"{int(h):02d}:{int(m):02d}"))
         return out
 
     def note_start(self, fam, when, slots):
-        """START reçu : rattaché au créneau le plus proche (±4 min). Renvoie l'heure HH:MM ou None."""
-        best = None
-        for t, code, desc in self._slot_times(slots, when):
+        """START reçu : rattaché au créneau le plus proche (±4 min de son heure recalée). Renvoie l'heure HH:MM
+        (heure du programme) ou None. 2.28.0 : l'écart à l'heure du programme est relevé jusqu'à ±15 min."""
+        best = near = None
+        for t, code, desc, hm in self._slot_times(slots, when, fam):
             dt = abs((when - t).total_seconds())
             if dt <= MATCH_S and (best is None or dt < best[0]):
-                best = (dt, t)
+                best = (dt, t, hm)
+        for t, code, desc, hm in self._slot_times(slots, when):
+            dt = (when - t).total_seconds()
+            if abs(dt) <= RECAL_WINDOW_S and (near is None or abs(dt) < abs(near[0])):
+                near = (dt, t, hm)
+        if near is not None:
+            hm0 = near[2]
+            day0 = f"{near[1]:%Y-%m-%d}"
+            rec0 = self._rec(fam, hm0)
+            pts = [p for p in (rec0.get("ecarts") or []) if p[0] != day0]
+            rec0["ecarts"] = (pts + [[day0, int(round(near[0]))]])[-6:]
         if best is None:
+            if near is not None:
+                self.save()
             return None
-        t = best[1]
-        hm = f"{t:%H:%M}"
-        key = (fam, f"{t:%Y-%m-%d}", hm)
+        t, hm = best[1], best[2]
+        day = f"{(t - timedelta(seconds=self.offset_s(fam, hm))):%Y-%m-%d}"
+        key = (fam, day, hm)
         if key in self._evaluated:
+            if near is not None:
+                self.save()
             return hm
         self._evaluated.add(key)
         rec = self._rec(fam, hm)
         rec["recu"] += 1
-        rec["jours_recu"] = (rec["jours_recu"] + [f"{t:%Y-%m-%d}"])[-10:]
+        rec["jours_recu"] = (rec["jours_recu"] + [day])[-10:]
         self.save()
         return hm
 
@@ -81,9 +154,10 @@ class ObservedProgramme:
         """Appelée par l'arbitre à chaque évaluation, pour une famille. on_air : le poste écoute cette famille
         en WEFAX. Renvoie les créneaux devenus « muets » [(HH:MM, code, libellé)]."""
         muted = []
-        for t, code, desc in self._slot_times(slots, now):
-            hm = f"{t:%H:%M}"
-            key = (fam, f"{t:%Y-%m-%d}", hm)
+        for t, code, desc, hm in self._slot_times(slots, now, fam):
+            if self.retired(fam, hm):
+                continue  # 2.28.0 — plus attendu : n'ajoute plus de jour muet
+            key = (fam, f"{(t - timedelta(seconds=self.offset_s(fam, hm))):%Y-%m-%d}", hm)
             dt = (now - t).total_seconds()
             if -LISTEN_BEFORE_S <= dt <= LISTEN_AFTER_S:
                 ok = bool(on_air) and (not chart_drawing) and bool(signal_ok)

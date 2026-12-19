@@ -435,14 +435,15 @@ def chart_slots_around(slots, now, before_s=60, after_s=90):
 ATHENS_WINDOW_MIN = (8 * 60 + 43, 10 * 60 + 45)
 
 
-def programme_of_chart(family, start_utc, tol_s=240):
+def programme_of_chart(family, start_utc, tol_s=240, slots=None):
     """2.10.0 — (code, libellé) de la carte du programme qui commence à start_utc (± 4 min), ou None.
 
     Sert à nommer une carte archivée (« analyse de surface », « vagues H+24 »…) dans ses métadonnées :
     le bulletin et la prévision à 3-6 h savent ainsi quelle carte d'analyse est la plus récente."""
     if not family or start_utc is None:
         return None
-    slots = BROADCAST_SCHEDULES_UTC.get(family) or ()
+    if slots is None:
+        slots = BROADCAST_SCHEDULES_UTC.get(family) or ()
     near = chart_slots_around(slots, start_utc, before_s=tol_s, after_s=tol_s)
     if not near:
         return None

@@ -207,6 +207,7 @@ class MenusMixin:
         m = self._menu(bar)
         m.add_command(label="Sommaire et recherche    F1", command=self._general_help)
         m.add_command(label="Guide illustré (français / English)", command=self._open_illustrated_guide)
+        m.add_command(label="Mettre à jour le logiciel (après la carte en cours)…", command=self.software_update_check)
         m.add_command(label="Lire les indicateurs", command=lambda: self._show_help25("spectre"))
         m.add_command(label="Prochaine carte / programme UTC", command=lambda: self._show_help25("programmes"))
         if bulletins is not None:

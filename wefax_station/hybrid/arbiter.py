@@ -735,12 +735,25 @@ class HybridModeArbiter:
     def _next_family_slot(self, fam, now):
         from wefax_station.core.schedules import upcoming_charts
 
-        slots = (getattr(self.app, "schedule_data", None) or {}).get(fam, ())
+        slots = self.effective_slots(fam)
         try:
             nxt = upcoming_charts(slots, now, horizon_min=60, n=1)
         except Exception:
             return None
         return nxt[0][0] if nxt else None
+
+    def effective_slots(self, fam):
+        """2.28.0 — créneaux de la famille tels que l'automatisme les attend : recalés sur les START observés,
+        sans ceux qui n'ont jamais été émis (programme observé). Programme officiel inchangé."""
+        slots = tuple((getattr(self.app, "schedule_data", None) or {}).get(fam, ()) or ())
+        obs = getattr(self, "observed", None)
+        if obs is None or not fam or fam not in self.OBSERVED_FAMILIES:
+            return slots
+        try:
+            return obs.calibrated(fam, slots)
+        except Exception as exc:
+            self.app.log_event(f"Programme observé : recalage impossible ({exc!r}), programme officiel utilisé.")
+            return slots
 
     OBSERVED_FAMILIES = ("DWD", "GYA")
 
@@ -769,6 +782,19 @@ class HybridModeArbiter:
         obs = getattr(self, "observed", None)
         if obs is None:
             return
+        day = f"{now:%Y-%m-%d}"
+        if getattr(self, "_calib_logged_day", None) != day:  # 2.28.0 — une ligne par jour
+            self._calib_logged_day = day
+            for fam in self.OBSERVED_FAMILIES:
+                shifted, retired = obs.calibration_report(fam)
+                if shifted or retired:
+                    parts = []
+                    if shifted:
+                        parts.append("recalés sur les START entendus : " + ", ".join(
+                            f"{hm} ({off / 60:+.1f} min)" for hm, off in shifted))
+                    if retired:
+                        parts.append("jamais émis en 5 jours d'écoute, plus attendus : " + ", ".join(retired))
+                    self.app.log_event(f"🗓️ [PROGRAMME OBSERVÉ] {fam} — " + " ; ".join(parts) + ".")
         cur = get_wefax_station_by_freq(float(getattr(self.app.radio, "actual_freq_khz", 0.0)))
         cur_fam = cur["family"] if (cur and self.active_pipeline == "WEFAX") else None
         data = getattr(self.app, "schedule_data", None) or {}
@@ -1444,10 +1470,9 @@ class HybridModeArbiter:
         if self.startup_survey_pending and self.plan["rtty_enabled"]:
             from wefax_station.core.schedules import chart_slots_around
 
-            _sched = getattr(self.app, "schedule_data", None) or {}
             _fam_st = get_wefax_station_by_freq(float(getattr(self.app.radio, "actual_freq_khz", 0.0)))
             _fam = (_fam_st or {}).get("family", "DWD")
-            _slots = _sched.get(_fam, [])
+            _slots = self.effective_slots(_fam)
             _survey_chart_soon = bool(chart_slots_around(_slots, now, before_s=600, after_s=self.scheduler.RECHECK_AFTER_START_S))
         if (
             self.startup_survey_pending
@@ -1482,10 +1507,10 @@ class HybridModeArbiter:
             if self.active_pipeline == "WEFAX"
             else "",
             athens_enabled=bool(self.plan.get("athens_enabled", True)) and self.requested_mode != "RTTY",
-            chart_slots=tuple((getattr(self.app, "schedule_data", None) or {}).get(self.upcoming_wefax_family(), ())),
+            chart_slots=self.effective_slots(self.upcoming_wefax_family()),
             received_recent=self.received_recent_labels(),
             preferred_family=self.preferred_family(),
-            pref_slots=tuple((getattr(self.app, "schedule_data", None) or {}).get(self.preferred_family(), ())),
+            pref_slots=self.effective_slots(self.preferred_family()),
             athens_unconfirmed=mono < float(getattr(self, "ath_unconfirmed_until_mono", 0.0) or 0.0),
             chart_from_start=bool(getattr(self.app, "rx_sheet_had_start", True)),
             chart_reliable_pct=self._chart_reliable_pct(),
@@ -1697,7 +1722,7 @@ class HybridModeArbiter:
         from wefax_station.core.schedules import chart_slots_around
 
         now = now or datetime.now(timezone.utc)
-        slots = (getattr(self.app, "schedule_data", None) or {}).get(self.preferred_family(), ())
+        slots = self.effective_slots(self.preferred_family())
         soon = chart_slots_around(slots, now, before_s=before_s, after_s=after_s)
         return soon[0] if soon else None
 
@@ -1735,7 +1760,7 @@ class HybridModeArbiter:
                 ev.append((it.start, 1, f"{it.start:%H:%M} {it.label}"))
         if self.requested_mode != "BULLETINS":
             fam = self.upcoming_wefax_family()
-            slots = (getattr(self.app, "schedule_data", None) or {}).get(fam, [])
+            slots = self.effective_slots(fam)
             # 2.14.0 — préciser la station attendue pour chaque carte à venir
             # Priorité : station meilleure dans la table de propagation ; sinon station JOUR/NUIT de la famille
             from wefax_station.core.stations import get_wefax_stations_by_family, primary_station_id  # noqa: PLC0415
@@ -2083,7 +2108,7 @@ class HybridModeArbiter:
             from wefax_station.core.schedules import upcoming_charts
 
             fam = next((s.get("family") for s in WEFAX_STATIONS if s["id"] in ids), None)
-            slots = (getattr(self.app, "schedule_data", None) or {}).get(fam, []) if fam else []
+            slots = self.effective_slots(fam) if fam else []
             nxt = upcoming_charts(slots, when, horizon_min=30, n=1) if slots else []
             if nxt:
                 return nxt[0][0] + timedelta(minutes=10)

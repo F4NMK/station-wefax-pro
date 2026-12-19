@@ -42,7 +42,7 @@ from wefax_station.core.wefax_receiver import (
     end_by_structure,
 )
 from wefax_station.core.chart_archive import finalize_sheet_geometry, reliable_pixels_pct, write_chart_files
-from wefax_station.core.apt_protocol import AptTracker, phasing_offset, phase_run_is_steady  # noqa: F401 (phase_run_is_steady : autotest)
+from wefax_station.core.apt_protocol import AptTracker, phasing_offset
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
 from wefax_station.dsp.chart_end import ChartEndDetector
 
@@ -1067,7 +1067,13 @@ class ReceptionMixin:
             lpm = 120.0
             start = stamp - _td(seconds=60.0 * float(n_lines) / lpm)
             st = get_wefax_station_by_freq(float(self.radio.actual_freq_khz))
-            prog = programme_of_chart(st["family"] if st else "", start)
+            fam = st["family"] if st else ""
+            arb = getattr(self, "hybrid_arbiter", None)
+            # 2.28.0 — créneaux recalés sur les START observés (carte du 13/12 commencée à 18:51 : non nommée)
+            slots = arb.effective_slots(fam) if (arb is not None and fam) else None
+            prog = programme_of_chart(fam, start, slots=slots)
+            if prog is None and slots is not None:
+                prog = programme_of_chart(fam, start)
             out = {"utc_debut": start.isoformat()}
             if prog:
                 out.update({"programme_code": prog[0], "programme": prog[1]})

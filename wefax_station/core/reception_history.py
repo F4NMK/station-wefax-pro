@@ -146,7 +146,7 @@ class ReceptionHistory:
         if len(notes) < 2:
             return None, "historique insuffisant à cette heure"
         notes.sort(reverse=True)
-        (s1, n1, best), (s2, _n2, second) = notes[0], notes[1]
+        (s1, n1, best), (s2, _, second) = notes[0], notes[1]
         if s1 - s2 < MIN_MARGIN:
             return None, f"{best} et {second} équivalents à cette heure ({s1:.0f} / {s2:.0f} %)"
         return best, (

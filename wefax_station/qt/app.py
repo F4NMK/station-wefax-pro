@@ -44,11 +44,11 @@ from wefax_station.app.spectral_watch import SpectralWatchMixin
 from wefax_station.app.station_actions import RECEPTION_MODES, QSY_POLICIES, StationActionsMixin
 from wefax_station.app.station_core import StationCoreMixin
 from wefax_station.app.winlink_link import WinlinkLinkMixin
+from wefax_station.qt.ham_panel import STYLE_HAM
 from wefax_station.qt.view import QtViewMixin
 from wefax_station.qt.widgets import (
     PRESENTATIONS,
     STYLE,
-    STYLE_HAM,
     THEMES,
     BargraphWidget,
     ChartView,
@@ -224,6 +224,14 @@ class StationWindow(QMainWindow):
         consult.addWidget(self.btn_live)
         self.consult_bar.hide()
         lay.addWidget(self.consult_bar)
+        # 2.28.0 — bandeau rouge « aucune réception » (port du poste tenu par un autre programme…)
+        self.lbl_alert = QLabel("")
+        self.lbl_alert.setWordWrap(True)
+        self.lbl_alert.setObjectName("alert")
+        self.lbl_alert.setStyleSheet("background:#991b1b; color:#fff; border:1px solid #fecaca; padding:6px 10px;"
+                                     " font-weight:bold;")
+        self.lbl_alert.hide()
+        lay.addWidget(self.lbl_alert)
         wl = QHBoxLayout()  # 2.17.0 — bandeau de session Winlink (poste libéré pour VARA HF)
         self.lbl_winlink = QLabel("")
         self.lbl_winlink.setWordWrap(True)
@@ -737,6 +745,7 @@ class StationWindow(QMainWindow):
         act(m, "help_prog", "Prochaine carte / programme UTC", lambda: self.open_help("programmes"))
         act(m, "help_rel", "Indices de qualité et choix de fréquence", self._reliability_help)
         m.addSeparator()
+        act(m, "update", "Mettre à jour le logiciel (après la carte en cours)…", st.software_update_check)
         act(m, "about", "À propos de Station WEFAX PRO…", self.open_about)
 
     def _sync_mode_menu(self):
@@ -915,6 +924,35 @@ class StationWindow(QMainWindow):
 
     def toggle_fullscreen(self):
         self.showNormal() if self.isFullScreen() else self.showFullScreen()
+
+    # ------------------------------------------------------------------ alerte (2.28.0)
+    def show_alert_banner(self, text, notify=False):
+        """Bandeau rouge sous la barre d'outils ; notification Windows et clignotement de la barre des tâches."""
+        if not text:
+            self.lbl_alert.hide()
+            self.lbl_alert.setText("")
+            return
+        self.lbl_alert.setText(str(text))
+        self.lbl_alert.show()
+        if not notify:
+            return
+        try:
+            QApplication.alert(self, 0)
+        except Exception:
+            pass
+        try:
+            from PySide6.QtWidgets import QSystemTrayIcon
+
+            if not QSystemTrayIcon.isSystemTrayAvailable():
+                return
+            tray = getattr(self, "_tray", None)
+            if tray is None:
+                tray = self._tray = QSystemTrayIcon(self.windowIcon(), self)
+                tray.setToolTip("Station WEFAX PRO")
+                tray.show()
+            tray.showMessage("Station WEFAX PRO", str(text), QSystemTrayIcon.MessageIcon.Warning, 15000)
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ Winlink
     def show_winlink_banner(self, gw):

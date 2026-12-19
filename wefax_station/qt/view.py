@@ -180,6 +180,27 @@ class QtViewMixin:
         w = self.window
         w.statusBar().showMessage(str(text))
 
+    def quit_with_code(self, code):
+        """2.28.0 — fermeture propre (comme le bouton de la fenêtre) puis sortie avec `code`."""
+        from PySide6.QtWidgets import QApplication
+
+        w = getattr(self, "window", None)
+        if w is not None:
+            try:
+                w.save_ui_prefs()
+            except Exception:
+                pass
+        if not getattr(self, "closing", False):
+            self.close_station("mise a jour")
+        QApplication.exit(int(code))
+
+    def show_alert_banner(self, text, notify=False):
+        """2.28.0 — bandeau rouge persistant (None : l'efface)."""
+        w = getattr(self, "window", None)
+        if w is None or self.headless:
+            return
+        w.show_alert_banner(text, notify=notify)
+
     def show_audio_source(self, text):
         self.window.lbl_audio.setText(str(text))
 

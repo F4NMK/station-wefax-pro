@@ -159,6 +159,10 @@ class PortableWorkspaceManager:
     def __init__(self, app):
         self.app = app
         self.RetentionDays = 7
+        # 2.28.0 — durées par catégorie (audit du 19/12 : le choix d'après l'historique ne voyait que 7 jours)
+        self.fiches_days = 60  # fiches JSON des cartes et bulletins texte reçus (quelques Ko chacun)
+        self.journaux_days = 30  # journaux de fonctionnement
+        self.bulletins_adrasec_days = 365  # bulletins rédigés par l'opérateur (mes_bulletins)
         self.quota_mb = 1500
         self.raw_audio_enabled = False
         self.raw_audio_max_minutes = 15
@@ -280,6 +284,9 @@ class PortableWorkspaceManager:
         payload = {
             "version": SOFTWARE_VERSION,
             "retention_days_utc": int(self.RetentionDays),
+            "fiches_days": int(self.fiches_days),
+            "journaux_days": int(self.journaux_days),
+            "bulletins_adrasec_days": int(self.bulletins_adrasec_days),
             "quota_mb": int(self.quota_mb),
             "raw_audio_enabled": bool(self.raw_audio_enabled),
             "raw_audio_max_minutes": int(self.raw_audio_max_minutes),
@@ -292,6 +299,10 @@ class PortableWorkspaceManager:
         try:
             data = json.loads(self.retention_cfg_path.read_text(encoding="utf-8"))
             self.RetentionDays = max(1, min(7, int(data.get("retention_days_utc", 7))))
+            self.fiches_days = max(self.RetentionDays, min(400, int(data.get("fiches_days", 60))))
+            self.journaux_days = max(self.RetentionDays, min(400, int(data.get("journaux_days", 30))))
+            self.bulletins_adrasec_days = max(self.RetentionDays,
+                                              min(3660, int(data.get("bulletins_adrasec_days", 365))))
             self.quota_mb = max(100, int(data.get("quota_mb", 1500)))
             self.raw_audio_enabled = bool(data.get("raw_audio_enabled", False))
             self.raw_audio_max_minutes = max(1, min(60, int(data.get("raw_audio_max_minutes", 15))))
@@ -476,9 +487,31 @@ class PortableWorkspaceManager:
         )
         return len(entries)
 
+    def retention_days_for(self, path: Path, rx_root: Path = None) -> int:
+        """2.28.0 — durée de conservation d'un fichier selon sa nature.
+
+        Images, audio et autres : RetentionDays (7 j). Fiches JSON des cartes et bulletins texte reçus :
+        fiches_days (60 j, quelques Ko chacun : le choix des fréquences d'après l'historique en a besoin).
+        Journaux : journaux_days (30 j). Bulletins rédigés par l'opérateur et leurs pièces : 365 j.
+        """
+        try:
+            parts = path.relative_to(rx_root).parts if rx_root is not None else path.parts
+        except ValueError:
+            parts = path.parts
+        folders = {p.lower() for p in parts[:-1]}
+        name = path.name.lower()
+        if "mes_bulletins" in folders:
+            return max(self.RetentionDays, self.bulletins_adrasec_days)
+        if "journaux" in folders:
+            return max(self.RetentionDays, self.journaux_days)
+        if name.endswith(".json") and not name.endswith(".web.json") and ("cartes" in folders or "bulletins" in folders):
+            return max(self.RetentionDays, self.fiches_days)
+        if name.endswith(".txt") and "bulletins" in folders:
+            return max(self.RetentionDays, self.fiches_days)
+        return int(self.RetentionDays)
+
     def enforce_retention_and_quota(self) -> dict:
         now_utc = datetime.now(timezone.utc)
-        cutoff_utc = now_utc - timedelta(days=self.RetentionDays)
         rx_root = self.operator_dir() / "receptions"
         purged_files = 0
         purged_bytes = 0
@@ -497,7 +530,7 @@ class PortableWorkspaceManager:
                         ref_dt = datetime.fromisoformat(wm["first_download_utc"].replace("Z", "+00:00"))
                     except Exception:
                         pass
-                if ref_dt < cutoff_utc:
+                if ref_dt < now_utc - timedelta(days=self.retention_days_for(path, rx_root)):
                     try:
                         sz = path.stat().st_size
                         path.unlink()
@@ -551,7 +584,8 @@ class PortableWorkspaceManager:
         if purged_files > 0:
             self.rebuild_operator_index()
             self.app.log_event(
-                f"🧹 [Rétention 7j & Quota] {purged_files} fichier(s) purgé(s) "
+                f"🧹 [Rétention {self.RetentionDays} j (images), {self.fiches_days} j (fiches) & quota] "
+                f"{purged_files} fichier(s) purgé(s) "
                 f"({purged_bytes / 1024.0:.1f} Ko libérés)."
             )
         return {

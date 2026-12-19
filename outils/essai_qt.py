@@ -482,7 +482,8 @@ def exercise_all(st, win, app):
 
         from wefax_station.qt.app import fit_to_screen
         from wefax_station.qt.dialogs import MessageDialog, help_html
-        from wefax_station.qt.widgets import STYLE, STYLE_HAM, FlowLayout
+        from wefax_station.qt.ham_panel import STYLE_HAM
+        from wefax_station.qt.widgets import STYLE, FlowLayout
 
         win.set_presentation("radioamateur", save=False)
         app.processEvents()

@@ -98,6 +98,24 @@ def _process_names() -> list:
     return names
 
 
+def format_duration(seconds) -> str:
+    """« 2 h 05 min », « 12 min », « moins d'une minute »."""
+    s = max(0, int(seconds or 0))
+    h, m = divmod(s // 60, 60)
+    if h:
+        return f"{h} h {m:02d} min"
+    return f"{m} min" if m else "moins d'une minute"
+
+
+def busy_alert_text(ports, elapsed_s=0.0, suspects=()) -> str:
+    """2.28.0 — texte du bandeau rouge et du rappel horaire (journal) tant que le port reste occupé."""
+    which = ", ".join(ports)
+    who = f" ({', '.join(suspects)} ?)" if suspects else ""
+    since = f" depuis {format_duration(elapsed_s)}" if elapsed_s >= 60 else ""
+    return (f"⛔ AUCUNE RÉCEPTION{since} : le port {which} du poste est tenu par un autre programme{who}. "
+            "Fermez-le ; la station reprend seule dès qu'il est libéré (nouvel essai toutes les 15 s).")
+
+
 def busy_message(ports, last_good=None, suspects=()) -> str:
     """Texte pour l'opérateur (journal et barre d'état)."""
     ports = list(ports)

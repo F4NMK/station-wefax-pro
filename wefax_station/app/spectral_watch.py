@@ -7,6 +7,9 @@ visibles dans la fenêtre sont mesurées (écart au bruit) et le résultat :
 * sert à l'automatisme : un bulletin RTTY dont la station est vue forte sur le spectre il y a moins de
   5 min est pris directement, sans scan préalable ;
 * est écrit au journal quand la situation change (station apparue, disparue, renforcée).
+
+2.28.0 — la dernière heure de mesures est enregistrée (configuration/veille_spectrale.json) et relue au
+démarrage : « station entendue dans l'heure » survit à un redémarrage ou à une mise à jour.
 """
 
 import threading
@@ -29,9 +32,74 @@ class SpectralWatchMixin:
     def _spectral_stations(self):
         return [s for s in WEFAX_STATIONS] + [s for s in RTTY_WEATHER_STATIONS if float(s["freq"]) > 1000]
 
+    def _spectral_store_path(self):
+        from pathlib import Path
+
+        ws = getattr(self, "portable_ws", None)
+        if ws is None:
+            return None
+        return Path(ws.root_dir) / "configuration" / "veille_spectrale.json"
+
+    def _spectral_load(self, now=None):
+        """Relit les mesures de moins d'une heure (2.28.0)."""
+        import json
+
+        path = self._spectral_store_path()
+        if path is None or not path.is_file():
+            return 0
+        now = time.time() if now is None else now
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            self.log_event(f"Veille spectrale : mesures enregistrées illisibles ({exc!r}), ignorées.")
+            return 0
+        hist = self.__dict__.setdefault("spectral_hist", {})
+        seen = self.__dict__.setdefault("spectral_seen", {})
+        n = 0
+        for sid, pts in (data.get("hist") or {}).items():
+            keep = [(float(ts), float(c)) for ts, c in pts if 0 <= now - float(ts) <= 3600]
+            if keep:
+                hist[sid] = sorted(set(hist.get(sid, []) + keep))[-60:]
+                n += len(keep)
+        for sid, r in (data.get("seen") or {}).items():
+            try:
+                if 0 <= now - float(r["ts"]) <= 3600 and sid not in seen:
+                    seen[sid] = r
+            except (KeyError, TypeError, ValueError):
+                continue
+        return n
+
+    def _spectral_save(self, now=None):
+        from wefax_station.storage.atomic import atomic_json
+
+        path = self._spectral_store_path()
+        if path is None:
+            return
+        now = time.time() if now is None else now
+        hist = {sid: [[ts, c] for ts, c in pts if now - ts <= 3600]
+                for sid, pts in (getattr(self, "spectral_hist", {}) or {}).items()}
+        def plain(v):
+            return v if isinstance(v, (str, bool)) or v is None else float(v)
+
+        seen = {sid: {k: plain(v) for k, v in r.items()} for sid, r in (getattr(self, "spectral_seen", {}) or {}).items()
+                if now - float(r.get("ts", 0)) <= 3600}
+        try:
+            atomic_json(path, {"schema": 1, "saved": now, "hist": {k: v for k, v in hist.items() if v}, "seen": seen})
+        except Exception as exc:
+            if not getattr(self, "_spectral_save_warned", False):
+                self._spectral_save_warned = True
+                self.log_event(f"Veille spectrale : enregistrement impossible ({exc!r}).")
+
     def _spectral_watch_start(self):
         self.spectral_seen = getattr(self, "spectral_seen", {})
         self._spectral_fails = 0
+        try:
+            n = self._spectral_load()
+        except Exception as exc:
+            n = 0
+            self.log_event(f"Veille spectrale : relecture impossible ({exc!r}).")
+        if n:
+            self.log_event(f"🔭 Veille spectrale : {n} mesure(s) de la dernière heure relue(s) après le redémarrage.")
         self.call_later(SPECTRAL_FIRST_MS, self._spectral_tick)
 
     def _spectral_can_run(self):
@@ -119,6 +187,7 @@ class SpectralWatchMixin:
                 f"🔭 Veille spectrale ±{sweep['span_hz'] / 1000:.0f} kHz autour de {sweep['center_hz'] / 1000:.1f} kHz : "
                 + (" · ".join(parts) if parts else "aucune station connue dans la fenêtre")
             )
+        self._spectral_save(now)
         try:
             self.refresh_propagation_views()
         except Exception:

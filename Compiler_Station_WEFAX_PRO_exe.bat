@@ -95,7 +95,7 @@ if exist "%WORK%" rmdir /s /q "%WORK%"
   --paths "%SRC%." ^
   --collect-submodules wefax_station ^
   --hidden-import serial.tools.list_ports_windows ^
-  --add-data "%SRC%docs;docs" ^
+  --add-data "%SRC%docs\Guide_Station_WEFAX_PRO.html;docs" ^
   --add-data "%SRC%wefax_station\assets;wefax_station\assets" ^
   --add-data "%SRC%validation;validation" ^
   --exclude-module matplotlib --exclude-module IPython --exclude-module pytest ^
