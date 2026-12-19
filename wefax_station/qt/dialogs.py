@@ -529,3 +529,71 @@ def open_url(path):
     from PySide6.QtGui import QDesktopServices
 
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+class ReportDoneDialog(QDialog):
+    """2.31.0 — après le rapport en un clic : accès direct au bulletin, à son dossier et au message Winlink (le
+    chemin complet, long et non cliquable, était le seul lien proposé)."""
+
+    def __init__(self, station, path, parent=None):
+        super().__init__(parent)
+        self.station = station
+        self.path = Path(str(path))
+        self.setWindowTitle(station.report_label() + " généré")
+        self.resize(620, 230)
+        lay = QVBoxLayout(self)
+        self.l_title = QLabel(f"<b>{self.path.name}</b>")
+        self.l_title.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self.l_title)
+        lay.addWidget(note(f"Enregistré dans « mes_bulletins » du {self.path.parent.parent.name}. "
+                           "Bulletin de situation avec indice de fiabilité."))
+        row = QHBoxLayout()
+        self.b_open = button("📄 Ouvrir le bulletin", self.open_report, "#1d4ed8")
+        row.addWidget(self.b_open)
+        row.addWidget(button("📂 Ouvrir le dossier", self.open_folder))
+        row.addWidget(button("📋 Copier le texte", self.copy_text))
+        msg = getattr(getattr(station, "hybrid_arbiter", None), "last_winlink_message", None)
+        self.b_wl = button("📮 Message Winlink…", self.open_winlink)
+        self.b_wl.setEnabled(bool(msg) and Path(str(msg.get("text_file", ""))).parent.parent == self.path.parent
+                             if msg else False)
+        row.addWidget(self.b_wl)
+        lay.addLayout(row)
+        lay.addStretch(1)
+        bar = QHBoxLayout()
+        bar.addStretch(1)
+        bar.addWidget(button("Fermer", self.accept))
+        lay.addLayout(bar)
+
+    def open_report(self):
+        self.station.open_path(self.path)
+
+    def open_folder(self):
+        self.station.open_path(self.path.parent)
+
+    def copy_text(self):
+        from PySide6.QtGui import QGuiApplication
+
+        try:
+            QGuiApplication.clipboard().setText(self.path.read_text(encoding="utf-8"))
+            self.station.show_status("Bulletin copié dans le presse-papiers.")
+        except OSError as exc:
+            self.station.notify_warning("Bulletin", str(exc))
+
+    def open_winlink(self):
+        par = self.parent()
+        while par is not None and not hasattr(par, "open_winlink_message"):
+            par = par.parent()
+        if par is not None:
+            self.accept()
+            par.open_winlink_message()
+
+
+def show_report_done(station, path, parent=None):
+    """Fenêtre d'accès rapide (hors écran : rien n'est affiché, le chemin reste au journal)."""
+    if getattr(station, "headless", False):
+        station.log_event(f"📋 Rapport : {path}")
+        return None
+    d = ReportDoneDialog(station, path, parent)
+    d.show()
+    station.__dict__["_report_done_dialog"] = d
+    return d

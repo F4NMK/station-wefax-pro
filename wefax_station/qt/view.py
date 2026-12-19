@@ -149,13 +149,6 @@ class QtViewMixin:
         if not devices or name in devices:
             self._qt_audio_choice = name
 
-    def operator_vigilance(self):
-        """2.29.0 — vigilance officielle recopiée par l'opérateur (Réglages › Opérateur), ou {}."""
-        v = dict(self.__dict__.get("_qt_vigilance") or {})
-        if not v.get("couleur") or v.get("couleur", "").startswith("Non"):
-            return {}
-        return v
-
     def operator_observation_form(self):
         """Formulaire « Observations locales » (Réglages › Opérateur), tel que saisi."""
         obs = self.__dict__.get("_qt_obs") or {}

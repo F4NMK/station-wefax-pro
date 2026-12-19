@@ -1,3 +1,14 @@
+# Version 2.31.0 (19/12/2026) — vigilance avec fin de validité, accès rapide au bulletin, bulletin cohérent
+
+Contrôle du rapport ADRASEC de F4NMK du 19/12 à 14:01 UTC, avec la vigilance de la préfecture saisie (jaune pluies-inondations, 8h47).
+
+- **Vigilance ou alerte recopiée avec une fin de validité.** Réglages › Opérateur : champ « Valable jusqu'au » (24 h par défaut) et bouton « Enregistrer la vigilance ». La vigilance est enregistrée dans `configuration/vigilance_operateur.json`. Avant, elle était gardée en mémoire seulement : perdue au redémarrage et reprise sans limite dans tous les bulletins tant que l'appli tournait. Elle n'est reprise que tant qu'elle est valable, avec la mention « Valable jusqu'au … » ; une fois expirée, elle disparaît des bulletins et le journal le dit une fois. Une fin déjà passée est refusée, et un bouton « Effacer » retire la vigilance.
+- **Accès rapide après le rapport en un clic** : une fenêtre propose « Ouvrir le bulletin », « Ouvrir le dossier », « Copier le texte » et « Message Winlink ». Avant, seul le chemin complet, long et non cliquable, était affiché.
+- **Position et secteur enregistrés** : un bouton « Enregistrer la position et le plan » se trouve maintenant dans le cadre de la position (il n'était qu'en bas de la page). Fermer les réglages avec une position ou un secteur modifiés sans enregistrement le signale et propose de l'enregistrer. Le 19/12, la position du plan datait du 12/12 (43,56 / 7,04, JN33MN, rayon 500 km) : aucune modification n'avait été enregistrée.
+- **Dernière carte** : le bulletin et le message Winlink prennent la dernière carte archivée des 12 dernières heures, dans sa meilleure version (fusion, puis seconde passe). Le 19/12 à 14:01, juste après un redémarrage, le bulletin disait « Pas de carte archivée dans cette session » malgré 9 cartes en 12 h, et le message Winlink n'avait pas de carte jointe.
+- **Synthèse par échéance cohérente avec « EN BREF »** : elle porte sur les mêmes lieux, ceux de la côte du secteur d'abord ; le large plus sévère est cité à part (« plus au large (golfe du Lion) : … »). Le 19/12, elle annonçait « danger important » d'après le golfe du Lion et les Baléares (227 à 444 km), alors qu'« EN BREF » disait « prudence » pour la mer Ligure. La ligne du journal du rapport suit le même niveau.
+- Aide F1 (ADRASEC) et guide mis à jour. Autotest : test_v2310 (3 vérifications), essai Qt complété ; tests concernés : 40 sur 41 vérifications conformes dans la série complète, dont 1 échec de l'essai NR (bulletin texte resté « en cours » d'un test précédent), corrigé et revérifié (27 sur 27) ; tests rapides : 16 sur 16.
+
 # Version 2.30.2 (19/12/2026) — mise à jour intégrée : Git trouvé ou expliqué
 
 F4NMK, 19/12 à 13:57 UTC : le menu Aide › « Mettre à jour le logiciel » répondait seulement que Git n'était pas installé, sans dire où ni comment l'obtenir.

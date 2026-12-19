@@ -473,8 +473,9 @@ class TeleprinterDialog(QDialog):
 
     def report(self):
         path = self.arb.generate_adrasec_orsec_report_1click()
-        self.station.notify_info(self.station.report_label() + " généré",
-                                 f"Bulletin de situation avec indice de fiabilité enregistré dans :\n\n{path}")
+        from wefax_station.qt.dialogs import show_report_done
+
+        show_report_done(self.station, path, self.parent() or self)
         return path
 
     def reliability_help(self):
@@ -800,5 +801,7 @@ class BulletinDeskDialog(QDialog):
     def report(self):
         s = self.station
         path = s.hybrid_arbiter.generate_adrasec_orsec_report_1click()
-        s.notify_info(s.report_label() + " généré", f"Bulletin de situation avec indice de fiabilité enregistré dans :\n\n{path}")
+        from wefax_station.qt.dialogs import show_report_done
+
+        show_report_done(s, path, self.parent() or self)
         return path

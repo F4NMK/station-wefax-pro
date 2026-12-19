@@ -6936,6 +6936,8 @@ def test_v2290(app, root):
         app.NR_PHASE_S = 6
         app.radio.set_noise_reduction = fake_nr
         app.radio.port_open, app.radio.handshake_ok, app.rx_current_line = True, True, 0
+        app.hybrid_arbiter.rtty_last_text_mono = 0.0  # pas de bulletin texte en cours (tests précédents)
+        app.carrier_scan_active = app.connection_busy = False
         app.dsp.stream.__dict__["snr_env_db"] = 10.0
         orig_sample = app._nr_sample
 
@@ -7124,6 +7126,78 @@ def test_v2300(app, root):
           and "git-scm.com/download/win" in why_git and "GitHub Desktop" in why_git, why_git[:120])
 
 
+def test_v2310(app, root):
+    """2.31.0 — vigilance recopiée limitée à sa validité, dernière carte archivée dans le bulletin, synthèse par
+    échéance cohérente avec « EN BREF »."""
+    print("2.31.0 — vigilance avec fin de validité, dernière carte du jour, échéances sur les mêmes lieux qu'EN BREF")
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.weather import adrasec as AD
+
+    now = datetime(2026, 12, 19, 14, 0, tzinfo=timezone.utc)
+    saved_base = app.base_root_dir
+    tmp = Path(tempfile.mkdtemp())
+    (tmp / "configuration").mkdir()
+    try:
+        app.base_root_dir = str(tmp)
+        app.__dict__.pop("_vigilance", None)
+        LOG.clear()
+        app.set_operator_vigilance("Jaune", "pluies-inondations", "Préfecture 19/12 8h47", now + timedelta(hours=10), now=now)
+        valid = app.operator_vigilance(now=now + timedelta(hours=2))
+        app.__dict__.pop("_vigilance", None)  # relu depuis le fichier (redémarrage)
+        reloaded = app.operator_vigilance(now=now + timedelta(hours=9))
+        expired = app.operator_vigilance(now=now + timedelta(hours=11))
+        logged = sum("expirée" in x for x in LOG)
+        app.operator_vigilance(now=now + timedelta(hours=12))
+        logged2 = sum("expirée" in x for x in LOG)
+        try:
+            app.set_operator_vigilance("Orange", "vent", "", now - timedelta(hours=1), now=now)
+            refused = False
+        except ValueError:
+            refused = True
+        lines = AD.vigilance_lines(valid)
+    finally:
+        app.base_root_dir = saved_base
+        app.__dict__.pop("_vigilance", None)
+    check("Vigilance recopiée : enregistrée avec sa fin de validité, relue après redémarrage, plus reprise une fois "
+          "expirée (journal une seule fois), fin déjà passée refusée",
+          valid.get("couleur") == "Jaune" and reloaded and not expired and logged == 1 and logged2 == 1 and refused
+          and any("Valable jusqu'au" in x for x in lines), " | ".join(lines))
+
+    # dernière carte archivée, meilleure version (fusion > seconde passe > carte)
+    arb = app.hybrid_arbiter
+    day = Path(app.archive_dir)
+    names = ["20261219_130000_000001_DDK3_carte.png", "20261219_133128_000002_DDK3_carte.png",
+             "20261219_133128_000002_DDK3_2e_passe_carte.png", "20261219_134328_000003_DDK3_carte.png",
+             "20261219_134328_000003_DDK3_fusion_carte.png"]
+    made = []
+    for n in names:
+        p = day / n
+        if not p.exists():
+            p.write_bytes(b"")
+            made.append(p)
+    try:
+        last = arb.latest_archived_chart(now=now)
+    finally:
+        for p in made:
+            p.unlink()
+    check("Bulletin : dernière carte archivée du jour (pas seulement de la session), version fusionnée de préférence",
+          last is not None and last.endswith("20261219_134328_000003_DDK3_fusion_carte.png"), str(last))
+
+    # échéances : mêmes lieux qu'EN BREF (côte du secteur), le large signalé à part
+    t = now + timedelta(hours=8)
+    near = [{"name": "LIGURIAN SEA", "where": "mer Ligure", "dist": 110.0, "level": "JAUNE",
+             "steps": [(t, {"bft_max": 5, "sea_m": 2.5, "gust_max": 7})]},
+            {"name": "GOLFE DU LION", "where": "golfe du Lion", "dist": 227.0, "level": "ROUGE",
+             "steps": [(t, {"bft_max": 8, "sea_m": 3.5, "gust_max": 10})]}]
+    hz = AD.horizon_lines({"near": near, "radius": 500}, {"level": "JAUNE"}, now=now)
+    line = next((x for x in hz if "6 à 24 h" in x), "")
+    check("Synthèse par échéance : niveau de la côte du secteur (prudence, comme EN BREF), golfe du Lion « plus au "
+          "large » (19/12 : « danger important » d'après le large)",
+          "prudence" in line and "plus au large (golfe du Lion)" in line, line)
+
+
 def main():
     print("Dossier de test temporaire :", TMP)
     root = tk.Tk()
@@ -7226,6 +7300,7 @@ def main():
             test_v2280,
             test_v2290,
             test_v2300,
+            test_v2310,
             test_scan,
             test_ui,
         )

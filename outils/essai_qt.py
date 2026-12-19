@@ -432,6 +432,12 @@ def exercise_all(st, win, app):
         d._save_to()
         expect(st.hybrid_arbiter.plan.get("winlink_destinataires") == "F1ABC", "destinataire enregistré")
         d.close()
+        from wefax_station.qt.dialogs import ReportDoneDialog  # 2.31.0
+
+        rep = Path(str(win.one_click_report()))
+        rd = ReportDoneDialog(st, rep, win)
+        expect(rep.name in rd.l_title.text() and rd.b_open.isEnabled(), "accès rapide au bulletin")
+        rd.close()
         st.show_alert_banner("⛔ essai", notify=False)
         app.processEvents()
         expect(win.lbl_alert.isVisibleTo(win), "bandeau d'alerte")

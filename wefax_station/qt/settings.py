@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QDateTimeEdit,
     QDialog,
     QFileDialog,
     QFormLayout,
@@ -522,26 +523,75 @@ class SettingsDialog(QDialog):
     VIGILANCE_COLORS = ("Non renseignée", "Verte", "Jaune", "Orange", "Rouge")
 
     def _vigilance_box(self):
+        """2.31.0 — vigilance enregistrée avec sa fin de validité (configuration/vigilance_operateur.json) : elle n'est
+        reprise dans les bulletins que tant qu'elle est valable."""
+        from PySide6.QtCore import QDateTime, QTimeZone
+
         s = self.station
-        vig = s.__dict__.setdefault("_qt_vigilance", {})
-        box = QGroupBox("Vigilance officielle en cours sur le secteur (recopiée par l'opérateur)")
+        vig = s.vigilance_record()
+        box = QGroupBox("Vigilance ou alerte officielle en cours sur le secteur (recopiée par l'opérateur)")
         form = QFormLayout(box)
-        c = QComboBox()
-        c.addItems(list(self.VIGILANCE_COLORS))
-        c.setCurrentText(vig.get("couleur") or self.VIGILANCE_COLORS[0])
-        c.currentTextChanged.connect(lambda v: vig.update(couleur=v, saisie=datetime.now(timezone.utc).isoformat()))
-        form.addRow("Couleur", c)
-        e = QLineEdit(vig.get("phenomenes", ""))
-        e.setPlaceholderText("ex. vent violent, orages, pluie-inondation, vagues-submersion")
-        e.textChanged.connect(lambda v: vig.update(phenomenes=v.strip(), saisie=datetime.now(timezone.utc).isoformat()))
-        form.addRow("Phénomènes", e)
-        e2 = QLineEdit(vig.get("source", ""))
-        e2.setPlaceholderText("ex. Météo-France, bulletin de 16:00, préfecture")
-        e2.textChanged.connect(lambda v: vig.update(source=v.strip()))
-        form.addRow("Source et heure", e2)
-        form.addRow(note("Reprise telle quelle en tête du bulletin ADRASEC, distincte des calculs du logiciel. Le "
-                         "logiciel ne lit pas la vigilance lui-même (pas d'Internet en situation de crise)."))
+        self.c_vig = QComboBox()
+        self.c_vig.addItems(list(self.VIGILANCE_COLORS))
+        self.c_vig.setCurrentText(vig.get("couleur") or self.VIGILANCE_COLORS[0])
+        form.addRow("Couleur", self.c_vig)
+        self.e_vig = QLineEdit(vig.get("phenomenes", ""))
+        self.e_vig.setPlaceholderText("ex. pluie-inondation, vent violent, orages, vagues-submersion")
+        form.addRow("Phénomènes", self.e_vig)
+        self.e_vig_src = QLineEdit(vig.get("source", ""))
+        self.e_vig_src.setPlaceholderText("ex. Préfecture, bulletin du 19/12 à 8h47")
+        form.addRow("Source et heure", self.e_vig_src)
+        self.d_vig_end = QDateTimeEdit()
+        self.d_vig_end.setCalendarPopup(True)
+        self.d_vig_end.setDisplayFormat("dd/MM/yyyy HH:mm")
+        fin = vig.get("fin_utc")
+        q = QDateTime.fromString(fin[:16], "yyyy-MM-ddTHH:mm") if fin else QDateTime()
+        if q.isValid():
+            q.setTimeZone(QTimeZone.utc())
+            self.d_vig_end.setDateTime(q.toLocalTime())
+        else:
+            self.d_vig_end.setDateTime(QDateTime.currentDateTime().addSecs(24 * 3600))
+        form.addRow("Valable jusqu'au (heure du PC)", self.d_vig_end)
+        row = QHBoxLayout()
+        row.addWidget(button("💾 Enregistrer la vigilance", self._vig_save, "#047857"))
+        row.addWidget(button("Effacer", self._vig_clear))
+        row.addStretch(1)
+        form.addRow(row)
+        self.l_vig = note(self._vig_state())
+        form.addRow(self.l_vig)
+        form.addRow(note("Reprise telle quelle en tête du bulletin ADRASEC, distincte des calculs du logiciel, et seulement "
+                         "jusqu'à la fin de validité indiquée : une alerte expirée n'est plus reprise (le journal le dit). "
+                         "Le logiciel ne lit pas la vigilance lui-même (pas d'Internet en situation de crise)."))
         return box
+
+    def _vig_state(self):
+        s = self.station
+        rec, cur = s.vigilance_record(), s.operator_vigilance()
+        if cur:
+            return f"✅ Reprise dans les bulletins jusqu'au {cur['fin_txt']}."
+        if rec.get("couleur") and not str(rec["couleur"]).startswith("Non"):
+            return "⌛ Vigilance enregistrée mais expirée : plus reprise dans les bulletins."
+        return "Aucune vigilance enregistrée."
+
+    def _vig_save(self):
+        from datetime import datetime as _dt
+
+        qdt = self.d_vig_end.dateTime().toUTC()
+        fin = _dt(qdt.date().year(), qdt.date().month(), qdt.date().day(), qdt.time().hour(), qdt.time().minute(),
+                  tzinfo=timezone.utc)
+        try:
+            self.station.set_operator_vigilance(self.c_vig.currentText(), self.e_vig.text(), self.e_vig_src.text(), fin)
+        except ValueError as exc:
+            self.station.notify_warning("Vigilance", f"Non enregistrée : {exc}.")
+            return
+        self.l_vig.setText(self._vig_state())
+
+    def _vig_clear(self):
+        self.station.clear_operator_vigilance()
+        self.c_vig.setCurrentText(self.VIGILANCE_COLORS[0])
+        self.e_vig.setText("")
+        self.e_vig_src.setText("")
+        self.l_vig.setText(self._vig_state())
 
     def _weather_station_box(self):
         s = self.station
@@ -688,6 +738,10 @@ class SettingsDialog(QDialog):
                                   f"{z['lon']:.2f}. Saisissez-en une autre ci-dessus pour couvrir une autre zone."))
             else:
                 bv.addWidget(note("⚠ " + UNSET_TEXT, "#f59e0b"))
+        row_save = QHBoxLayout()  # 2.31.0 — enregistrement à côté des champs (il n'était qu'en bas de la page)
+        row_save.addWidget(button("💾 Enregistrer la position et le plan", self.save_plan, "#047857"))
+        row_save.addStretch(1)
+        bv.addLayout(row_save)
         bv.addWidget(note("Mettez votre propre position, ou le centre de la zone que vous devez couvrir (département, "
                           "plan d'eau, zone d'intervention). Un locator de 4 caractères (JN33) donne une précision "
                           "d'environ 100 km, de 6 caractères (JN33AN) environ 5 km."))
@@ -938,6 +992,39 @@ class SettingsDialog(QDialog):
             self.l_sector.setText(self._sector_text(plan.get("secteurs") or [], plan))
             self._plan_refresh()
         return ok
+
+    def plan_dirty(self):
+        """2.31.0 — position, rayon ou secteur modifiés à l'écran mais pas enregistrés (le 19/12, une position saisie
+        n'avait pas été enregistrée : le bouton était en bas de la page, sous Athènes et la veille)."""
+        plan = self.station.reception_plan()
+        try:
+            qth = plan.get("qth") or [0.0, 0.0]
+            known = bool(plan.get("qth_set"))
+            lat_saved = f"{float(qth[0]):.2f}" if known else ""
+            lon_saved = f"{float(qth[1]):.2f}" if known else ""
+            if self.e_loc.text().strip():
+                return True
+            if self.e_lat.text().strip().replace(",", ".") != lat_saved or \
+                    self.e_lon.text().strip().replace(",", ".") != lon_saved:
+                return True
+            if self.e_rad.text().strip() != str(int(plan.get("radius_km", 500))):
+                return True
+            if self.e_margin.text().strip() != str(int(plan.get("marge_km", 50))):
+                return True
+            if self.e_zone.text().strip():
+                return True
+            return self.sector_values() != list(plan.get("secteurs") or [])
+        except (AttributeError, ValueError, TypeError):
+            return False
+
+    def closeEvent(self, event):
+        if self.plan_dirty() and self.station.ask_yes_no(
+                "Plan de réception", "La position ou le secteur ont été modifiés sans être enregistrés.\n\n"
+                                     "Enregistrer maintenant ?"):
+            if not self.save_plan():
+                event.ignore()
+                return
+        super().closeEvent(event)
 
     def _plan_refresh(self):
         s = self.station

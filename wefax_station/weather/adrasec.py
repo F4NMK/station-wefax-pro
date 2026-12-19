@@ -32,7 +32,10 @@ def vigilance_lines(vig):
         txt += f" — {vig['phenomenes']}"
     if vig.get("source"):
         txt += f" ({vig['source']})"
-    return [txt, "   Seule la vigilance officielle fait foi ; les niveaux ci-dessous sont des repères calculés.", ""]
+    L = [txt]
+    if vig.get("fin_txt"):
+        L.append(f"   Valable jusqu'au {vig['fin_txt']} ; après, elle n'est plus reprise dans les bulletins.")
+    return L + ["   Seule la vigilance officielle fait foi ; les niveaux ci-dessous sont des repères calculés.", ""]
 
 
 def sector_lines(points, areas, sectors, margin_km):
@@ -62,8 +65,24 @@ def _step_levels(near, t0, t1):
     return lv
 
 
+def reference_items(it):
+    """Lieux qui font le niveau du secteur, comme « EN BREF » (weather/plain_language.plain_report) : ceux de la
+    côte du secteur (moins de LOCAL_KM) s'il y en a, sinon tous ceux du rayon. Renvoie (référence, plus loin).
+
+    2.31.0 — le 19/12 à 14:01, la synthèse par échéance donnait « danger important » d'après le golfe du Lion et les
+    Baléares (227 à 444 km) alors que « EN BREF » disait « prudence » pour la mer Ligure : deux niveaux pour un
+    même bulletin."""
+    from wefax_station.weather.plain_language import LOCAL_KM
+
+    near = (it or {}).get("near") or []
+    local_km = min(LOCAL_KM, (it or {}).get("radius") or LOCAL_KM)
+    local = [x for x in near if x["dist"] <= local_km]
+    return (local or near), ([x for x in near if x["dist"] > local_km] if local else [])
+
+
 def horizon_lines(it, nowcast=None, now=None):
-    """Synthèse par échéance d'après la prévision 3-6 h et les prévisions par points reçues."""
+    """Synthèse par échéance d'après la prévision 3-6 h et les prévisions par points reçues (mêmes lieux que
+    « EN BREF » ; le large est signalé à part quand il est plus sévère)."""
     now = now or datetime.now(timezone.utc)
     L = ["SYNTHÈSE PAR ÉCHÉANCE (repères calculés d'après les bulletins reçus)"]
     lvl0 = (nowcast or {}).get("level")
@@ -73,12 +92,20 @@ def horizon_lines(it, nowcast=None, now=None):
                  + (f" — indice de fiabilité {rel:.0f} %" if isinstance(rel, (int, float)) else ""))
     else:
         L.append(" • 0 à 6 h : pas de prévision en vigueur pour le secteur")
-    near = (it or {}).get("near") or []
+    ref, offshore = reference_items(it)
     for label, a, b in (("6 à 24 h", 6, 24), ("1 à 3 jours", 24, 72)):
-        lv = _step_levels(near, now + timedelta(hours=a), now + timedelta(hours=b))
+        t0, t1 = now + timedelta(hours=a), now + timedelta(hours=b)
+        lv = _step_levels(ref, t0, t1)
         if lv:
             w = worst_level(lv)
-            L.append(f" • {label} : {LEVELS[w][0]} {LEVELS[w][1].lower()} ({len(lv)} échéance(s) de prévision)")
+            txt = f" • {label} : {LEVELS[w][0]} {LEVELS[w][1].lower()} ({len(lv)} échéance(s) de prévision)"
+            lv_off = _step_levels(offshore, t0, t1)
+            if lv_off and _ORDER.index(worst_level(lv_off)) > _ORDER.index(w):
+                wo = worst_level(lv_off)
+                far = sorted({x["where"] for x in offshore if x.get("steps") and any(
+                    t0 <= dt < t1 for dt, _s in x["steps"])})
+                txt += f" ; plus au large ({', '.join(far[:3])}) : {LEVELS[wo][0]} {LEVELS[wo][1].lower()}"
+            L.append(txt)
         else:
             L.append(f" • {label} : aucune échéance reçue pour cette période")
     return L + [""]

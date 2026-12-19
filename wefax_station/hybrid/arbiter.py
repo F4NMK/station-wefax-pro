@@ -519,7 +519,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         else:
             plain, it = ("Aucun bulletin de prévision reçu depuis 30 h (seulement des messages sans prévision).", None)
             text_quality = "aucun bulletin exploitable"
-        last_chart = getattr(self.app, "last_saved_path", None)
+        last_chart = self.latest_archived_chart() or getattr(self.app, "last_saved_path", None)
 
         def grade_words(rel):
             return {
@@ -554,7 +554,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             (
                 f"Dernière carte : {Path(last_chart).name} (à consulter : situation générale, dépressions, fronts)."
                 if last_chart
-                else f"Pas de carte archivée dans cette session (écoute sur {self.wefax_return_station})."
+                else f"Aucune carte archivée depuis 12 h (écoute sur {self.wefax_return_station})."
             ),
             "",
             "QUALITÉ DE LA RÉCEPTION",
@@ -591,12 +591,39 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             except Exception as exc:
                 self.app.log_event(f"📮 Message Winlink non préparé : {exc!r}")
         self.app.show_weather_report(report_text)
-        lvl = it["level"] if it and it["near"] else None
+        lvl = None
+        if it and it["near"]:  # 2.31.0 — même niveau que « EN BREF » (côte du secteur d'abord)
+            from wefax_station.weather.adrasec import reference_items
+            from wefax_station.weather.plain_language import worst_level as _worst
+
+            lvl = _worst([x["level"] for x in reference_items(it)[0]])
         self.app.log_event(
             f"📋 [{'RAPPORT ADRASEC' if adrasec else 'RAPPORT MÉTÉO'}] {out_path.name} — "
             + (f"{LEVELS[lvl][0]} {LEVELS[lvl][1]}" if lvl else "bulletin hors secteur")
         )
         return out_path
+
+    def latest_archived_chart(self, hours=12, now=None):
+        """2.31.0 — dernière carte complète archivée (jour UTC et veille), meilleure version : fusion, puis seconde
+        passe, puis première passe. Avant, le bulletin ne voyait que les cartes de la session en cours : « Pas de
+        carte archivée dans cette session » le 19/12 à 14:01, juste après un redémarrage, avec 9 cartes en 12 h."""
+        now = now or datetime.now(timezone.utc)
+        best = None
+        for d in weather_dossier.day_dirs_for(self.workspace, now):
+            for f in (Path(d) / "cartes").glob("2*_carte.png"):
+                stem = f.name[: -len("_carte.png")]
+                base = stem.replace("_fusion", "").replace("_2e_passe", "")
+                try:
+                    t = datetime.strptime(base[:15], "%Y%m%d_%H%M%S").replace(tzinfo=timezone.utc)
+                except ValueError:
+                    continue
+                if (now - t).total_seconds() > hours * 3600:
+                    continue
+                rank = 2 if stem.endswith("_fusion") else (1 if stem.endswith("_2e_passe") else 0)
+                key = (t, rank)
+                if best is None or key > best[0]:
+                    best = (key, f)
+        return str(best[1]) if best else None
 
     def _adrasec_sections(self, dossier, it, now):
         """2.29.0 — rubriques ADRASEC (weather/adrasec.py) ; jamais d'exception (le rapport doit sortir)."""

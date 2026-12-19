@@ -32,6 +32,81 @@ def parse_dt(s):
 
 
 class BulletinComposeMixin:
+    # ------------------------------------------------------------- vigilance recopiée par l'opérateur (2.31.0)
+    VIGILANCE_DEFAULT_H = 24
+
+    def _vigilance_path(self):
+        return Path(getattr(self, "base_root_dir", ".") or ".") / "configuration" / "vigilance_operateur.json"
+
+    def vigilance_record(self):
+        """Vigilance enregistrée (même expirée), ou {}."""
+        v = self.__dict__.get("_vigilance")
+        if v is None:
+            try:
+                v = json.loads(self._vigilance_path().read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                v = {}
+            self.__dict__["_vigilance"] = v
+        return dict(v)
+
+    def set_operator_vigilance(self, couleur, phenomenes="", source="", fin_utc=None, now=None):
+        """Enregistre la vigilance (fin de validité obligatoire, 24 h par défaut). Renvoie l'enregistrement."""
+        from wefax_station.storage.atomic import atomic_json
+
+        now = now or datetime.now(timezone.utc)
+        if not couleur or str(couleur).startswith("Non"):
+            return self.clear_operator_vigilance()
+        fin = fin_utc or (now + timedelta(hours=self.VIGILANCE_DEFAULT_H))
+        if fin.tzinfo is None:
+            fin = fin.replace(tzinfo=timezone.utc)
+        if fin <= now:
+            raise ValueError("la fin de validité est déjà passée")
+        rec = {"couleur": str(couleur), "phenomenes": str(phenomenes or "").strip(), "source": str(source or "").strip(),
+               "saisie_utc": now.isoformat(timespec="minutes"), "fin_utc": fin.isoformat(timespec="minutes")}
+        atomic_json(self._vigilance_path(), rec)
+        self.__dict__["_vigilance"] = rec
+        self.__dict__.pop("_vigilance_expiry_logged", None)
+        self.log_event(f"⚠️ Vigilance recopiée : {rec['couleur'].upper()} {rec['phenomenes']} — reprise dans les "
+                       f"bulletins jusqu'au {self._paris_txt(fin)} (heure de Paris).")
+        return rec
+
+    def clear_operator_vigilance(self):
+        try:
+            self._vigilance_path().unlink()
+        except OSError:
+            pass
+        had = bool(self.__dict__.get("_vigilance"))
+        self.__dict__["_vigilance"] = {}
+        if had:
+            self.log_event("⚠️ Vigilance recopiée effacée : plus reprise dans les bulletins.")
+        return {}
+
+    @staticmethod
+    def _paris_txt(dt):
+        from wefax_station.weather.plain_language import to_paris
+
+        return f"{to_paris(dt):%d/%m à %Hh%M}"
+
+    def operator_vigilance(self, now=None):
+        """Vigilance en cours de validité, ou {} (expirée : plus reprise dans les bulletins, journal une fois)."""
+        v = self.vigilance_record()
+        if not v.get("couleur") or str(v.get("couleur")).startswith("Non"):
+            return {}
+        now = now or datetime.now(timezone.utc)
+        fin = parse_dt(v.get("fin_utc")) if v.get("fin_utc") else None
+        if fin is None:  # saisie sans fin (avant la 2.31.0) : 24 h après la saisie
+            t0 = parse_dt(v.get("saisie_utc") or "") or now
+            fin = t0 + timedelta(hours=self.VIGILANCE_DEFAULT_H)
+        if now >= fin:
+            if not self.__dict__.get("_vigilance_expiry_logged"):
+                self.__dict__["_vigilance_expiry_logged"] = True
+                self.log_event(f"⌛ Vigilance recopiée {v['couleur'].upper()} {v.get('phenomenes', '')} expirée le "
+                               f"{self._paris_txt(fin)} (heure de Paris) : plus reprise dans les bulletins.")
+            return {}
+        out = dict(v)
+        out["fin_txt"] = self._paris_txt(fin) + " (heure de Paris)"
+        return out
+
     # ------------------------------------------------------------- station météo de l'opérateur (2.29.0)
     WEATHER_STATION_TICK_MS = 60000
 
