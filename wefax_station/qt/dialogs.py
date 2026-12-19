@@ -120,14 +120,16 @@ STATION_COLUMNS = (
 
 class MessageDialog(QDialog):
     """2.19.0 — message long (aide sur les indices, compte rendu…) : texte renvoyé à la ligne, à défilement,
-    fenêtre ramenée à l'écran. Les messages courts gardent la boîte standard du système."""
+    fenêtre ramenée à l'écran. 2.32.3 — aussi les messages courts : la boîte standard du système faisait perdre
+    ≈ 1,2 s d'audio à son ouverture."""
 
     ICONS = {"warning": "⚠️", "info": "ℹ️", "error": "⛔"}
 
     def __init__(self, title, text, kind="info", parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.resize(720, 560)
+        short = len(str(text)) <= 500 and str(text).count("\n") <= 10
+        self.resize(*((560, 260) if short else (720, 560)))  # 2.32.3 — aussi les messages courts
         lay = QVBoxLayout(self)
         head = QLabel(f"{self.ICONS.get(kind, '')}  {title}")
         head.setWordWrap(True)

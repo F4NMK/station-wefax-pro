@@ -66,11 +66,11 @@ class QtViewMixin:
     def _show_message(self, kind, title, text):
         from wefax_station.qt.dialogs import MessageDialog
 
-        if len(str(text)) <= 500 and str(text).count("\n") <= 10:
-            {"warning": QMessageBox.warning, "info": QMessageBox.information, "error": QMessageBox.critical}[kind](
-                self.window, title, text)
-        else:
-            MessageDialog(title, text, kind, self.window).exec()
+        # 2.32.3 — plus de boîte de message du système (QMessageBox) : chacune faisait perdre ≈ 1,2 s d'audio. Le
+        # 19/12 chez F4NMK, les 6 pertes audio de la journée (1 140 à 1 200 ms, dont une en pleine carte à 21:08)
+        # suivaient toutes, 4 s plus tard, une boîte d'information (son du système à l'ouverture). La fenêtre de
+        # l'application, elle, ne déclenche aucun son.
+        MessageDialog(title, text, kind, self.window).exec()
 
     def notify_warning(self, title, text):
         self.log_event(f"⚠️ {title} : {self._log_line(text)}")

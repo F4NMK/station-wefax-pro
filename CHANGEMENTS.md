@@ -1,3 +1,16 @@
+# Version 2.32.3 (19/12/2026) — audit du soir : pertes audio, bulletin RTTY perdu, mise à jour mal placée
+
+Audit des journaux de F4NMK du 19/12, de 18:35 à 21:45 UTC (2.31.3 à 2.32.2).
+
+- **Pertes audio de ≈ 1,2 s : la boîte de message du système en était la cause.** Les 6 pertes de la journée (1 140 à 1 200 ms, dont une en pleine carte DDH3 à 21:08, ligne 955) ont toutes eu lieu 4 s après l'ouverture d'une boîte d'information Windows : « le logiciel est à jour », essai du NR, rapport ADRASEC. Inversement, chacune de ces 6 boîtes a été suivie d'une perte. Les messages s'affichent maintenant dans la fenêtre de l'application elle-même, qui ne joue aucun son du système. Le mécanisme exact côté Windows (son du système, pilote audio) n'est pas établi ; la corrélation, elle, est de 6 sur 6.
+- **Bulletin RTTY perdu sans message (corrigé).** Le bulletin Atlantique Nord de DDK9 de 21:37 (1 921 caractères de tableaux « SU 20. 12Z: W 5 6-7 ») n'a pas été archivé, et rien n'a été écrit au journal. En quittant le RTTY, l'archivage dépendait de la qualité lexicale des dernières secondes, c'est-à-dire de la boucle RYRY / CQ qui suit le bulletin. Désormais, c'est le texte lui-même qui décide : boucle de service retirée, contenu de bulletin exigé, refus écrit au journal.
+- **Boucle de service collée au bulletin.** Quand les fins de ligne sont perdues dans le fading, le bulletin et la boucle « CQ … FREQUENCIES » tiennent sur une seule ligne, et toute la ligne était jetée. Le texte qui précède la boucle est maintenant gardé. Sur le texte du 19/12 : 1 217 caractères gardés, reconnus comme bulletin.
+- **Mise à jour différée mieux placée.**
+  - Le 19/12, la station a redémarré à 21:35:20, 2 s après l'enregistrement d'une carte DDH3 : la seconde passe de cette carte a été perdue.
+  - Elle a été relancée 40 s avant la carte de 21:36, qui a été manquée (prise en cours de route à 21:43).
+  - La mise à jour attend désormais la fin de la seconde passe ou de la fusion, et ne redémarre jamais à moins de 4 min d'une carte prévue.
+- Autotest : test_v2312 (8 vérifications) ; essai Qt : 23 fonctions sur 23 ; tests du RTTY et de la planification conformes.
+
 # Version 2.32.2 (19/12/2026) — façade radioamateur condensée : puces plus petites, spectre jusqu'en haut
 
 - Remarque de F4NMK sur sa capture de la 2.32.1 : les puces (P.AMP1, CAT, RF100 %…) étaient trop grosses. Leur rangée s'étendait jusqu'au-dessus de la zone du spectre, ce qui empêchait spectre et chute d'eau de monter jusqu'en haut de l'afficheur. En mode spectre, la rangée des puces est désormais plus basse (14 % de la hauteur de l'afficheur au lieu de 19 %) et ses textes plus petits. Avec toutes les puces allumées (CAT, RF100 %), la rangée s'arrête avant le spectre, qui reprend toute la hauteur. La ligne du bas (bande, VFO, cadence, QTH) est aussi écrite plus petit.

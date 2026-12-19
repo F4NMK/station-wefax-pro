@@ -154,10 +154,48 @@ def can_update_now(station) -> tuple:
         return False, "veille APRS en cours"
     if getattr(s, "carrier_scan_active", False) or getattr(s, "connection_busy", False):
         return False, "scan ou connexion en cours"
+    # 2.32.3 — seconde passe et fusion d'une carte qui vient d'être archivée : le 19/12 à 21:35:20, la mise à jour
+    # a redémarré la station 2 s après l'enregistrement de la carte DDH3, sans sa seconde passe
+    import threading
+
+    if any(t.name in ("seconde_passe", "fusion_rediffusions") and t.is_alive() for t in threading.enumerate()):
+        return False, "seconde passe de la dernière carte en cours"
+    # 2.32.3 — pas de redémarrage juste avant une carte : il faut ≈ 75 s pour relancer, relier le poste et trouver
+    # la fréquence ; le 19/12, la carte DDH3 de 21:36 a été manquée après le redémarrage de 21:35:20
+    nxt = minutes_to_next_chart(s)
+    if nxt is not None and nxt < UPDATE_CHART_MARGIN_MIN:
+        return False, f"carte prévue dans {max(0.0, nxt):.0f} min"
     rec = getattr(s, "audio_recorder", None)
     if rec is not None and getattr(rec, "active", False):
         return False, "enregistrement audio en cours"
     return True, ""
+
+
+UPDATE_CHART_MARGIN_MIN = 4
+
+
+def minutes_to_next_chart(station):
+    """Minutes avant la prochaine carte du programme suivi (familles écoutée et de référence), ou None."""
+    from datetime import datetime, timezone
+
+    arb = getattr(station, "hybrid_arbiter", None)
+    if arb is None:
+        return None
+    try:
+        from wefax_station.core.schedules import upcoming_charts
+
+        now = datetime.now(timezone.utc)
+        best = None
+        for fam in {arb.preferred_family(), arb.upcoming_wefax_family()}:
+            if not fam:
+                continue
+            ev = upcoming_charts(arb.effective_slots(fam), now, horizon_min=60, n=1)
+            if ev:
+                m = (ev[0][0] - now).total_seconds() / 60.0
+                best = m if best is None else min(best, m)
+        return best
+    except Exception:
+        return None
 
 
 def supervised() -> bool:

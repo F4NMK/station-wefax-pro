@@ -7212,6 +7212,52 @@ def test_v2312(app, root):
     rows = chart_opinions(d.parent.parent)
     check("Avis sur une ancienne carte : métriques recalculées depuis details/", len(rows) == 3 and all(r[1] for r in rows),
           str([bool(r[1]) for r in rows]))
+    # 2.32.3 — bulletin RTTY gardé même si la fin est une boucle de service ; mise à jour jamais juste avant une carte
+    arb = app.hybrid_arbiter
+    calls = []
+    saved = (arb.active_pipeline, arb.rtty_segment, dict(arb.rtty.last_metrics), arb.__dict__.get("save_current_rtty_bulletin"),
+             app.radio.actual_freq_khz)
+    try:
+        arb.active_pipeline = "RTTY"
+        arb.rtty_segment = ("SU 20. 06Z: W 5 6-7 2.5 M // SU 20. 12Z: W 5 6-7 2 M // MO 21. 00Z: NW 4-5 3 M "
+                            "CQ CQ CQ DE DDK2 DDH7 DDK9 FREQUENCIES 4583 KHZ RYRYRYRYRYRYRYRYRYRYRY")
+        arb.rtty.last_metrics["lexical_quality"] = 0.1
+        arb.save_current_rtty_bulletin = lambda **k: calls.append(k) or (None, None)
+        arb.switch_to_wefax_pipeline("essai : boucle de service")
+    finally:
+        arb.active_pipeline, arb.rtty_segment = saved[0], saved[1]
+        arb.rtty.last_metrics.clear()
+        arb.rtty.last_metrics.update(saved[2])
+        if saved[3] is None:
+            arb.__dict__.pop("save_current_rtty_bulletin", None)
+        app.radio.actual_freq_khz = saved[4]
+    check("Bulletin RTTY fini en boucle de service (qualité lexicale finale faible) : archivage tenté sur son texte",
+          len(calls) == 1 and "12Z" in str(calls[0].get("text", "")), str(calls))
+    from wefax_station.core import self_update as SU
+
+    class S2:
+        rx_current_line, waiting_after_stop, rx_image_armed, rx_decoding_active = 0, True, False, True
+        winlink_session_active = carrier_scan_active = connection_busy = aprs_session_active = False
+        hybrid_arbiter = None
+        audio_recorder = None
+
+    f0 = SU.minutes_to_next_chart
+    try:
+        SU.minutes_to_next_chart = lambda st: 2.0
+        soon = SU.can_update_now(S2())
+        SU.minutes_to_next_chart = lambda st: 30.0
+        later = SU.can_update_now(S2())
+    finally:
+        SU.minutes_to_next_chart = f0
+    from wefax_station.hybrid.scheduler import strip_service as _ss, has_bulletin_content as _hb
+    glued = ("SU 20. 06Z: W 5 6-7 2.5 M // SU 20. 12Z: W 5 6-7 2 M // MO 21. 00Z: NW 4-5 3 M // MO 21. 06Z: W 4 2 M "
+             "CQ CQ CQ DE DDK2 DDH7 DDK9 FREQUENCIES 4583 KHZ RYRYRYRYRY")
+    kept = _ss(glued)
+    check("Bulletin et boucle de service collés sur une seule ligne : le bulletin est gardé, la boucle retirée",
+          "12Z" in kept and "FREQUENCIES" not in kept and _hb(kept) and _ss("CQ CQ CQ DE DDK2 FREQUENCIES 4583 KHZ") == "",
+          kept[-60:])
+    check("Mise à jour : pas de redémarrage à moins de 4 min d'une carte prévue", not soon[0] and "carte prévue" in soon[1]
+          and (later[0] or "seconde passe" in later[1]), f"{soon} {later}")
 
 
 def test_v2310(app, root):

@@ -779,6 +779,15 @@ def strip_service(text):
         if not u:
             keep.append(line)
             continue
+        if len(u) > 80:
+            # 2.32.3 — ligne très longue (fin de ligne perdue dans le fading) : le bulletin et la boucle de service
+            # qui le suit sont collés. On garde le texte avant la boucle au lieu de jeter toute la ligne (le 19/12 à
+            # 21:37, 1 800 caractères du bulletin Atlantique Nord de DDK9 auraient disparu ainsi).
+            cut = min((i for i in (u.find(tok) for tok in _SERVICE_TOKENS) if i >= 0), default=-1)
+            if cut >= 45:
+                line, u = line[: len(line) - len(line.lstrip())] + line.strip()[:cut], u[:cut]
+            elif cut >= 0:
+                continue
         if service_ratio(u + " " * max(0, 40 - len(u))) > 0.45 or u.startswith("CQ CQ") or "FREQUENCIES" in u:
             continue
         if set(u.replace(" ", "")) <= set("RY"):

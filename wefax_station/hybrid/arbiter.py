@@ -1286,10 +1286,13 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         if getattr(self.app, "carrier_scan_active", False) or getattr(self.app, "connection_busy", False):
             return False
 
-        # On ne sauvegarde automatiquement en quittant le RTTY que si le bulletin est exploitable (pas du bruit)
+        # On ne sauvegarde automatiquement en quittant le RTTY que si le bulletin est exploitable (pas du bruit).
+        # 2.32.3 — le tri se fait sur le texte lui-même (save_current_rtty_bulletin : boucle de service retirée, contenu
+        # de bulletin exigé, refus écrit au journal). Avant, la qualité lexicale des DERNIÈRES secondes décidait : à
+        # la fin, ce sont les RYRY de la boucle de service, et le bulletin Atlantique Nord de DDK9 du 19/12 à 21:37
+        # (1 921 caractères, tableaux « SU 20. 12Z: W 5 6-7 ») a été perdu sans un mot.
         if self.active_pipeline == "RTTY" and len(self.rtty_segment.strip()) >= 45:
-            if self.rtty.last_metrics.get("lexical_quality", 0.0) >= 0.4:
-                self.save_current_rtty_bulletin(trigger_reason=reason, text=self.rtty_segment)
+            self.save_current_rtty_bulletin(trigger_reason=reason, text=self.rtty_segment)
         self.rtty_raw_buffer = ""
         self.rtty_segment = ""
         self.rtty_last_logged_len = 0
