@@ -1,3 +1,11 @@
+# Version 2.30.2 (19/12/2026) — mise à jour intégrée : Git trouvé ou expliqué
+
+F4NMK, 19/12 à 13:57 UTC : le menu Aide › « Mettre à jour le logiciel » répondait seulement que Git n'était pas installé, sans dire où ni comment l'obtenir.
+
+- **Git est cherché** dans le PATH, puis aux emplacements habituels de Git for Windows (Program Files, Programs de l'utilisateur) et de GitHub Desktop, qui embarque son propre Git hors du PATH.
+- **Sans Git, la marche à suivre est donnée** : dans une invite de commandes Windows, `winget install --id Git.Git -e --source winget`, ou « Git for Windows » sur https://git-scm.com/download/win, puis relancer la station. Le message propose d'ouvrir la page de téléchargement et rappelle la mise à jour à la main (`git pull origin main` entre deux cartes).
+- Aide F1 « Mettre à jour » et README complétés. Autotest : test_v2300 complété (21 vérifications conformes sur les tests concernés). La recherche dans les dossiers Windows n'a pas été essayée sur le poste.
+
 # Version 2.30.1 (19/12/2026) — santé du processus enfin relevée sous Windows
 
 Premier démarrage de la 2.30.0 chez F4NMK, le 19/12 à 13:48 UTC : le comptage des erreurs avalées (2.30.0) a montré deux erreurs dans le journal technique.

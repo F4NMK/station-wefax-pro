@@ -25,7 +25,9 @@ s'ouvre sans Internet. Aide intégrée : touche F1. Historique des versions : `C
 
 **Depuis les sources (permet la mise à jour intégrée)** :
 
-1. Python 3.13 ou 3.12, 64 bits (Windows : cocher « Add Python to PATH »), et Git (git-scm.com).
+1. Python 3.13 ou 3.12, 64 bits (Windows : cocher « Add Python to PATH »), et Git : dans une invite de commandes
+   `winget install --id Git.Git -e --source winget`, ou « Git for Windows » sur https://git-scm.com/download/win
+   (GitHub Desktop convient aussi).
 2. `git clone https://github.com/F4NMK/station-wefax-pro.git`
 3. Dans le dossier : `py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt`
 

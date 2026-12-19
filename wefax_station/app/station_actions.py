@@ -453,6 +453,16 @@ class StationActionsMixin:
 
         ok, why = self_update.availability()
         if not ok:
+            if why == self_update.GIT_HOWTO:  # 2.30.2 — dire où et comment obtenir Git
+                if self.ask_yes_no("Mise à jour du logiciel — Git manquant",
+                                   why + "\n\nEn attendant, la mise à jour reste possible à la main : "
+                                   "« git pull origin main » dans le dossier du programme, entre deux cartes.\n\n"
+                                   "Ouvrir la page de téléchargement de Git for Windows ?"):
+                    import webbrowser
+
+                    webbrowser.open(self_update.GIT_DOWNLOAD_URL)
+                    self.log_event(f"⬇️ Page de téléchargement de Git ouverte : {self_update.GIT_DOWNLOAD_URL}")
+                return
             self.notify_info("Mise à jour du logiciel", f"Mise à jour intégrée indisponible : {why}.")
             return
         if getattr(self, "_update_pending", False):

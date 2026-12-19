@@ -7110,6 +7110,18 @@ def test_v2300(app, root):
           isinstance(arb, FrequencyChoiceMixin) and all(hasattr(arb, m) for m in (
               "quiet_scan_choice", "forecast_pick", "observed_open", "best_family_station")))
     check("Interface Qt seule (--tk : secours historique)", L.wanted_ui(argv=[]) == "qt" and L.wanted_ui(argv=["--tk"]) == "tk")
+    from wefax_station.core import self_update as SU
+
+    saved_which = SU.shutil.which
+    try:
+        SU.shutil.which = lambda name: None
+        none_found = SU.find_git() is None if sys.platform != "win32" else True
+        ok_git, why_git = SU.availability(ROOT) if (ROOT / ".git").exists() else (False, SU.GIT_HOWTO)
+    finally:
+        SU.shutil.which = saved_which
+    check("2.30.2 — Git absent : la marche à suivre est donnée (winget, page de téléchargement), GitHub Desktop reconnu",
+          none_found and not ok_git and why_git == SU.GIT_HOWTO and "winget install --id Git.Git" in why_git
+          and "git-scm.com/download/win" in why_git and "GitHub Desktop" in why_git, why_git[:120])
 
 
 def main():

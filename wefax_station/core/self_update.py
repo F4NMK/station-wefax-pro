@@ -9,7 +9,8 @@ Menu Aide › « Mettre à jour le logiciel » :
 * la station se ferme proprement et le gardien (launcher.supervise) la relance aussitôt dans la nouvelle
   version ; sans gardien (relance désactivée), l'opérateur est invité à la relancer.
 
-Seulement pour une installation faite par « git clone » (dossier .git présent, Git installé). Version
+Seulement pour une installation faite par « git clone » (dossier .git présent, Git installé : PATH, Git for
+Windows ou GitHub Desktop ; sinon la marche à suivre est donnée). Version
 compilée (.exe) : le menu dit où télécharger la nouvelle archive. Aucune modification locale n'est écrasée :
 si un fichier du programme a été modifié à la main, « git pull --ff-only » refuse et le journal le dit.
 Aucune commande n'est envoyée au poste.
@@ -34,8 +35,41 @@ def _creation_flags():
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
-def _git(root, *args, timeout=GIT_TIMEOUT_S):
+GIT_DOWNLOAD_URL = "https://git-scm.com/download/win"
+GIT_HOWTO = (
+    "Git n'est pas trouvé sur ce PC. Pour l'installer (une seule fois, gratuit) :\n"
+    "• soit dans une invite de commandes Windows : winget install --id Git.Git -e --source winget\n"
+    f"• soit en téléchargeant « Git for Windows » sur {GIT_DOWNLOAD_URL} (installation avec les choix proposés).\n"
+    "Puis fermer et relancer Station WEFAX PRO. GitHub Desktop, s'il est installé, est aussi reconnu."
+)
+
+
+def find_git():
+    """Chemin de git.exe : PATH, puis emplacements habituels de Git for Windows et de GitHub Desktop (2.30.2 :
+    F4NMK met à jour sans Git dans le PATH ; le menu disait seulement « Git n'est pas installé »)."""
     exe = shutil.which("git")
+    if exe:
+        return exe
+    if sys.platform != "win32":
+        return None
+    import os
+
+    cands = []
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramW6432")):
+        if base:
+            cands.append(Path(base) / "Git" / "cmd" / "git.exe")
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        cands.append(Path(local) / "Programs" / "Git" / "cmd" / "git.exe")
+        desk = Path(local) / "GitHubDesktop"
+        if desk.is_dir():
+            for app in sorted(desk.glob("app-*"), reverse=True):
+                cands.append(app / "resources" / "app" / "git" / "cmd" / "git.exe")
+    return next((str(c) for c in cands if c.is_file()), None)
+
+
+def _git(root, *args, timeout=GIT_TIMEOUT_S):
+    exe = find_git()
     if exe is None:
         raise FileNotFoundError("git introuvable")
     p = subprocess.run([exe, "-C", str(root), *args], capture_output=True, text=True, timeout=timeout,
@@ -51,8 +85,8 @@ def availability(root=None):
                        "station_wefax_pro_X.Y.Z_windows.zip et remplacez le dossier du programme")
     if not (root / ".git").exists():
         return False, "le dossier du programme n'est pas un clone Git (installation par archive)"
-    if shutil.which("git") is None:
-        return False, "Git n'est pas installé sur ce PC (git-scm.com)"
+    if find_git() is None:
+        return False, GIT_HOWTO
     return True, ""
 
 
