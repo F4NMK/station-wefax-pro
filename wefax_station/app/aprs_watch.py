@@ -36,6 +36,18 @@ APRS_KEEP_H = 6
 APRS_TICK_MS = 60000
 
 
+def aprs_kind(info):
+    """Nature d'une trame APRS d'après son premier caractère (identifiant de type de données)."""
+    if not info:
+        return "trame vide"
+    c = info[0]
+    if c == "_":
+        return "station météo"
+    return {"!": "position", "=": "position", "/": "position", "@": "position", ">": "état", ":": "message",
+            ";": "objet", ")": "objet", "`": "position Mic-E", "'": "position Mic-E", "T": "télémesure",
+            "<": "capacités"}.get(c, "autre")
+
+
 class AprsWatchMixin:
     # ------------------------------------------------------------------ réglages et capacité
     def aprs_settings(self):
@@ -171,6 +183,7 @@ class AprsWatchMixin:
         self._aprs_dem = AfskDemodulator(int(getattr(self, "audio_fs", 48000) or 48000))
         self._aprs_frames = 0
         self._aprs_session_wx = []
+        self._aprs_heard, self._aprs_last = set(), None
         self._aprs_until_mono = time.monotonic() + minutes * 60.0
         self._aprs_is_test = bool(test)
         self.aprs_session_active = True
@@ -204,11 +217,29 @@ class AprsWatchMixin:
 
         for fr in dem.process(np.asarray(x, dtype=np.float64)):
             self._aprs_frames += 1
+            src = (fr.get("source") if isinstance(fr, dict) else "") or "?"
+            self._aprs_last = (src, datetime.now(timezone.utc))
             rep = parse_weather(fr)
+            heard = self.__dict__.setdefault("_aprs_heard", set())
+            if src not in heard:  # 2.31.2 — chaque station entendue est notée une fois par séance
+                heard.add(src)
+                info = (fr.get("info") if isinstance(fr, dict) else str(fr)) or ""
+                self.log_event(f"📡 APRS : {src} entendu ({'station météo' if rep else aprs_kind(info)}).")
             if rep:
                 rep["heard_utc"] = datetime.now(timezone.utc)
                 self._aprs_session_wx.append(rep)
                 self.__dict__.setdefault("aprs_obs", []).append(rep)
+
+    def aprs_counter_text(self):
+        """2.31.2 — bandeau de réception pendant la veille : ce qui est attendu et ce qui a été reçu."""
+        left = max(0.0, (getattr(self, "_aprs_until_mono", 0.0) - time.monotonic()) / 60.0)
+        n = int(getattr(self, "_aprs_frames", 0))
+        wx = len({o.get("source") for o in getattr(self, "_aprs_session_wx", [])})
+        last = getattr(self, "_aprs_last", None)
+        tail = (f" | dernière : {last[0]} à {last[1]:%H:%M:%S} UTC" if last else
+                " | aucune trame encore (salves de ≈ 1 s, toutes les quelques minutes par station)")
+        return (f"📡 VEILLE APRS {float(self.radio.actual_freq_khz) / 1000.0:.3f} MHz FM | trames : {n} | stations "
+                f"météo : {wx} | retour en HF dans {left:.0f} min{tail}")
 
     def aprs_session_end(self, why=""):
         if not getattr(self, "aprs_session_active", False):

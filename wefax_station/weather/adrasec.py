@@ -152,8 +152,10 @@ def land_lines(station_line="", operator_obs=None, grib_rows=None, aprs_lines=()
 # ------------------------------------------------------------------ message Winlink
 HF_BYTES_PER_MIN = 1500  # VARA HF gratuit, bonnes conditions (winlink/saildocs.transfer_minutes)
 VHF_BYTES_PER_MIN = 4000  # paquet 1200 bauds par passerelle VHF, ordre de grandeur
-HF_ATTACH_MAX = 30 * 1024
-VHF_ATTACH_MAX = 12 * 1024
+# 2.31.2 — remarque F4NMK du 19/12 : la HF est la liaison la plus lente, sa pièce jointe doit être la plus légère.
+# Avant : 30 ko en HF (≈ 19 min en VARA gratuit) et 12 ko en VHF (≈ 3 min). Maintenant ≈ 8 min de part et d'autre.
+HF_ATTACH_MAX = 12 * 1024
+VHF_ATTACH_MAX = 30 * 1024
 
 
 def message_body(report_text, max_chars=2500):

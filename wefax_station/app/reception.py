@@ -161,6 +161,16 @@ class ReceptionMixin:
                     self.aprs_feed(np.concatenate([np.asarray(c, dtype=np.float64).ravel() for c in chunks]))
                 except Exception as exc:
                     self.log_event(f"Veille APRS : {exc!r}")
+            # 2.31.2 — le spectre BF et le bandeau suivent l'audio VHF (avant : figés sur la dernière carte HF)
+            try:
+                if self.audio_live_connected:
+                    self.last_spectrum_info = self.dsp.analyze_live_audio_spectrum(
+                        self.audio_ring, auto_afc_enabled=False
+                    )
+                self.show_reception_counter(self.aprs_counter_text())
+                self.refresh_signal_views()
+            except Exception as exc:
+                note_swallowed("app.reception:aprs_view", exc)
             self.call_later(180, self._realtime_rx_and_spectrum_loop)
             return
 
@@ -466,6 +476,18 @@ class ReceptionMixin:
                         )
                         if end is not None and self._apply_protocol_event(*end) == "break":
                             break
+                        if self.rx_current_line > 0 and getattr(self, "saved_generation", -1) == getattr(
+                            self, "generation", 0
+                        ):
+                            # 2.31.2 — feuille déjà archivée (QSY opérateur, mesure, scan, passage RTTY…) sans remise
+                            # à neuf : la suite était tracée dessus puis jamais archivée. Le 19/12 à 14:47, la carte
+                            # DDK6 choisie par l'opérateur (≈ 1 300 lignes, SNR jusqu'à 36 dB) a été perdue ainsi.
+                            self.log_event(
+                                f"🆕 Carte précédente déjà archivée ({self.rx_current_line} lignes) : nouvelle feuille "
+                                "pour la suite, prise en cours de route."
+                            )
+                            self._reset_blank_rx_sheet()
+                            continue
                         if not self.rx_sheet_initialized_for_live and self.audio_live_connected:
                             self.pin_completed = False
                             flags = (
@@ -1093,7 +1115,12 @@ class ReceptionMixin:
         except Exception as exc:
             return f"Étalonnage de la lisibilité impossible : {exc!r}"
         if res is None:
-            return f"Avis enregistré ({len(rows)} sur {AVIS_MIN} nécessaires pour étalonner l'indice de lisibilité)."
+            usable = [r for r in rows if r[0] is not None and r[1]]
+            if len(usable) >= AVIS_MIN:  # 2.31.2 — assez d'avis, mais tous identiques
+                return (f"Avis enregistré ({len(usable)} cartes notées, toutes « {usable[0][2]} ») : il faut des avis "
+                        "différents pour étalonner l'indice de lisibilité.")
+            return (f"Avis enregistré ({len(usable)} cartes utilisables sur {AVIS_MIN} nécessaires pour étalonner "
+                    "l'indice de lisibilité).")
         k, conc = res
         self.log_event(f"👁 Indice de lisibilité étalonné sur {len(rows)} avis : coefficient {k:g}, "
                        f"{conc * 100:.0f} % des cartes rangées comme vous.")

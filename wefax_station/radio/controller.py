@@ -744,6 +744,7 @@ class _UnifiedRadioControllerBase:
             self.actual_dial_khz = freq_hz / 1000.0
             self._dial_offset_khz = 0.0
             self.active_station_id = "APRS"
+            self.active_station_name = "Veille APRS VHF (AFSK 1200 bauds)"  # 2.31.2 — plus « DWD Pinneberg »
             self.qsy_count = getattr(self, "qsy_count", 0) + 1
             if not self.port_open:
                 self.log(f"ℹ️ [SIMU] Veille APRS : FM {freq_mhz:.3f} MHz")

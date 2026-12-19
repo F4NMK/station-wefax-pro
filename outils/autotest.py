@@ -6894,8 +6894,8 @@ def test_v2290(app, root):
     rep = tmp / "BULLETIN_ADRASEC_F4NMK_20261219_090000Z.txt"
     rep.write_text("x", encoding="utf-8")
     msg = arb.write_winlink_message(rep, "BULLETIN\n\nEN BREF\n" + "ligne\n" * 30 + "Détail technique : x\n", src)
-    check("Message Winlink prêt : texte sans la technique, carte noir et blanc sous 30 ko (HF) et 12 ko (VHF)",
-          0 < hf <= 30 * 1024 and 0 < vhf <= 12 * 1024 and "Détail technique" not in msg["body"]
+    check("Message Winlink prêt : texte sans la technique, carte noir et blanc sous 12 ko (HF, la plus lente) et 30 ko (VHF)",
+          0 < hf <= 12 * 1024 and 0 < vhf <= 30 * 1024 and hf <= vhf and "Détail technique" not in msg["body"]
           and Path(msg["text_file"]).is_file() and msg["attach_bytes"].get("HF"), f"{hf} {vhf} {msg['attach_bytes']}")
 
     # 7. vocabulaire RTTY et bulletins reçus plusieurs fois
@@ -7020,6 +7020,8 @@ def test_v2300(app, root):
         on_vhf = abs(r.actual_freq_khz - 144800.0) < 0.1
         blocked = (arb.evaluate_hybrid_schedule() is None) and arb.current_activity == "APRS"
         app.aprs_feed(afsk)
+        aprs_view = (app.spectrum_state()["header"], app.vfo_state()["service"], app.vfo_state()["name"],
+                     app.aprs_counter_text(), [x for x in LOG if "📡 APRS :" in x])
         app.aprs_session_end("essai")
         lines = app.aprs_report_lines(qth=(43.56, 7.04))
     finally:
@@ -7041,6 +7043,11 @@ def test_v2300(app, root):
         app.rx_current_line = saved_line
         arb.plan.pop("aprs_veille", None)
     check("Pas de veille APRS pendant une carte ni sans capacité vérifiée", not busy[0], busy[1])
+    check("Veille APRS affichée comme telle : spectre BF APRS 1200/2200 Hz, service APRS, plus « DWD Pinneberg », "
+          "compteur de trames, station notée une fois dans le journal",
+          "APRS" in aprs_view[0] and "1200" in aprs_view[0] and aprs_view[1] == "APRS" and "Pinneberg" not in aprs_view[2]
+          and "trames : 1" in aprs_view[3] and len(aprs_view[4]) == 1 and "station météo" in aprs_view[4][0],
+          str(aprs_view))
 
     # 3. second récepteur : commande rigctl (serveur simulé), refus de l'émission, copie décodée
     got = []
@@ -7124,6 +7131,50 @@ def test_v2300(app, root):
     check("2.30.2 — Git absent : la marche à suivre est donnée (winget, page de téléchargement), GitHub Desktop reconnu",
           none_found and not ok_git and why_git == SU.GIT_HOWTO and "winget install --id Git.Git" in why_git
           and "git-scm.com/download/win" in why_git and "GitHub Desktop" in why_git, why_git[:120])
+
+
+# test : archive « QSY opérateur » en pleine carte sans remise à neuf, puis la carte continue
+def test_v2312(app, root):
+    print("2.31.2 — après une archive en pleine carte (QSY opérateur), la suite n'est jamais perdue")
+    from wefax_station.sim.signals import wefax_broadcast
+    from wefax_station.sim.hf_channel import apply_channel
+    import cv2
+    fs = 44100
+    chart = cv2.resize(np.asarray(app._generate_realistic_test_wefax("ANA"), np.uint8), (1809, 1200))[:700]
+    audio, _ = wefax_broadcast(chart, fs=fs, shift_hz=850.0, phasing_lines=60, black_tail_s=10.0)
+    y = apply_channel(audio, fs, snr_db=20, seed=7)
+    path = TMP / "test_qsy.wav"
+    write_wav(path, y, fs, {"mode": "WEFAX", "station": "DDK3", "frequence_khz": 7880.0, "horloge_audio_ppm": 0.0})
+    LOG.clear()
+    app.dsp.clock_ppm = 0.0
+    app._start_replay(str(path), speed=4.0)
+    t0, cut = time.time(), False
+    while app.replay_active and time.time() - t0 < 200:
+        root.update(); time.sleep(0.003)
+        if not cut and app.rx_current_line >= 250:
+            cut = True
+            app._finalize_completed_wefax_chart("QSY opérateur")  # comme tune_station avant 2.31.2 (sans remise à neuf)
+    pump(root, 1.5)
+    saves = [x for x in LOG if "SAUVEGARDE VERIFIEE" in x]
+    check("Archive au QSY puis archive de la suite (2 cartes enregistrées)", cut and len(saves) >= 2, f"{len(saves)} : {saves}")
+    check("Signalé : feuille déjà archivée, nouvelle feuille", any("déjà archivée" in x for x in LOG))
+    # avis de lisibilité sur des cartes archivées avant 2.30.0 (fiche sans « bruit ») : métriques recalculées
+    import json as _json, tempfile
+    from PIL import Image
+    from wefax_station.core.readability import chart_opinions
+    d = Path(tempfile.mkdtemp()) / "2026-12-19" / "cartes"
+    (d / "details").mkdir(parents=True)
+    rng = np.random.default_rng(3)
+    for i in range(3):
+        img = np.full((300, 400), 255, np.uint8)
+        img[::20, :] = 0
+        img[rng.random(img.shape) < 0.02 * i] = 0
+        Image.fromarray(img).save(d / "details" / f"2026121{i}_000000_0_DDK3_decodee.png")
+        (d / f"2026121{i}_000000_0_DDK3.json").write_text(
+            _json.dumps({"pixels_fiables_pct": 80.0, "avis_operateur": "lisible"}), encoding="utf-8")
+    rows = chart_opinions(d.parent.parent)
+    check("Avis sur une ancienne carte : métriques recalculées depuis details/", len(rows) == 3 and all(r[1] for r in rows),
+          str([bool(r[1]) for r in rows]))
 
 
 def test_v2310(app, root):
@@ -7300,7 +7351,7 @@ def main():
             test_v2280,
             test_v2290,
             test_v2300,
-            test_v2310,
+            test_v2310, test_v2312,
             test_scan,
             test_ui,
         )

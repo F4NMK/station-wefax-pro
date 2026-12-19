@@ -145,5 +145,21 @@ def chart_opinions(receptions_root, max_days=60):
             except (OSError, ValueError):
                 continue
             if j.get("avis_operateur") in AVIS_SCORE:
-                out.append((j.get("pixels_fiables_pct"), j.get("bruit"), j["avis_operateur"]))
+                m = j.get("bruit") or _metrics_from_decoded(js)
+                out.append((j.get("pixels_fiables_pct"), m, j["avis_operateur"]))
     return out
+
+
+def _metrics_from_decoded(js):
+    """2.31.2 — carte archivée avant 2.30.0 (fiche sans « bruit ») : métriques recalculées sur l'image décodée
+    gardée dans details/. Le 19/12, 15 des 19 avis de F4NMK portaient sur de telles cartes et l'étalonnage
+    restait impossible (« 19 sur 8 nécessaires »)."""
+    p = Path(js).parent / "details" / (Path(js).stem + "_decodee.png")
+    if not p.is_file():
+        return None
+    try:
+        from PIL import Image
+
+        return noise_metrics(np.asarray(Image.open(p).convert("L")))
+    except Exception:
+        return None

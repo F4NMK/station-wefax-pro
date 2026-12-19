@@ -617,8 +617,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
                     t = datetime.strptime(base[:15], "%Y%m%d_%H%M%S").replace(tzinfo=timezone.utc)
                 except ValueError:
                     continue
-                if (now - t).total_seconds() > hours * 3600:
-                    continue
+                if not -300 <= (now - t).total_seconds() <= hours * 3600:
+                    continue  # trop ancienne, ou postérieure à l'heure demandée
                 rank = 2 if stem.endswith("_fusion") else (1 if stem.endswith("_2e_passe") else 0)
                 key = (t, rank)
                 if best is None or key > best[0]:
@@ -662,7 +662,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         return out
 
     def write_winlink_message(self, report_path, report_text, chart_path=None):
-        """2.29.0 — message Winlink prêt : texte court + carte compacte (< 30 ko en HF, < 12 ko en VHF).
+        """2.29.0 — message Winlink prêt : texte court + carte compacte (< 12 ko en HF, < 30 ko en VHF ; 2.31.2).
 
         Fichiers dans « mes_bulletins/winlink » du jour. Rien n'est envoyé : l'opérateur joint ces fichiers dans
         Winlink Express (ou les met dans la boîte d'envoi de Pat), puis se connecte comme d'habitude."""

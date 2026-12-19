@@ -861,17 +861,24 @@ class StationCoreMixin:
                 service, detail = "RTTY", f"{st['baud']:.0f} Bd · shift {st['shift_hz']:.0f} Hz"
         if arb is not None and arb.veille_active:
             detail += " · veille de propagation"
+        if getattr(self, "aprs_session_active", False):
+            service, detail = "APRS", "AFSK 1200 Bd · VHF FM"
         quality = ""
         try:
             from wefax_station.weather.reliability import WeatherReliabilityEstimator
 
-            if service == "WEFAX":
+            if service == "APRS":
+                rel = None
+                quality = (f"{int(getattr(self, '_aprs_frames', 0))} trame(s) · "
+                           f"{len({o.get('source') for o in getattr(self, '_aprs_session_wx', [])})} station(s) météo")
+            elif service == "WEFAX":
                 rel = WeatherReliabilityEstimator.compute_wefax_reliability(self)
             else:
                 rel = WeatherReliabilityEstimator.compute_rtty_reliability(
                     self.rtty_decoder, arb.rtty_raw_buffer
                 )
-            quality = f"Fiabilité {rel['score_pct']} % [{rel['grade']}]"
+            if rel is not None:
+                quality = f"Fiabilité {rel['score_pct']} % [{rel['grade']}]"
         except Exception as _exc:
             note_swallowed("app.station_core:867", _exc)
         connected = bool(r.port_open and r.handshake_ok)
@@ -968,6 +975,17 @@ class StationCoreMixin:
         is_rtty = bool(arb is not None and arb.active_pipeline == "RTTY")
         info = getattr(self, "last_spectrum_info", {}) or {}
         src = self.audio_device_selection()[:16] if self.audio_live_connected else "SIMU"
+        if getattr(self, "aprs_session_active", False):
+            # 2.31.2 — veille APRS : repères AFSK 1 200 bauds (Bell 202 : 1 200 Hz « mark », 2 200 Hz « space »)
+            mhz = float(getattr(self.radio, "actual_freq_khz", 144800.0)) / 1000.0
+            return {
+                "rtty": False,
+                "freqs": info.get("freqs"),
+                "psd_db": info.get("psd_db"),
+                "markers": [(1200.0, "1200", "#22c55e"), (2200.0, "2200", "#f59e0b")],
+                "badge": "APRS 1200",
+                "header": f"SPECTRE BF [APRS {mhz:.3f} MHz FM · AFSK 1200 / 2200 Hz] ({src})",
+            }
         if is_rtty and hasattr(self, "rtty_decoder"):
             d = self.rtty_decoder
             f_c, f_s = float(d.center_hz), float(d.shift_hz)

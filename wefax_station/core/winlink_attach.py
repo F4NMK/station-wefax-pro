@@ -4,8 +4,8 @@ Audit du 19/12/2026 : les copies « _winlink.png » des cartes pesaient 65 à 44
 guide de l'application juge déraisonnable par radio un fichier de plus de 100 ko, et une liaison VARA HF gratuite
 transmet de l'ordre de 1 à 3 ko par minute. Une carte WEFAX est un dessin au trait : en noir et blanc sur un bit
 par pixel, elle tient en 25 ko à 1 000 pixels de large (contre 85 ko en JPEG de qualité 30). La carte jointe au
-bulletin ADRASEC est réduite en largeur jusqu'à tenir sous la limite : 30 ko en HF, 12 ko pour une passerelle VHF
-en paquet 1200 bauds. Les points isolés (bruit) sont retirés avant le passage en noir et blanc.
+bulletin ADRASEC est réduite en largeur jusqu'à tenir sous la limite : 12 ko en HF (liaison la plus lente), 30 ko pour une
+passerelle VHF en paquet 1200 bauds (2.31.2 ; l'inverse avant). Les points isolés (bruit) sont retirés avant le passage en noir et blanc.
 """
 
 import io

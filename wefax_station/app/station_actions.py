@@ -117,6 +117,7 @@ class StationActionsMixin:
                 if not self.ask_yes_no("Carte en cours", "Une carte est en cours : l'archiver et changer de fréquence ?"):
                     return False
                 self._finalize_completed_wefax_chart("QSY opérateur")
+                self._reset_blank_rx_sheet()  # 2.31.2 — la carte de la nouvelle fréquence part d'une feuille neuve
             arb.wefax_return_freq_khz, arb.wefax_return_station = float(wf["freq"]), wf["id"]
             if hasattr(arb, "set_manual_hold"):  # 2.11.0 — gardé jusqu'à la fin de la carte suivante
                 arb.set_manual_hold(wf["id"])
@@ -152,6 +153,7 @@ class StationActionsMixin:
             if not self.ask_yes_no("Carte en cours", "Une carte est en cours : la mesure va l'interrompre. Continuer ?"):
                 return False
             self._finalize_completed_wefax_chart("Mesure opérateur")
+            self._reset_blank_rx_sheet()
         if not self.radio.handshake_ok or not self.audio_live_connected:
             self.notify_warning("Mesurer", "Radio et audio nécessaires.")
             return False
