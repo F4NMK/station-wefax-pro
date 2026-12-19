@@ -1,3 +1,13 @@
+# Version 2.32.1 (19/12/2026) — façade radioamateur condensée : spectre plus haut, S-mètre remonté, bargraphes HAM
+
+Demande de F4NMK du 19/12, d'après sa capture de la 2.32.0.
+
+- **Spectre et chute d'eau plus hauts** : ils occupent toute la hauteur de l'afficheur, du haut (quand les puces s'arrêtent avant) jusqu'en bas, soit environ deux fois plus de hauteur qu'en 2.32.0. L'afficheur passe à 168 px de haut au moins dans ce mode.
+- **S-mètre remonté** juste sous la rangée des voyants. Dessous, **trois bargraphes à barreaux** dans le style du S-mètre : S/N bande, Porteuse (écart et fréquence) et Copie du mode en cours (WEFAX ou RTTY). Avant, ces mesures étaient écrites sur la ligne du bas.
+- **Voyants RX / TX plus petits** dans ce mode ; le TX reste toujours éteint.
+- La ligne du bas (bande, VFO, cadence, QTH) s'arrête au bord du spectre.
+- Essai Qt : 23 fonctions sur 23. Rendu contrôlé à 1920×1080 avec un spectre simulé (porteuse à 2 315 Hz) ; pas encore vérifié sur le PC de F4NMK.
+
 # Version 2.32.0 (19/12/2026) — affichage condensé (option), spectre et mesures dans la façade radioamateur
 
 Suite de l'analyse de l'affichage du 19/12. F4NMK a donné son accord pour les simplifications proposées, « dans un premier temps » sous forme d'option. En présentation radioamateur, il a demandé de remonter le spectre et les mesures dans le bandeau du haut.

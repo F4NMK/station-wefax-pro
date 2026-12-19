@@ -298,7 +298,11 @@ class LcdPanel(QWidget):
         p.drawRoundedRect(QRectF(x0, y0, sw, top_h), 2, 2)
         p.setPen(GLASS_BOT)
         p.drawText(QRectF(x0, y0, sw, top_h), Qt.AlignCenter, service)
-        rx_w = fm.horizontalAdvance("RX  TX") + top_h * 2.4
+        split = bool(self.split_spectrum)
+        rx_s = 0.62 if split else 1.0  # 2.32.1 — voyants RX / TX plus petits quand le spectre est dans l'afficheur
+        rx_font = _font(top_h * 0.78 * rx_s, True)
+        rx_fm = QFontMetricsF(rx_font)
+        rx_w = rx_fm.horizontalAdvance("RX  TX") + top_h * 2.4 * rx_s
         x = x0 + sw + top_h * 0.6
         self._ann_rects = []
         for key, (text, lit) in zip(self.ANN_KEYS, self.annunciators()):
@@ -310,15 +314,16 @@ class LcdPanel(QWidget):
             self._ann_rects.append((QRectF(x - 3, y0 - 2, tw + 8, top_h + 4), key))
             x += tw + top_h * 0.7
         # voyants RX (vert, allumé quand le décodage écoute) et TX (toujours éteint)
-        led = top_h * 0.42
+        led = top_h * 0.42 * rx_s
         xr = x0 + w - rx_w + top_h * 0.2
+        p.setFont(rx_font)
         for label, color in (("RX", LED_GREEN if st.get("rx_on", True) else LED_RED_OFF), ("TX", LED_RED_OFF)):
             p.setPen(Qt.NoPen)
             p.setBrush(color)
             p.drawEllipse(QPointF(xr + led / 2, y0 + top_h / 2), led / 2, led / 2)
             p.setPen(AMBER_TEXT if label == "RX" else GHOST)
-            p.drawText(QRectF(xr + led + 3, y0, fm.horizontalAdvance(label) + 4, top_h), Qt.AlignVCenter | Qt.AlignLeft, label)
-            xr += led + fm.horizontalAdvance(label) + top_h * 0.9
+            p.drawText(QRectF(xr + led + 3, y0, rx_fm.horizontalAdvance(label) + 4, top_h), Qt.AlignVCenter | Qt.AlignLeft, label)
+            xr += led + rx_fm.horizontalAdvance(label) + top_h * 0.9 * rx_s
 
         # zone centrale : QRG à gauche ; S-mètre à droite ; station au milieu (écran large) ou sous le S-mètre
         mid_y = y0 + top_h + h * 0.07
@@ -344,8 +349,16 @@ class LcdPanel(QWidget):
             self.inline_wf = inline
             if self.on_inline_change is not None:
                 self.on_inline_change(inline)
+        split = split and wide and inline
+        zone_left = None
         if wide:
-            self._paint_meter(p, QRectF(mx, mid_y + mid_h * 0.2, meter_w, mid_h * 0.6))
+            if split:  # 2.32.1 — S-mètre remonté, mesures en bargraphes dessous (demande de F4NMK du 19/12)
+                m_top = y0 + top_h + h * 0.02
+                m_h = mid_h * 0.5
+                self._paint_meter(p, QRectF(mx, m_top, meter_w, m_h))
+                self._paint_measures(p, QRectF(mx, m_top + m_h + h * 0.05, meter_w, y0 + h - (m_top + m_h + h * 0.05)))
+            else:
+                self._paint_meter(p, QRectF(mx, mid_y + mid_h * 0.2, meter_w, mid_h * 0.6))
             sx = x0 + used + unit_w + pad * 2
             sw = mx - sx - pad * 2
             if inline:  # 2.20.4 — chute d'eau entre la station et le S-mètre (place perdue sur grand écran)
@@ -358,11 +371,15 @@ class LcdPanel(QWidget):
                 need = max(need, QFontMetricsF(p.font()).horizontalAdvance(name)) + pad
                 st_w = min(sw * 0.42, max(90.0, need))
                 wf_top = y0 + top_h + h * 0.015
-                wf_bot = mid_y + mid_h + h * 0.035
+                wf_bot = (y0 + h) if split else (mid_y + mid_h + h * 0.035)  # 2.32.1 — jusqu'en bas
                 wf_x = sx + st_w + pad
+                ann_right = max((rc.right() for rc, _k in self._ann_rects), default=x0)
+                if split and ann_right < wf_x - pad:  # 2.32.1 — et jusqu'en haut quand les puces s'arrêtent avant
+                    wf_top = y0
+                zone_left = wf_x
                 zone = QRectF(wf_x, wf_top, mx - pad - wf_x, wf_bot - wf_top)
-                if self.split_spectrum:  # 2.32.0 — spectre (haut) et chute d'eau (bas) dans l'afficheur
-                    sp_h = zone.height() * 0.46
+                if split:  # 2.32.0 — spectre (haut) et chute d'eau (bas) dans l'afficheur
+                    sp_h = zone.height() * 0.5
                     self._paint_spectrum(p, QRectF(zone.left(), zone.top(), zone.width(), sp_h))
                     self._paint_waterfall(p, QRectF(zone.left(), zone.top() + sp_h + 2, zone.width(),
                                                     zone.height() - sp_h - 2))
@@ -396,15 +413,42 @@ class LcdPanel(QWidget):
         if self.locator:
             parts.append(f"QTH {self.locator}")
         quality = str(st.get("quality", "") or "").replace("Fiabilité", "Copie")
-        if self.split_spectrum and self.measures:  # 2.32.0 — mesures du panneau reprises sur la ligne du bas
-            quality = "   ".join(f"{k} {v}" for k, v in self.measures) + ("   " + quality if quality else "")
-        qw = QFontMetricsF(p.font()).horizontalAdvance(quality) + 6
+        line_w = w
+        if split and zone_left is not None:  # la copie est dans les bargraphes ; la ligne s'arrête au spectre
+            quality = ""
+            line_w = zone_left - x0 - pad
+        qw = (QFontMetricsF(p.font()).horizontalAdvance(quality) + 6) if quality else 0
         p.setPen(AMBER_TEXT)
-        p.drawText(QRectF(x0, bot_y, w - qw - 8, bot_h), Qt.AlignVCenter | Qt.AlignLeft,
-                   _elide(p, "   ".join(s for s in parts if s), w - qw - 8))
+        p.drawText(QRectF(x0, bot_y, line_w - qw - 8, bot_h), Qt.AlignVCenter | Qt.AlignLeft,
+                   _elide(p, "   ".join(s for s in parts if s), line_w - qw - 8))
         p.setPen(AMBER)
         p.drawText(QRectF(x0 + w - qw, bot_y, qw, bot_h), Qt.AlignVCenter | Qt.AlignRight, quality)
         p.end()
+
+    def _paint_measures(self, p, r):
+        """2.32.1 — bargraphes à barreaux sous le S-mètre : S/N bande, porteuse, copie (mesures du panneau)."""
+        rows = [m for m in (self.measures or []) if len(m) >= 3][:4]
+        if not rows or r.height() < 12:
+            return
+        row_h = r.height() / len(rows)
+        p.setFont(_font(max(7.0, min(row_h * 0.62, 12.0)), True))
+        fm = QFontMetricsF(p.font())
+        lab_w = max(fm.horizontalAdvance(str(m[0])) for m in rows) + 6
+        val_w = max(fm.horizontalAdvance(str(m[2])) for m in rows) + 6
+        n = 20
+        for i, (label, ratio, value) in enumerate(rows):
+            y = r.top() + i * row_h
+            p.setPen(AMBER_TEXT)
+            p.drawText(QRectF(r.left(), y, lab_w, row_h), Qt.AlignVCenter | Qt.AlignLeft, str(label))
+            bx, bw = r.left() + lab_w, max(10.0, r.width() - lab_w - val_w)
+            lit = int(round(max(0.0, min(1.0, float(ratio or 0.0))) * n))
+            step = bw / n
+            p.setPen(Qt.NoPen)
+            for k in range(n):
+                p.setBrush(AMBER if k < lit else GHOST)
+                p.drawRect(QRectF(bx + k * step + 0.5, y + row_h * 0.22, step * 0.62, row_h * 0.56))
+            p.setPen(AMBER if value not in ("n/d", "—") else AMBER_DIM)
+            p.drawText(QRectF(bx + bw + 2, y, val_w, row_h), Qt.AlignVCenter | Qt.AlignRight, str(value))
 
     def _paint_spectrum(self, p, r):
         """2.32.0 — courbe du spectre audio 0-3 kHz et repères du mode, à la place du panneau de droite."""

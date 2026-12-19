@@ -447,8 +447,10 @@ class QtViewMixin:
             if lcd is not None and getattr(lcd, "split_spectrum", False):  # spectre et mesures dans la façade
                 lcd.spectrum_state = st
                 ren = getattr(w.bargraphs, "rename", {}) or {}
-                lcd.measures = [(ren.get(r[0], r[0]), r[2]) for r in rows
-                                if r[0] in ("Bande / réf.", "Pic / réf.") and r[2] != "n/d"]
+                # 2.32.1 — bargraphes de la façade : S/N bande, porteuse, copie du mode en cours
+                lcd.measures = [(ren.get(r[0], r[0]), r[1], r[2]) for r in rows
+                                if r[0] in ("Bande / réf.", "Pic / réf.")
+                                or (r[0].startswith("Qualité") and r[0] not in w.bargraphs.dimmed)]
                 lcd.update()
             if getattr(w, "presentation", "") == "radioamateur":  # panneau ou afficheur de la façade
                 w.waterfall.push(st)

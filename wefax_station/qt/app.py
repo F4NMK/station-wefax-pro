@@ -514,6 +514,7 @@ class StationWindow(QMainWindow):
     def _apply_ham_inline(self):
         on = self.ham_inline()
         self.vfo.ham.lcd.split_spectrum = on
+        self.vfo.ham.lcd.setMinimumHeight(168 if on else 104)  # 2.32.1 — spectre et chute d'eau plus hauts
         for w in (self.lbl_spectrum, self.spectrum, self.lbl_telemetry, self.bargraphs):
             w.setVisible(not on)
         self.vfo.ham.lcd.update()
