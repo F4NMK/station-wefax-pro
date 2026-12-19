@@ -454,6 +454,19 @@ def exercise_all(st, win, app):
         app.processEvents()
         expect("NR" in win.vfo.radio_chips.text() if hasattr(win, "vfo") else True, "NR dans le bandeau")
         st.radio.actual_nr = False
+        # 2.31.4 — rotation en consultation : la vue tourne, la carte archivée et la réception gardent leur sens
+        import numpy as _np
+        st.completed_rgb = _np.zeros((300, 200, 3), _np.uint8)
+        st.consult_last_chart()
+        rq = st.rotation_quarters
+        st.rotate_view(1)
+        app.processEvents()
+        turned = (win.chart._img.width(), win.chart._img.height()) == (300, 200)
+        exp = st.chart_image_for_export().shape[:2] == (200, 300)
+        st.rotate_view(-1)
+        expect(turned and exp and st.rotation_quarters == rq and st.completed_rgb.shape[:2] == (300, 200),
+               "rotation d'une carte consultée")
+        st.show_live_view()
 
     run("message Winlink du bulletin, bandeau d'alerte (2.28-2.29)", winlink_message)
 

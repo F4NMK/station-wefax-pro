@@ -600,7 +600,8 @@ class StationActionsMixin:
     def chart_image_for_export(self):
         """Carte affichée, avec son cartouche (carte archivée telle quelle, sinon feuille en cours signée)."""
         if self.pin_completed and self.completed_rgb is not None:
-            return self.completed_rgb
+            k = int(getattr(self, "consult_rotation", 0) or 0)  # 2.31.4 — exportée dans le sens affiché
+            return np.ascontiguousarray(np.rot90(self.completed_rgb, k=-k)) if k % 4 else self.completed_rgb
         body = self.processed_wefax_img[: self.rx_current_line or len(self.processed_wefax_img)]
         if self.rotation_quarters:
             body = np.rot90(body, k=-self.rotation_quarters)
@@ -674,6 +675,7 @@ class StationActionsMixin:
         self.pin_completed = True
         self.current_metadata_path = None
         name = f"Carte Internet (pas une réception radio) — {source_label}"
+        self.consult_rotation = 0
         self.viewing_archived_file = name
         return name
 
@@ -783,7 +785,13 @@ class StationActionsMixin:
         return bool(opt.get())
 
     def rotate_view(self, steps):
-        self.rotation_quarters = (self.rotation_quarters + int(steps)) % 4
+        """2.31.4 — en consultation (historique, dernière carte, carte Internet), seule la vue tourne : la carte
+        archivée garde son sens, et la réception en cours garde le sien. En direct, la rotation vaut aussi pour
+        le fichier enregistré à la fin de la carte."""
+        if getattr(self, "pin_completed", False) and getattr(self, "completed_rgb", None) is not None:
+            self.consult_rotation = (int(getattr(self, "consult_rotation", 0) or 0) + int(steps)) % 4
+        else:
+            self.rotation_quarters = (self.rotation_quarters + int(steps)) % 4
         self.refresh_image_view()
 
     # ------------------------------------------------------------- diagnostics

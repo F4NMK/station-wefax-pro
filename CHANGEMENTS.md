@@ -1,3 +1,8 @@
+# Version 2.31.4 (19/12/2026) — rotation d'une carte consultée
+
+- **Rotation (↶ / ↷ 90°) en consultation** (remarque F4NMK du 19/12). Dans l'interface Qt, la rotation n'était jamais appliquée à l'affichage : elle ne servait qu'au fichier enregistré à la fin de la carte en cours. Rien ne tournait donc à l'écran, et surtout pas une carte de l'historique. Désormais, la vue tourne. En consultation (historique, dernière carte, carte Internet), seule la vue tourne : la carte archivée garde son fichier, la réception en cours garde son sens, et « Exporter PNG » enregistre la carte dans le sens affiché. Chaque carte consultée s'ouvre dans son sens d'origine. En direct, la rotation s'affiche et vaut toujours pour le fichier de la carte. L'interface Tk (--tk) n'est pas modifiée.
+- Essai Qt : vérification de la rotation en consultation (22 fonctions sur 22).
+
 # Version 2.31.3 (19/12/2026) — NR affiché dans le bandeau du poste, voyant « mise à jour disponible »
 
 - **NR affiché** (remarque F4NMK du 19/12). Quand le réducteur de bruit du poste est en marche, la ligne du poste en haut à gauche (VFO · mode · FIL · AGC · P.AMP) affiche « NR », qu'il ait été mis en marche par l'essai A/B de l'appli ou à la main sur le poste. Sur Icom, l'état est relu toutes les 6 s avec la commande 16 40 en lecture seule ; sur Yaesu, avec NR0;. Le profil WEFAX remet le NR à l'arrêt à chaque changement de fréquence, et l'affichage suit.

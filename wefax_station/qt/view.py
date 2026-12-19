@@ -378,11 +378,16 @@ class QtViewMixin:
         w = getattr(self, "window", None)
         if w is None:
             return
+        # 2.31.4 — la rotation (↶ / ↷ 90°) est appliquée à l'affichage : avant, elle n'agissait que sur le fichier
+        # enregistré à la fin de la carte, et rien ne tournait en consultation d'une carte de l'historique
+        import numpy as np
+
         if getattr(self, "pin_completed", False) and getattr(self, "completed_rgb", None) is not None:
-            w.chart.set_array(self.completed_rgb)  # consultation : carte archivée ou dernière carte reçue
+            img, k = self.completed_rgb, int(getattr(self, "consult_rotation", 0) or 0)  # consultation
         else:
             img = self.raw_wefax_img if getattr(self, "display_mode", "PROCESSED") == "RAW" else self.processed_wefax_img
-            w.chart.set_array(img)
+            k = int(getattr(self, "rotation_quarters", 0) or 0)
+        w.chart.set_array(np.rot90(img, k=-k) if k % 4 else img)
         self._qt_consult_banner()
         if self.rx_current_line == 0 and not getattr(self, "is_busy", False):
             w.lbl_busy.setText("🟢 ARMÉ 120 RPM")  # feuille neuve : plus de numéro de ligne de la carte précédente
@@ -420,6 +425,7 @@ class QtViewMixin:
 
     def show_live_view(self):
         self.pin_completed = False
+        self.consult_rotation = 0
         self.viewing_archived_file = None
         self.show_archive_state("")  # 2.17.1 — « Consultation : … » restait affiché après le retour au direct
         self.refresh_image_view()
@@ -458,6 +464,7 @@ class QtViewMixin:
             self.notify_error("Archive", str(exc))
             return
         self._qt_consult_t0 = _time.monotonic()
+        self.consult_rotation = 0  # 2.31.4 — chaque carte consultée s'ouvre dans son sens
         self.show_archive_state("Consultation : " + Path(path).name)
         self.refresh_image_view()
         return meta
@@ -470,6 +477,7 @@ class QtViewMixin:
             self.notify_info("Dernière carte", "Aucune carte en mémoire ; ouvrir l'historique.")
             return
         self.pin_completed = True
+        self.consult_rotation = 0
         self.viewing_archived_file = "dernière carte reçue"
         self._qt_consult_t0 = _time.monotonic()
         self.refresh_image_view()
