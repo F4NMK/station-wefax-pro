@@ -171,11 +171,35 @@ class QtViewMixin:
         self._qt_slant = float(value)
 
     # ------------------------------------------------------------------ journal et messages
+    # 2.32.0 — affichage condensé : lignes techniques gardées dans le journal (fichier CSV), pas à l'écran
+    TECH_LOG_PREFIXES = ("CAT_PROBE", "RF_VERIFY", "RF_READ", "RF_AUTO", "RF_READY", "RF_FREEZE", "RF_FINAL",
+                         "SCAN_DETAIL", "SCAN_SIGNATURE", "SCAN_SELECTION", "SCAN ", "WEFAX_OBSERVE", "PASSBANDE",
+                         "RX_BANNER", "SAUVEGARDE VERIFIEE", "Copie compacte Winlink", "Pente résiduelle",
+                         "🔭 Veille spectrale", "💾 Sauvegarde de sécurité", "🔄 [IC-705] P.AMP demandé")
+
     def show_log_line(self, text):
+        from collections import deque
+
         ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        buf = self.__dict__.get("_log_view_buf")
+        if buf is None:
+            buf = self._log_view_buf = deque(maxlen=1500)
+        buf.append((f"[{ts} UTC] {text}", str(text).startswith(self.TECH_LOG_PREFIXES)))
         w = getattr(self, "window", None)
+        if w is not None and getattr(w, "condensed", False) and buf[-1][1]:
+            return
         if w is not None:
-            w.txt_log.appendPlainText(f"[{ts} UTC] {text}")
+            w.txt_log.appendPlainText(buf[-1][0])
+
+    def refresh_log_view(self):
+        """2.32.0 — journal affiché refait après un changement d'affichage (condensé : sans les lignes techniques)."""
+        w = getattr(self, "window", None)
+        buf = self.__dict__.get("_log_view_buf")
+        if w is None or not buf:
+            return
+        condensed = bool(getattr(w, "condensed", False))
+        w.txt_log.setPlainText("\n".join(line for line, tech in buf if not (condensed and tech)))
+        w.txt_log.verticalScrollBar().setValue(w.txt_log.verticalScrollBar().maximum())
 
     def show_status(self, text, color=None):
         w = self.window
@@ -403,12 +427,29 @@ class QtViewMixin:
             arb = getattr(self, "hybrid_arbiter", None)
             rtty = bool(arb is not None and arb.active_pipeline == "RTTY")
             w.bargraphs.dimmed = ("Qualité WEFAX",) if rtty else ("Qualité RTTY",)
+            condensed = bool(getattr(w, "condensed", False))
+            if hasattr(w, "teleprinter_auto"):  # 2.32.0 — condensé : téléscripteur seulement pendant un bulletin
+                import time as _time
+
+                last = float(getattr(arb, "rtty_last_text_mono", 0.0) or 0.0) if arb is not None else 0.0
+                recent = bool(last) and _time.monotonic() - last < getattr(w, "TELE_KEEP_S", 300)
+                w.teleprinter_auto(rtty or recent)
             if rtty != getattr(self, "_text_layout_on", False) and hasattr(w, "text_mode_layout"):
                 self._text_layout_on = rtty
                 w.text_mode_layout(rtty)
-            w.bargraphs.set_rows(self.quality_rows())
+            rows = self.quality_rows()
+            if condensed:  # 2.32.0 — une seule qualité : celle du mode en cours
+                rows = [r for r in rows if r[0] not in w.bargraphs.dimmed]
+            w.bargraphs.set_rows(rows)
             st = self.spectrum_state()
             w.spectrum.set_state(st)
+            lcd = w.vfo.ham.lcd if hasattr(w, "vfo") and hasattr(w.vfo, "ham") else None
+            if lcd is not None and getattr(lcd, "split_spectrum", False):  # spectre et mesures dans la façade
+                lcd.spectrum_state = st
+                ren = getattr(w.bargraphs, "rename", {}) or {}
+                lcd.measures = [(ren.get(r[0], r[0]), r[2]) for r in rows
+                                if r[0] in ("Bande / réf.", "Pic / réf.") and r[2] != "n/d"]
+                lcd.update()
             if getattr(w, "presentation", "") == "radioamateur":  # panneau ou afficheur de la façade
                 w.waterfall.push(st)
             header = st["header"]

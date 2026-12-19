@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
@@ -183,11 +184,15 @@ class StationWindow(QMainWindow):
         self.btn_history = QPushButton("🗂 Historique")
         self.btn_last = QPushButton("🗺 Dernière carte")
         # 2.20.4 — accès direct au bulletin météo (F4NMK, 02/12 : il n'y avait pas de bouton sur l'écran d'accueil)
+        # 2.32.0 — affichage condensé : Historique, Dernière carte et Dossier réunis dans un seul bouton à menu
+        self.btn_cards = QPushButton("🗂 Cartes")
+        self.btn_cards.setToolTip("Historique, dernière carte reçue, dossier des cartes")
+        self.btn_cards.setVisible(False)
         self.btn_weather = QPushButton("🌦 Bulletin météo")
         self.btn_weather.setToolTip("Bulletin météo : synthèse des cartes et bulletins reçus, à lire, enregistrer ou "
                                     "envoyer par Winlink")
         for b in (self.btn_connect, self.btn_rx, self.btn_auto, self.btn_rec, self.btn_replay, self.btn_history,
-                  self.btn_last, self.btn_archives, self.btn_weather):
+                  self.btn_last, self.btn_archives, self.btn_cards, self.btn_weather):
             bar.addWidget(b)
         bar.addStretch(1)
         # 2.20.0 — zoom de la carte dans la barre (avant : sur une ligne à lui, au-dessus de la carte)
@@ -219,9 +224,10 @@ class StationWindow(QMainWindow):
         self.bar_compact = False
         self.bar_full_text = {}
         self.bar_short_text = {self.btn_rec: "⏺ REC", self.btn_replay: "▶ WAV", self.btn_history: "🗂",
-                               self.btn_last: "🗺", self.btn_archives: "📂", self.btn_weather: "🌦 Météo"}
+                               self.btn_last: "🗺", self.btn_archives: "📂", self.btn_weather: "🌦 Météo",
+                               self.btn_cards: "🗂"}
         for b in (self.btn_connect, self.btn_rx, self.btn_auto, self.btn_rec, self.btn_replay, self.btn_history,
-                  self.btn_last, self.btn_archives, self.btn_weather):
+                  self.btn_last, self.btn_archives, self.btn_cards, self.btn_weather):
             self.bar_full_text[b] = b.text()
         self.bar_tips = {b: b.toolTip() for b in self.bar_full_text}
 
@@ -354,6 +360,12 @@ class StationWindow(QMainWindow):
         self.btn_history.clicked.connect(self._history_dialog)
         self.btn_last.clicked.connect(lambda: station.consult_last_chart())
         self.btn_weather.clicked.connect(self.open_bulletin_desk)
+        cards = QMenu(self.btn_cards)
+        cards.addAction("🗂 Historique…", self._history_dialog)
+        cards.addAction("🗺 Dernière carte reçue", lambda: station.consult_last_chart())
+        cards.addAction("📂 Dossier des cartes", self._open_archives)
+        self.btn_cards.setMenu(cards)
+        self.vfo.ham.lcd.on_annunciator = self._annunciator_clicked
         self.lbl_outlook.clicked.connect(self._outlook_clicked)
         # 2.20.4 — la chute d'eau s'affiche dans l'afficheur de la façade quand il est assez large
         self.vfo.ham.lcd.waterfall = self.waterfall
@@ -406,6 +418,7 @@ class StationWindow(QMainWindow):
         fit_to_screen(self, 1.0, 1.0)
         self.side_box.setVisible(bool(prefs.get("panel", True)))
         self.set_presentation(prefs.get("presentation", "standard"), save=False)
+        self.set_condensed(bool(prefs.get("condense", False)), save=False)
         return prefs
 
     # 2.27.4 — bulletin texte en cours : le téléscripteur s'agrandit (capture de F4NMK du 13/12, bulletin
@@ -437,20 +450,110 @@ class StationWindow(QMainWindow):
 
         if self._text_layout_saved_h is not None:
             self.text_mode_layout(False)  # la disposition enregistrée est celle des cartes
+        hidden_tele = self._tele_hidden
+        if hidden_tele:  # la disposition enregistrée garde le téléscripteur (caché seulement par le mode condensé)
+            self.dock_teleprinter.show()
         try:
             p = self.ui_prefs_path()
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(json.dumps({
                 "presentation": self.presentation,
                 "panel": self.side_box.isVisible(),
+                "condense": bool(self.condensed),
                 "layout": 3,
                 "geometry": base64.b64encode(bytes(self.saveGeometry())).decode(),
                 "state": base64.b64encode(bytes(self.saveState())).decode(),
             }, indent=1), encoding="utf-8")
         except Exception as exc:
             self.station.log_event(f"Disposition de l'écran non enregistrée : {exc!r}")
+        if hidden_tele:
+            self.dock_teleprinter.hide()
 
     presentation = "standard"
+
+    # ------------------------------------------------------------------ affichage condensé (2.32.0)
+    # Demande de F4NMK du 19/12 : « une option pour un affichage condensé dans un premier temps ». Rien n'est
+    # retiré de l'application : ce qui est masqué reste dans les menus (Réception, Cartes, Affichage).
+    condensed = False
+    _tele_hidden = False
+    TELE_KEEP_S = 300  # téléscripteur gardé 5 min après le dernier caractère reçu
+
+    @property
+    def CONDENSED_HIDDEN(self):
+        return (self.btn_connect, self.btn_rec, self.btn_replay, self.btn_history, self.btn_last, self.btn_archives)
+
+    def set_condensed(self, on, save=True):
+        self.condensed = bool(on)
+        c = self.condensed
+        for b in self.CONDENSED_HIDDEN:
+            b.setVisible(not c)
+        self.btn_cards.setVisible(c)
+        self.lbl_audio.setVisible(not c)  # source audio : déjà dans le titre du spectre
+        a = getattr(self, "actions", {}).get("condensed")
+        if a is not None and a.isChecked() != c:
+            a.blockSignals(True)
+            a.setChecked(c)
+            a.blockSignals(False)
+        self._apply_ham_inline()
+        self.teleprinter_auto(False, force=True)
+        self._apply_bar_texts()
+        if self.station is not None:
+            if hasattr(self, "quick"):
+                self.quick.sync()
+            if hasattr(self.station, "refresh_log_view"):
+                self.station.refresh_log_view()
+            self.station.refresh_signal_views()
+            self.station._refresh_vfo_now()
+            if save:
+                self.save_ui_prefs()
+
+    def ham_inline(self):
+        """Façade radioamateur condensée sur grand écran : spectre et mesures dans l'afficheur du haut."""
+        return bool(self.condensed and self.presentation == "radioamateur" and self.vfo.ham.lcd.inline_wf)
+
+    def _apply_ham_inline(self):
+        on = self.ham_inline()
+        self.vfo.ham.lcd.split_spectrum = on
+        for w in (self.lbl_spectrum, self.spectrum, self.lbl_telemetry, self.bargraphs):
+            w.setVisible(not on)
+        self.vfo.ham.lcd.update()
+
+    def teleprinter_auto(self, active, force=False):
+        """Mode condensé : le téléscripteur n'apparaît que pendant un bulletin texte (et 5 min après)."""
+        dock = self.dock_teleprinter
+        if not self.condensed:
+            if self._tele_hidden:
+                self._tele_hidden = False
+                dock.show()
+            return
+        if dock.isFloating():
+            return
+        if active and self._tele_hidden:
+            self._tele_hidden = False
+            dock.show()
+        elif not active and (dock.isVisible() or force) and not self._tele_hidden:
+            if dock.isVisible():
+                self._tele_hidden = True
+                dock.hide()
+
+    def _annunciator_clicked(self, key):
+        """Puces de la façade radioamateur : P.AMP (0 → 1 → 2), filtre FI (FIL1 → 2 → 3), ATT. Réception seule."""
+        s = self.station
+        if s is None:
+            return
+        r = s.radio
+        if key == "preamp":
+            s._set_rf_preamp((int(r.actual_preamp or 0) + 1) % 3)
+        elif key == "filter":
+            fil = 3 if "3" in str(r.actual_filter_str) else (2 if "2" in str(r.actual_filter_str) else 1)
+            s._on_if_filter_changed(fil % 3 + 1)
+        elif key == "att":
+            s._toggle_rf_att()
+        else:
+            return
+        if hasattr(self, "quick"):
+            self.quick.sync()
+        s._refresh_vfo_now()
 
     def set_presentation(self, mode, save=True):
         """« standard » (par défaut) ou « radioamateur » : vocabulaire du trafic (QRG, bande, QTH, S-mètre, copie)."""
@@ -470,6 +573,8 @@ class StationWindow(QMainWindow):
         self.chart.theme = self.spectrum.theme = self.bargraphs.theme = theme
         self._place_waterfall()
         self.txt_teleprinter.set_theme(mode)
+        if hasattr(self, "quick"):
+            self.quick.sync()
         qapp = QApplication.instance()
         if qapp is not None:
             qapp.setStyleSheet(STYLE_HAM if mode == "radioamateur" else STYLE)
@@ -495,6 +600,7 @@ class StationWindow(QMainWindow):
         """Chute d'eau : dans l'afficheur de la façade si elle y tient (grand écran), sinon sous le spectre."""
         ham = self.presentation == "radioamateur"
         self.waterfall.setVisible(ham and not self.vfo.ham.lcd.inline_wf)
+        self._apply_ham_inline()
 
     def show_consult(self, text):
         """Bandeau de consultation (archive, carte Internet) au-dessus de la carte ; None le retire."""
@@ -538,6 +644,10 @@ class StationWindow(QMainWindow):
         lay = self.bar_widget.layout()
         total = lay.spacing() * max(0, lay.count() - 1)
         for b, full in self.bar_full_text.items():
+            if self.condensed and b in self.CONDENSED_HIDDEN:
+                continue
+            if b is self.btn_cards and not self.condensed:
+                continue
             if b.isVisibleTo(self) or b is not self.btn_auto:
                 total += b.fontMetrics().horizontalAdvance(full) + 34
         for w in (self.lbl_daynight, self.lbl_net, self.lbl_snr, self.btn_zoom_out, self.btn_zoom_in, self.btn_zoom_fit):
@@ -673,6 +783,8 @@ class StationWindow(QMainWindow):
             self.actions[key] = a
         act(m, "view_panel", "Panneau de droite (spectre, télémétrie, commandes)", self._toggle_panel, "F8",
             checkable=True, checked=True)
+        act(m, "condensed", "Affichage condensé (moins de boutons, journal simplifié)", self.set_condensed, "F7",
+            checkable=True, checked=self.condensed)
         m.addSeparator()
         act(m, "zoom_in", "Zoom avant sur la carte", self.chart.zoom_in, "Ctrl++")
         act(m, "zoom_out", "Zoom arrière", self.chart.zoom_out, "Ctrl+-")

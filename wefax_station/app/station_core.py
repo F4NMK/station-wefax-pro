@@ -872,6 +872,10 @@ class StationCoreMixin:
                 rel = None
                 quality = (f"{int(getattr(self, '_aprs_frames', 0))} trame(s) · "
                            f"{len({o.get('source') for o in getattr(self, '_aprs_session_wx', [])})} station(s) météo")
+            elif service == "WEFAX" and not (int(getattr(self, "rx_current_line", 0) or 0) > 0
+                                             and not getattr(self, "waiting_after_stop", False)):
+                rel = None  # 2.32.0 — aucune carte en cours : pas de fiabilité (« 8 % [D] » sans signal)
+                quality = "Fiabilité —"
             elif service == "WEFAX":
                 rel = WeatherReliabilityEstimator.compute_wefax_reliability(self)
             else:

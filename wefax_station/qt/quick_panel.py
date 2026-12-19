@@ -139,6 +139,18 @@ class QuickPanel(QWidget):
         b = self.preamp.button(int(r.actual_preamp or 0))
         if b is not None:
             b.setChecked(True)
+        # 2.32.0 — affichage condensé : P.AMP et ATT grisés quand l'automatisme les règle ; en radioamateur, P.AMP et
+        # filtre se règlent sur les puces de la façade (le groupe garde ATT et Stations)
+        w = self.window
+        condensed = bool(getattr(w, "condensed", False))
+        auto = bool(getattr(s, "auto_rf_loop_active", False))
+        ham = getattr(w, "presentation", "standard") == "radioamateur"
+        for btn in list(self.preamp.buttons()) + [self.b_att]:
+            btn.setEnabled(not (condensed and auto))
+            btn.setToolTip(btn.toolTip().split("\n")[0] + ("\nRéglé par AUTO P.AMP/ATT (cliquer la puce pour la "
+                                                             "couper)" if condensed and auto else ""))
+        for btn in list(self.preamp.buttons()) + list(self.filters.buttons()):
+            btn.setVisible(not (condensed and ham))
         fil = 3 if "3" in str(r.actual_filter_str) else (2 if "2" in str(r.actual_filter_str) else 1)
         self.filters.button(fil).setChecked(True)
         self.b_att.setChecked(bool(r.actual_att))

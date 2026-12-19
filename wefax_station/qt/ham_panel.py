@@ -207,11 +207,21 @@ class LcdPanel(QWidget):
         self.waterfall = None  # WaterfallWidget dont l'afficheur reprend les lignes (grand écran)
         self.inline_wf = False
         self.on_inline_change = None
+        # 2.32.0 — affichage condensé : spectre au-dessus de la chute d'eau et mesures sur la ligne du bas ;
+        # puces P.AMP / FIL / ATT cliquables (réception seule)
+        self.split_spectrum = False
+        self.spectrum_state = None
+        self.measures = []
+        self.on_annunciator = None
+        self._ann_rects = []
+        self.setMouseTracking(True)
         self.locator = ""
         self.setMinimumSize(430, 104)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.setToolTip("Afficheur du poste : QRG lue en CI-V (ambre pâle = liaison CAT coupée), S-mètre, "
-                        "annonciateurs. Le voyant TX reste éteint : l'application ne fait que recevoir.")
+        self._base_tip = ("Afficheur du poste : QRG lue en CI-V (ambre pâle = liaison CAT coupée), S-mètre, "
+                          "annonciateurs (P.AMP, FIL et ATT cliquables). Le voyant TX reste éteint : l'application ne "
+                          "fait que recevoir.")
+        self.setToolTip(self._base_tip)
 
     def sizeHint(self):
         from PySide6.QtCore import QSize
@@ -238,11 +248,36 @@ class LcdPanel(QWidget):
             ("AGC-" + (agc[:1] if agc else "-"), bool(agc)),
             (f"P.AMP{pre}" if pre else "P.AMP", bool(pre)),
             ("ATT", bool(st.get("att"))),
+            ("NR", bool(st.get("nr"))),
             ("CAT", bool(st.get("cat"))),
         ]
         if st.get("rf_gain") is not None:
             items.append((f"RF{round(int(st['rf_gain']) * 100 / 255)}%", True))
         return items
+
+    ANN_KEYS = ("mode", "filter", "agc", "preamp", "att", "nr", "cat", "rf")
+    ANN_CLICKABLE = ("filter", "preamp", "att")
+
+    def _ann_at(self, pos):
+        for rect, key in self._ann_rects:
+            if rect.contains(QPointF(pos)) and key in self.ANN_CLICKABLE:
+                return key
+        return None
+
+    def mouseMoveEvent(self, event):
+        key = self._ann_at(event.position()) if self.on_annunciator else None
+        self.setCursor(Qt.PointingHandCursor if key else Qt.ArrowCursor)
+        tips = {"preamp": "Clic : P.AMP suivant (0 → 1 → 2)", "filter": "Clic : filtre FI suivant (FIL1 → 2 → 3)",
+                "att": "Clic : atténuateur −20 dB marche / arrêt"}
+        self.setToolTip(tips.get(key, self._base_tip))
+
+    def mousePressEvent(self, event):
+        key = self._ann_at(event.position())
+        if key and self.on_annunciator is not None and event.button() == Qt.LeftButton:
+            self.on_annunciator(key)
+            event.accept()
+            return
+        super().mousePressEvent(event)
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -265,12 +300,14 @@ class LcdPanel(QWidget):
         p.drawText(QRectF(x0, y0, sw, top_h), Qt.AlignCenter, service)
         rx_w = fm.horizontalAdvance("RX  TX") + top_h * 2.4
         x = x0 + sw + top_h * 0.6
-        for text, lit in self.annunciators():
+        self._ann_rects = []
+        for key, (text, lit) in zip(self.ANN_KEYS, self.annunciators()):
             tw = fm.horizontalAdvance(text)
             if x + tw > x0 + w - rx_w:
                 break
             p.setPen(AMBER if lit else GHOST)
             p.drawText(QRectF(x, y0, tw + 2, top_h), Qt.AlignVCenter | Qt.AlignLeft, text)
+            self._ann_rects.append((QRectF(x - 3, y0 - 2, tw + 8, top_h + 4), key))
             x += tw + top_h * 0.7
         # voyants RX (vert, allumé quand le décodage écoute) et TX (toujours éteint)
         led = top_h * 0.42
@@ -323,7 +360,14 @@ class LcdPanel(QWidget):
                 wf_top = y0 + top_h + h * 0.015
                 wf_bot = mid_y + mid_h + h * 0.035
                 wf_x = sx + st_w + pad
-                self._paint_waterfall(p, QRectF(wf_x, wf_top, mx - pad - wf_x, wf_bot - wf_top))
+                zone = QRectF(wf_x, wf_top, mx - pad - wf_x, wf_bot - wf_top)
+                if self.split_spectrum:  # 2.32.0 — spectre (haut) et chute d'eau (bas) dans l'afficheur
+                    sp_h = zone.height() * 0.46
+                    self._paint_spectrum(p, QRectF(zone.left(), zone.top(), zone.width(), sp_h))
+                    self._paint_waterfall(p, QRectF(zone.left(), zone.top() + sp_h + 2, zone.width(),
+                                                    zone.height() - sp_h - 2))
+                else:
+                    self._paint_waterfall(p, zone)
                 sw = st_w
             p.setFont(_font(mid_h * 0.44, True))
             p.setPen(AMBER)
@@ -352,6 +396,8 @@ class LcdPanel(QWidget):
         if self.locator:
             parts.append(f"QTH {self.locator}")
         quality = str(st.get("quality", "") or "").replace("Fiabilité", "Copie")
+        if self.split_spectrum and self.measures:  # 2.32.0 — mesures du panneau reprises sur la ligne du bas
+            quality = "   ".join(f"{k} {v}" for k, v in self.measures) + ("   " + quality if quality else "")
         qw = QFontMetricsF(p.font()).horizontalAdvance(quality) + 6
         p.setPen(AMBER_TEXT)
         p.drawText(QRectF(x0, bot_y, w - qw - 8, bot_h), Qt.AlignVCenter | Qt.AlignLeft,
@@ -359,6 +405,51 @@ class LcdPanel(QWidget):
         p.setPen(AMBER)
         p.drawText(QRectF(x0 + w - qw, bot_y, qw, bot_h), Qt.AlignVCenter | Qt.AlignRight, quality)
         p.end()
+
+    def _paint_spectrum(self, p, r):
+        """2.32.0 — courbe du spectre audio 0-3 kHz et repères du mode, à la place du panneau de droite."""
+        import numpy as np
+
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#050403"))
+        p.drawRoundedRect(r, 3, 3)
+        inner = r.adjusted(3, 3, -3, -3)
+        st = self.spectrum_state or {}
+        freqs, psd = st.get("freqs"), st.get("psd_db")
+        span = 3000.0
+        if freqs is not None and psd is not None and len(freqs) > 8:
+            f = np.asarray(freqs, float)
+            d = np.asarray(psd, float)
+            lo = float(np.percentile(d, 10))
+            hi = max(lo + 20.0, float(np.max(d)))
+            n = max(16, int(inner.width() / 2))
+            xs = np.linspace(0.0, span, n)
+            ys = np.interp(xs, f, d)
+            poly = QPolygonF([QPointF(inner.left() + inner.width() * x / span,
+                                      inner.bottom() - inner.height() * max(0.0, min(1.0, (y - lo) / (hi - lo))))
+                              for x, y in zip(xs, ys)])
+            p.setPen(QPen(AMBER, 1.3))
+            p.drawPolyline(poly)
+        else:
+            p.setFont(_font(inner.height() * 0.22))
+            p.setPen(AMBER_DIM)
+            p.drawText(inner, Qt.AlignCenter, "spectre : en attente de l'audio du poste")
+        p.setFont(_font(max(8.0, inner.height() * 0.2), True))
+        for hz, label, _c in st.get("markers") or ():
+            x = inner.left() + inner.width() * float(hz) / span
+            p.setPen(QPen(QColor(255, 178, 56, 150), 1, Qt.DashLine))
+            p.drawLine(QPointF(x, inner.top()), QPointF(x, inner.bottom()))
+            if label:
+                p.setPen(AMBER_TEXT)
+                p.drawText(QRectF(x + 2, inner.top(), 60, inner.height() * 0.3), Qt.AlignLeft | Qt.AlignTop, label)
+        badge = st.get("badge")
+        if badge:
+            p.setPen(AMBER_TEXT)
+            p.drawText(QRectF(inner.left() + 2, inner.top(), inner.width() * 0.4, inner.height() * 0.3),
+                       Qt.AlignLeft | Qt.AlignTop, str(badge))
+        p.setPen(QPen(QColor(255, 178, 56, 60), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 3, 3)
 
     def _paint_waterfall(self, p, r):
         """Chute d'eau audio 0-3 kHz dans l'afficheur, ligne la plus récente en haut, repères du mode."""

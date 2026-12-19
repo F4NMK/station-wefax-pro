@@ -1,3 +1,20 @@
+# Version 2.32.0 (19/12/2026) — affichage condensé (option), spectre et mesures dans la façade radioamateur
+
+Suite de l'analyse de l'affichage du 19/12. F4NMK a donné son accord pour les simplifications proposées, « dans un premier temps » sous forme d'option. En présentation radioamateur, il a demandé de remonter le spectre et les mesures dans le bandeau du haut.
+
+- **Affichage › « Affichage condensé » (F7)**, mémorisé et désactivé par défaut. Rien n'est retiré : tout reste dans les menus.
+  - Barre d'outils réduite à Réception, « 🗂 Cartes » et Bulletin météo. « Cartes » est un menu : historique, dernière carte, dossier des cartes. Connexion + scan, REC et Rejouer un WAV se trouvent dans le menu Réception.
+  - Journal affiché sans les lignes techniques (CAT_PROBE, RF_VERIFY, SCAN_DETAIL, veille spectrale, sauvegardes de sécurité…). Le journal CSV les garde toutes, et l'affichage complet les remontre aussitôt.
+  - Téléscripteur affiché seulement pendant un bulletin texte et 5 min après ; le reste du temps, le journal prend toute la largeur.
+  - Une seule ligne de qualité, celle du mode en cours. Les boutons P.AMP et ATT sont grisés quand AUTO P.AMP/ATT les règle.
+  - La source audio n'est plus répétée dans la barre du bas : elle figure déjà dans le titre du spectre.
+  - En présentation radioamateur sur grand écran, le spectre s'affiche au-dessus de la chute d'eau dans l'afficheur du haut, et les mesures (S/N bande, porteuse) sur sa ligne du bas. Le panneau de droite ne garde que les commandes, et le groupe SHACK n'est plus coupé. Les puces P.AMP, FIL et ATT de l'afficheur deviennent cliquables (P.AMP 0 → 1 → 2, FIL1 → 2 → 3, ATT marche / arrêt) ; elles remplacent les boutons P.AMP et FIL du groupe TRX.
+- Dans tous les modes :
+  - sans carte en cours, la fiabilité affichée est « — » (avant : « 8 % [D] » ou « 67 % [B] » sans signal) ;
+  - la puce NR apparaît dans la façade radioamateur ;
+  - « Profil Optimal WEFAX actif » n'est plus écrit 4 fois de suite au démarrage.
+- Aide F1 (rubrique « Affichage condensé ») et guide mis à jour. Essai Qt : 23 fonctions sur 23, dont la nouvelle sur l'affichage condensé, vérifiée à 1920×1080 et à 1600×900. Pas encore vérifié sur le PC de F4NMK.
+
 # Version 2.31.4 (19/12/2026) — rotation d'une carte consultée
 
 - **Rotation (↶ / ↷ 90°) en consultation** (remarque F4NMK du 19/12). Dans l'interface Qt, la rotation n'était jamais appliquée à l'affichage : elle ne servait qu'au fichier enregistré à la fin de la carte en cours. Rien ne tournait donc à l'écran, et surtout pas une carte de l'historique. Désormais, la vue tourne. En consultation (historique, dernière carte, carte Internet), seule la vue tourne : la carte archivée garde son fichier, la réception en cours garde son sens, et « Exporter PNG » enregistre la carte dans le sens affiché. Chaque carte consultée s'ouvre dans son sens d'origine. En direct, la rotation s'affiche et vaut toujours pour le fichier de la carte. L'interface Tk (--tk) n'est pas modifiée.

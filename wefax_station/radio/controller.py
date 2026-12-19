@@ -145,9 +145,13 @@ class _UnifiedRadioControllerBase:
             for _name, cmd in CIV_RX_PROFILE[1:]:
                 self._civ_transaction(cmd)
                 time.sleep(0.02)
-            self.log(
-                f"✅ [{self.rig_name}] Profil Optimal WEFAX actif : USB-D | {self.actual_filter_str} | AGC FAST | NR/notch OFF | NB conservé"
-            )
+            msg = (f"✅ [{self.rig_name}] Profil Optimal WEFAX actif : USB-D | {self.actual_filter_str} | AGC FAST | "
+                   "NR/notch OFF | NB conservé")
+            now = time.monotonic()
+            last = getattr(self, "_profile_logged", ("", 0.0))
+            if msg != last[0] or now - last[1] > 60.0:  # 2.32.0 — 4 lignes identiques au démarrage
+                self.log(msg)
+                self._profile_logged = (msg, now)
             return True
 
         elif "YAESU CAT ASCII" in self.protocol:

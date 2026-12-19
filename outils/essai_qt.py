@@ -672,6 +672,41 @@ def exercise_all(st, win, app):
         expect("<li>un</li>" in html and 'href="help:scan"' in html, "aide en paragraphes et listes")
 
     run("façade radioamateur, barre adaptée à la largeur, fenêtres ramenées à l'écran (2.19.0)", ham_and_screens)
+
+    def condensed():  # 2.32.0
+        win.set_presentation("standard", save=False)
+        win.resize(1900, 1000)
+        app.processEvents()
+        st.log_event("CAT_PROBE essai condensé")
+        st.hybrid_arbiter.active_pipeline = "WEFAX"
+        st.hybrid_arbiter.rtty_last_text_mono = 0.0  # aucun bulletin texte récent
+        win.set_condensed(True, save=False)
+        app.processEvents()
+        st.refresh_signal_views()
+        app.processEvents()
+        expect(not win.btn_history.isVisibleTo(win) and win.btn_cards.isVisibleTo(win)
+               and win.btn_cards.menu() is not None and len(win.btn_cards.menu().actions()) == 3, "bouton Cartes")
+        expect("CAT_PROBE essai condensé" not in win.txt_log.toPlainText(), "journal sans lignes techniques")
+        expect(len(win.bargraphs.rows) == 4, "une seule qualité (mode en cours)")
+        expect(not win.dock_teleprinter.isVisible() or win.dock_teleprinter.isFloating(), "téléscripteur replié")
+        win.set_presentation("radioamateur", save=False)
+        app.processEvents()
+        st.refresh_signal_views()
+        lcd = win.vfo.ham.lcd
+        if lcd.inline_wf:
+            expect(lcd.split_spectrum and not win.spectrum.isVisibleTo(win), "spectre dans la façade")
+        p0 = int(st.radio.actual_preamp or 0)
+        win._annunciator_clicked("preamp")
+        expect(int(st.radio.actual_preamp or 0) == (p0 + 1) % 3, "puce P.AMP cliquable")
+        st._set_rf_preamp(p0)
+        win.set_condensed(False, save=False)
+        win.set_presentation("standard", save=False)
+        app.processEvents()
+        expect(win.btn_history.isVisibleTo(win) and not win.btn_cards.isVisibleTo(win)
+               and win.dock_teleprinter.isVisible() and "CAT_PROBE essai condensé" in win.txt_log.toPlainText()
+               and win.spectrum.isVisibleTo(win), "retour à l'affichage complet")
+
+    run("affichage condensé : barre, journal, qualité, téléscripteur, façade radioamateur (2.32.0)", condensed)
     return out
 
 
