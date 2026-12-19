@@ -853,6 +853,8 @@ class StationWindow(QMainWindow):
         act(m, "help_rel", "Indices de qualité et choix de fréquence", self._reliability_help)
         m.addSeparator()
         act(m, "update", "Mettre à jour le logiciel (après la carte en cours)…", st.software_update_check)
+        act(m, "auto_update", "Mise à jour automatique (nouvelle version installée entre deux cartes)",
+            st.set_auto_update, checkable=True, checked=st.auto_update_enabled())
         act(m, "about", "À propos de Station WEFAX PRO…", self.open_about)
 
     def _sync_mode_menu(self):

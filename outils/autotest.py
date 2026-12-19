@@ -7256,6 +7256,22 @@ def test_v2312(app, root):
     check("Bulletin et boucle de service collés sur une seule ligne : le bulletin est gardé, la boucle retirée",
           "12Z" in kept and "FREQUENCIES" not in kept and _hb(kept) and _ss("CQ CQ CQ DE DDK2 FREQUENCIES 4583 KHZ") == "",
           kept[-60:])
+    # 2.32.4 — mise à jour automatique (option)
+    LOG.clear()
+    app._update_pending = False
+    app.set_auto_update(True)
+    on = app.auto_update_enabled()
+    app._update_watch_result({"ok": True, "behind": 1, "subjects": ["2.32.4 — essai"], "local_changes": []})
+    programmed = bool(getattr(app, "_update_pending", False))
+    app._update_pending = False  # jamais de « git pull » pendant l'autotest
+    app.set_auto_update(False)
+    app._update_watch_result({"ok": True, "behind": 1, "subjects": ["2.32.4 — essai"], "local_changes": []})
+    manual = bool(getattr(app, "_update_pending", False))
+    app._update_pending = False
+    app._update_watch_result({"ok": True, "behind": 0, "subjects": []})
+    check("Mise à jour automatique : programmée seule quand l'option est cochée, jamais sinon, réglage enregistré",
+          on and programmed and not manual and not app.auto_update_enabled()
+          and any("Mise à jour automatique programmée" in x for x in LOG), f"{on} {programmed} {manual}")
     check("Mise à jour : pas de redémarrage à moins de 4 min d'une carte prévue", not soon[0] and "carte prévue" in soon[1]
           and (later[0] or "seconde passe" in later[1]), f"{soon} {later}")
 

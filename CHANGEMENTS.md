@@ -1,3 +1,9 @@
+# Version 2.32.4 (19/12/2026) — mise à jour automatique (option)
+
+- **Aide › « Mise à jour automatique »**, demandée par F4NMK le 19/12 : « la nuit je dors ». L'option est désactivée par défaut et mémorisée dans `configuration/mise_a_jour.json`. Quand elle est cochée, chaque nouvelle version publiée sur GitHub est programmée sans question, puis installée avec les mêmes règles que la mise à jour à la main : jamais pendant une carte, une seconde passe, un bulletin, une session Winlink ou une veille APRS, ni à moins de 4 min d'une carte prévue. La station redémarre ensuite seule. Un fichier du programme modifié à la main l'empêche, et le journal le dit une fois.
+- GitHub est interrogé toutes les 30 min au lieu de 3 h (lecture seule, git fetch).
+- Autotest : test_v2312 (9 vérifications ; l'essai ne lance jamais de « git pull ») ; essai Qt : 23 fonctions sur 23.
+
 # Version 2.32.3 (19/12/2026) — audit du soir : pertes audio, bulletin RTTY perdu, mise à jour mal placée
 
 Audit des journaux de F4NMK du 19/12, de 18:35 à 21:45 UTC (2.31.3 à 2.32.2).

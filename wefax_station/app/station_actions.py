@@ -448,7 +448,7 @@ class StationActionsMixin:
 
     # ------------------------------------------------------------------ mise à jour différée (2.28.0)
     UPDATE_POLL_MS = 5000
-    UPDATE_WATCH_MS = 3 * 3600 * 1000  # 2.31.2 — GitHub interrogé toutes les 3 h (lecture seule : git fetch)
+    UPDATE_WATCH_MS = 30 * 60 * 1000  # 2.32.4 — GitHub interrogé toutes les 30 min (lecture seule : git fetch ; 3 h avant)
 
     def _update_watch_loop(self):
         """2.31.2 — voyant « mise à jour disponible » : GitHub est interrogé dans un fil, sans rien installer."""
@@ -483,6 +483,50 @@ class StationActionsMixin:
             self.show_update_indicator(self.update_available)
         except Exception as exc:
             note_swallowed("app.station_actions:update_indicator", exc)
+        # 2.32.4 — mise à jour automatique (option, demande de F4NMK du 19/12 : « la nuit je dors ») : la nouvelle
+        # version est programmée sans question, puis faite comme d'habitude entre deux cartes / bulletins
+        if n and self.auto_update_enabled() and not getattr(self, "_update_pending", False):
+            local = res.get("local_changes") or []
+            if local:
+                if not getattr(self, "_auto_update_local_logged", False):
+                    self._auto_update_local_logged = True
+                    self.log_event(f"⬆️ Mise à jour automatique impossible : {len(local)} fichier(s) du programme modifié(s) "
+                                   "sur ce PC ; mise à jour à faire à la main.")
+                return
+            self._update_pending = True
+            self._update_wait_logged = ""
+            self.log_event(f"⬇️ Mise à jour automatique programmée ({n} modification(s)) : elle sera faite entre deux "
+                           "cartes ou bulletins, sans rien couper.")
+            self.call_later(1000, self._software_update_poll)
+
+    def auto_update_enabled(self):
+        try:
+            return bool(self.update_prefs().get("auto", False))
+        except Exception:
+            return False
+
+    def update_prefs(self):
+        import json
+
+        p = Path(self.portable_ws.root_dir) / "configuration" / "mise_a_jour.json"
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def set_auto_update(self, on):
+        """2.32.4 — Aide › « Mise à jour automatique » (configuration/mise_a_jour.json)."""
+        from wefax_station.storage.atomic import atomic_json
+
+        p = Path(self.portable_ws.root_dir) / "configuration" / "mise_a_jour.json"
+        prefs = self.update_prefs()
+        prefs["auto"] = bool(on)
+        atomic_json(p, prefs)
+        self.log_event("⬆️ Mise à jour automatique " + ("activée : chaque nouvelle version publiée sur GitHub sera "
+                       "installée entre deux cartes, puis la station redémarrera seule." if on else "désactivée."))
+        if on and getattr(self, "update_available", None):
+            self._update_watch_result({"ok": True, "behind": self.update_available["behind"],
+                                       "subjects": self.update_available.get("subjects", []), "local_changes": []})
 
     def software_update_check(self):
         """Menu Aide › Mettre à jour le logiciel : interroge GitHub dans un fil, puis propose la mise à jour."""
