@@ -2,6 +2,7 @@
 
 - **Rotation (↶ / ↷ 90°) en consultation** (remarque F4NMK du 19/12). Dans l'interface Qt, la rotation n'était jamais appliquée à l'affichage : elle ne servait qu'au fichier enregistré à la fin de la carte en cours. Rien ne tournait donc à l'écran, et surtout pas une carte de l'historique. Désormais, la vue tourne. En consultation (historique, dernière carte, carte Internet), seule la vue tourne : la carte archivée garde son fichier, la réception en cours garde son sens, et « Exporter PNG » enregistre la carte dans le sens affiché. Chaque carte consultée s'ouvre dans son sens d'origine. En direct, la rotation s'affiche et vaut toujours pour le fichier de la carte. L'interface Tk (--tk) n'est pas modifiée.
 - Essai Qt : vérification de la rotation en consultation (22 fonctions sur 22).
+- Interface Tk : la fenêtre d'aide fermée n'est plus touchée par un rappel en attente. Une erreur Tcl (« invalid command name …listbox ») était apparue une fois sur GitHub pendant l'essai des menus, et elle ne se reproduisait pas ici.
 
 # Version 2.31.3 (19/12/2026) — NR affiché dans le bandeau du poste, voyant « mise à jour disponible »
 

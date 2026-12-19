@@ -201,7 +201,17 @@ class HelpMixin:
         self._render_help25(topic)
         win.bind("<Escape>", lambda event: win.withdraw())
 
+    def _help_alive25(self):
+        """2.31.4 — fenêtre d'aide fermée (détruite) : un rappel en attente ne touche plus ses widgets
+        (TclError « invalid command name …listbox » vu sur GitHub pendant l'essai des menus)."""
+        try:
+            return bool(self.help_list25.winfo_exists() and self.help_body25.winfo_exists())
+        except Exception:
+            return False
+
     def _render_help25(self, key):
+        if not self._help_alive25():
+            return
         title, body = HELP_TOPICS_25[key]
         text = self.help_body25
         text.configure(state="normal")
@@ -232,11 +242,15 @@ class HelpMixin:
             self.help_list25.see(index)
 
     def _select_help25(self, event=None):
+        if not self._help_alive25():
+            return
         selected = self.help_list25.curselection()
         if selected:
             self._render_help25(self.help_keys25[selected[0]])
 
     def _filter_help25(self):
+        if not self._help_alive25():
+            return
         query = help_plain25(self.help_search25.get())
         self.help_keys25 = [
             key for key, (title, body) in HELP_TOPICS_25.items() if query in help_plain25(title + " " + body)
