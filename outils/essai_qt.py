@@ -609,11 +609,20 @@ def exercise_all(st, win, app):
         win.set_presentation("standard", save=False)
         expect(QApplication.instance().styleSheet() == STYLE and win.vfo.std.isVisibleTo(win), "retour au standard")
         # barre de boutons : abrégée sur fenêtre étroite, complète sinon
+        import time as _time
+
+        def settle(cond, limit_s=3.0):  # 2.30.0 — machine chargée (contrôle GitHub) : la mise en page peut tarder
+            t_end = _time.monotonic() + limit_s
+            while not cond() and _time.monotonic() < t_end:
+                app.processEvents()
+                _time.sleep(0.05)
+            app.processEvents()
+
         win.resize(1000, 700)
-        app.processEvents()
+        settle(lambda: win.bar_compact)
         compact = win.bar_compact and win.btn_history.text() == "🗂" and "Historique" in win.btn_history.toolTip()
         win.resize(1700, 950)
-        app.processEvents()
+        settle(lambda: not win.bar_compact)
         expect(compact and not win.bar_compact and win.btn_history.text() == "🗂 Historique", "barre abrégée / complète")
         # fenêtre trop grande ramenée à l'écran ; boutons qui passent à la ligne
         d = QDialog(win)
