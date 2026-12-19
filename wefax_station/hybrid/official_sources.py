@@ -239,6 +239,8 @@ def extract_pdf_text(data: bytes) -> str:
         txt = "\n".join((p.extract_text() or "") for p in reader.pages)
         if txt.strip():
             return txt
+    except ImportError:
+        pass  # pypdf facultatif : lecture minimale ci-dessous (2.30.1 — plus compté comme une erreur)
     except Exception as _exc:
         note_swallowed("hybrid.official_sources:241", _exc)
     return _minimal_pdf_text(data)

@@ -51,14 +51,24 @@ def process_health():
 
             k32 = ctypes.windll.kernel32
             k32.GetCurrentProcess.restype = wintypes.HANDLE
+            # 2.30.1 — types déclarés : sans eux, la poignée 64 bits du processus débordait (OverflowError, vu au
+            # journal le 19/12 grâce au comptage des erreurs avalées) et la mémoire / les ressources Windows n'ont
+            # jamais été relevées dans le fichier « vivant »
+            psapi = ctypes.windll.psapi
+            psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+            u32 = ctypes.windll.user32
+            u32.GetGuiResources.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            u32.GetGuiResources.restype = wintypes.DWORD
+            k32.GetProcessHandleCount.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            k32.GetProcessHandleCount.restype = wintypes.BOOL
             proc = k32.GetCurrentProcess()
             pmc = PMC()
             pmc.cb = ctypes.sizeof(PMC)
-            if ctypes.windll.psapi.GetProcessMemoryInfo(proc, ctypes.byref(pmc), pmc.cb):
+            if psapi.GetProcessMemoryInfo(proc, ctypes.byref(pmc), pmc.cb):
                 h["rss_mb"] = pmc.WorkingSetSize / 1048576
                 h["peak_mb"] = pmc.PeakWorkingSetSize / 1048576
                 h["private_mb"] = pmc.PrivateUsage / 1048576
-            u32 = ctypes.windll.user32
             h["gdi"] = int(u32.GetGuiResources(proc, 0))
             h["user"] = int(u32.GetGuiResources(proc, 1))
             n = wintypes.DWORD()

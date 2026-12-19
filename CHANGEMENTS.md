@@ -1,3 +1,14 @@
+# Version 2.30.1 (19/12/2026) — santé du processus enfin relevée sous Windows
+
+Premier démarrage de la 2.30.0 chez F4NMK, le 19/12 à 13:48 UTC : le comptage des erreurs avalées (2.30.0) a montré deux erreurs dans le journal technique.
+
+- **Mémoire et ressources Windows jamais relevées.** Les appels Windows de la ligne « santé » (mémoire, objets graphiques, poignées) étaient faits sans types déclarés. La poignée 64 bits du processus débordait (OverflowError) et l'erreur était avalée en silence. Depuis la 2.23.2, le fichier « vivant » ne notait donc que le nombre de fils (« fils 2 »), jamais la mémoire. Les types sont maintenant déclarés : la mémoire, les objets GDI / USER et les poignées seront relevés toutes les 10 min. Non vérifié sur le poste au moment de la publication : à confirmer dans `blocages_interface.txt`.
+- **pypdf absent** (lecture des documents PDF officiels) : la bibliothèque est facultative et la lecture minimale prend le relais, comme avant. L'absence n'est plus comptée comme une erreur.
+- Démarrage de la 2.30.0 conforme :
+  - rétention appliquée (56 images de plus de 7 jours purgées, fiches gardées) ;
+  - 102 mesures de veille spectrale relues ;
+  - CAT et profil vérifiés, puis carte reprise en cours de route sur DDK6 à 13:49.
+
 # Version 2.30.0 (19/12/2026) — audit du 19/12, priorités 2 et 3 : ADRASEC, mesures à terre, Winlink, options APRS et SDR
 
 Cette version regroupe les actions de priorité 2 et 3 de l'audit, validées par F4NMK le 19/12. Les nouveautés marquées « non essayé sur le poste » n'ont été vérifiées que sur simulateur et dans l'autotest.
