@@ -8,6 +8,7 @@
   NAVTEX), veille de propagation, même tableau des stations et liste des prochains bulletins planifiés.
 """
 
+from wefax_station.core.errors import note_swallowed
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -118,8 +119,8 @@ class ReceptionPlanMixin:
                 btn.configure(text=f"🔒 {hold['station']} (forcé par opérateur)", bg="#b45309", fg="white")
             else:
                 btn.configure(text="Stations", bg=getattr(self, "_btn_stations_bg", "SystemButtonFace"), fg="black")
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.reception_plan:121", _exc)
         # Synchroniser le bouton ⟳ Auto avec l'état du choix de station
         if hasattr(self, "show_auto_button"):
             self.show_auto_button()

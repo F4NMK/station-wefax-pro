@@ -1,5 +1,6 @@
 """Arbitre de mode WEFAX / RTTY (bascules planifiées, protection anti-scission)."""
 
+from wefax_station.core.errors import note_swallowed
 import re
 import json
 import time
@@ -28,6 +29,7 @@ from wefax_station.weather.marine_translate import synopsis_paragraphs
 from wefax_station.weather.rtty_parse import parse_point_forecasts
 from wefax_station.weather import dossier as weather_dossier
 from wefax_station.weather.rtty_repair import readability_summary
+from wefax_station.hybrid.frequency_choice import FrequencyChoiceMixin
 from wefax_station.hybrid.planner import ScheduleSyncAndPlanner
 from wefax_station.hybrid.scheduler import (
     CATEGORIES,
@@ -57,7 +59,7 @@ def rtty_items_for_hint(scheduler):
     return probe.next_items(datetime.now(timezone.utc), n=6)
 
 
-class HybridModeArbiter:
+class HybridModeArbiter(FrequencyChoiceMixin):
     MODES = ("HYBRIDE", "WEFAX", "BULLETINS", "MANUEL", "RELECTURE")
     ACTIVITIES = (
         "ATTENTE",
@@ -69,6 +71,7 @@ class HybridModeArbiter:
         "TRANSITION",
         "DEGRADE",
         "ERREUR",
+        "APRS",  # 2.30.0 — veille APRS en VHF
     )
 
     def __init__(
@@ -161,8 +164,8 @@ class HybridModeArbiter:
             from wefax_station.storage.atomic import atomic_json
 
             atomic_json(self.received_path, {"schema": "bulletins-recus-1", "bulletins": self.received_bulletins})
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:165", _exc)
 
     def received_recent_labels(self, now=None):
         now = time.time() if now is None else now
@@ -191,12 +194,21 @@ class HybridModeArbiter:
     # ------------------------------------------------------------------ lecture en clair
     def zone_label(self):
         z = getattr(self.app, "zone_var", None)
-        return (z.get() if z is not None else "") or "votre secteur"
+        txt = (z.get() if z is not None else "") or ""
+        if not txt and hasattr(self.app, "adrasec_sector"):  # 2.29.0 — secteur délimité : son nom
+            try:
+                s = self.app.adrasec_sector()
+                txt = s.label() if s is not None else ""
+            except Exception:
+                txt = ""
+        return txt or "votre secteur"
 
     def _qth_zone(self):
         zone = self.app.analysis_zone() if hasattr(self.app, "analysis_zone") else None
         if zone is not None:
-            return (zone["lat"], zone["lon"]), int(zone["radius"]), zone["label"], zone
+            # 2.29.0 — secteur délimité : les distances se comptent jusqu'à son bord (weather/sectors.py)
+            qth = zone.get("sector") or (zone["lat"], zone["lon"])
+            return qth, int(zone["radius"]), zone["label"], zone
         try:
             qth = tuple(float(v) for v in self.plan.get("qth", DEFAULT_QTH))
         except (TypeError, ValueError):
@@ -320,7 +332,25 @@ class HybridModeArbiter:
     def operator_observation(self):
         """Formulaire « Observations locales » (Réglages › Opérateur), tel que saisi (service de l'interface)."""
         form = getattr(self.app, "operator_observation_form", None)
-        return form() if form is not None else {}
+        obs = form() if form is not None else {}
+        # 2.29.0 — relevé de la station météo de l'opérateur, s'il est plus récent que la saisie : il remplace
+        # pression, tendance, vent ; l'état de la mer (non mesuré) reste celui saisi
+        try:
+            ws = self.app.weather_station() if hasattr(self.app, "weather_station") else None
+            auto = ws.as_observation() if ws is not None else {}
+        except Exception:
+            auto = {}
+        if not auto:
+            return obs
+        from wefax_station.weather.nowcast import parse_operator_obs
+
+        t_form = (parse_operator_obs(obs) or {}).get("time") if obs else None
+        t_auto = parse_operator_obs(auto).get("time")
+        if t_form is not None and t_auto is not None and t_form > t_auto:
+            return obs
+        merged = dict(obs or {})
+        merged.update(auto)
+        return merged
 
     def recent_charts(self, hours=12, now=None):
         import json as _json
@@ -343,6 +373,7 @@ class HybridModeArbiter:
                             "station": j.get("station", "?"),
                             "label": j.get("programme") or j.get("programme_code") or "",
                             "rel": j.get("pixels_fiables_pct"),
+                            "lis": j.get("lisibilite_pct"),  # 2.29.0 — indice de lisibilité
                             "file": f.name,
                         }
                     )
@@ -355,8 +386,8 @@ class HybridModeArbiter:
         # de calcul : Tkinter n'accepte d'appels que depuis son propre fil
         try:
             self.outlook_ledger(self.workspace.operator_tag())
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:380", _exc)
         return {"zone": zone, "operator": self.operator_observation(), "dossier": self.build_dossier(),
                 "place": self._place_name(zone[2])}
 
@@ -498,19 +529,26 @@ class HybridModeArbiter:
             }.get(rel["grade"], "faible : informations à confirmer par une autre source")
 
         bar = "=" * 78
+        nowcast_block = self._nowcast_block(dossier)
+        extra = self._adrasec_sections(dossier, it, now_utc) if adrasec else {}
         L = [
             bar,
             (
-                f"BULLETIN MÉTÉO MARINE — CELLULE ORSEC / ADRASEC — {self.zone_label()}"
+                f"BULLETIN MÉTÉO — CELLULE ORSEC / ADRASEC — {self.zone_label()}"
                 if adrasec
                 else f"BULLETIN MÉTÉO MARINE — {self.zone_label()}"
             ),
             f"Établi le {now_utc:%d/%m/%Y à %H:%M} UTC par {op_call}",
             bar,
             "",
+            *extra.get("vigilance", []),
+            *extra.get("horizons", []),
+            *extra.get("land", []),
+            *extra.get("sectors", []),
+            "EN MER — bulletins marins reçus par radio" if adrasec else "",
             plain,
             "",
-            *self._nowcast_block(dossier),
+            *nowcast_block,
             "-" * 78,
             "CARTES MÉTÉO REÇUES (fac-similé radio)",
             (
@@ -547,6 +585,11 @@ class HybridModeArbiter:
         kind = "ADRASEC" if adrasec else "METEO"
         out_path = out_dir / f"BULLETIN_{kind}_{op_call}_{now_utc.strftime('%Y%m%d_%H%M%SZ')}.txt"
         out_path.write_text(report_text, encoding="utf-8")
+        if adrasec:
+            try:
+                self.last_winlink_message = self.write_winlink_message(out_path, report_text, last_chart)
+            except Exception as exc:
+                self.app.log_event(f"📮 Message Winlink non préparé : {exc!r}")
         self.app.show_weather_report(report_text)
         lvl = it["level"] if it and it["near"] else None
         self.app.log_event(
@@ -554,6 +597,81 @@ class HybridModeArbiter:
             + (f"{LEVELS[lvl][0]} {LEVELS[lvl][1]}" if lvl else "bulletin hors secteur")
         )
         return out_path
+
+    def _adrasec_sections(self, dossier, it, now):
+        """2.29.0 — rubriques ADRASEC (weather/adrasec.py) ; jamais d'exception (le rapport doit sortir)."""
+        from wefax_station.weather import adrasec as ad
+
+        out = {}
+        try:
+            vig = self.app.operator_vigilance() if hasattr(self.app, "operator_vigilance") else {}
+            out["vigilance"] = ad.vigilance_lines(vig)
+        except Exception as exc:
+            out["vigilance"] = [f"(vigilance non lue : {exc!r})", ""]
+        try:
+            out["horizons"] = ad.horizon_lines(it, getattr(self, "last_nowcast", None), now)
+        except Exception as exc:
+            out["horizons"] = [f"(synthèse par échéance indisponible : {exc!r})", ""]
+        qth, radius, _label, zone = self._qth_zone()
+        try:
+            ws = self.app.weather_station() if hasattr(self.app, "weather_station") else None
+            rows = None
+            if hasattr(self.app, "winlink_grib_rows"):
+                rows, _rec = self.app.winlink_grib_rows(tuple(qth), max(radius, 100), now=now)
+            out["land"] = ad.land_lines(ws.summary_line() if ws is not None else "", self.operator_observation(),
+                                        rows, getattr(self.app, "aprs_report_lines", lambda: [])(), now=now)
+        except Exception as exc:
+            out["land"] = [f"(rubrique « à terre » indisponible : {exc!r})", ""]
+        try:
+            from wefax_station.weather.sectors import sectors_by_part
+
+            parts = sectors_by_part(self.plan.get("secteurs") or [])
+            if len(parts) > 1 and dossier is not None and dossier.get("used"):
+                points = dossier["points"]
+                areas = parse_area_forecasts(dossier["areas_text"])
+                out["sectors"] = ad.sector_lines(points, areas, parts, int(self.plan.get("marge_km", 50)))
+        except Exception as exc:
+            out["sectors"] = [f"(lignes par secteur indisponibles : {exc!r})", ""]
+        return out
+
+    def write_winlink_message(self, report_path, report_text, chart_path=None):
+        """2.29.0 — message Winlink prêt : texte court + carte compacte (< 30 ko en HF, < 12 ko en VHF).
+
+        Fichiers dans « mes_bulletins/winlink » du jour. Rien n'est envoyé : l'opérateur joint ces fichiers dans
+        Winlink Express (ou les met dans la boîte d'envoi de Pat), puis se connecte comme d'habitude."""
+        from wefax_station.core.winlink_attach import compact_attachment
+        from wefax_station.weather import adrasec as ad
+
+        out_dir = Path(report_path).parent / "winlink"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stem = Path(report_path).stem
+        body = ad.message_body(report_text)
+        lvl = None
+        try:
+            lvl = (self.last_nowcast or {}).get("level")
+        except Exception:
+            lvl = None
+        subject = f"METEO {self.zone_label()} {datetime.now(timezone.utc):%d/%m %H%M}Z" + (f" {lvl}" if lvl else "")
+        txt_path = out_dir / f"{stem}_message.txt"
+        txt_path.write_text(f"Objet : {subject}\n\n{body}\n", encoding="utf-8")
+        att = {}
+        if chart_path and Path(chart_path).is_file():
+            for kind, limit in (("HF", ad.HF_ATTACH_MAX), ("VHF", ad.VHF_ATTACH_MAX)):
+                dst = out_dir / f"{stem}_carte_{kind.lower()}.png"
+                att[kind] = compact_attachment(chart_path, dst, limit)
+        size = len(body.encode("utf-8"))
+        hf, vhf = ad.transfer_estimate(size + (att.get("HF") or 0))
+        _hf2, vhf2 = ad.transfer_estimate(size + (att.get("VHF") or 0))
+        msg = {"subject": subject, "body": body, "text_file": str(txt_path), "bytes": size,
+               "attachments": {k: str(out_dir / f"{stem}_carte_{k.lower()}.png") for k, v in att.items() if v},
+               "attach_bytes": att, "minutes_hf": hf, "minutes_vhf": vhf2}
+        self.app.log_event(
+            f"📮 Message Winlink prêt ({txt_path.name}, {size / 1024:.1f} ko de texte"
+            + (f" + carte {att['HF'] / 1024:.0f} ko : ≈ {hf:.0f} min en HF" if att.get("HF") else f" : ≈ {hf:.0f} min en HF")
+            + (f" ; version VHF avec carte {att['VHF'] / 1024:.0f} ko : ≈ {vhf2:.0f} min" if att.get("VHF") else "")
+            + ")."
+        )
+        return msg
 
     def _nowcast_block(self, dossier=None):
         from wefax_station.weather.nowcast import nowcast_lines
@@ -625,8 +743,8 @@ class HybridModeArbiter:
         try:
             while not self.app.rx_audio_queue.empty():
                 self.app.rx_audio_queue.get_nowait()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:737", _exc)
         self.app.rx_sample_accumulator = np.zeros(0, dtype=np.float32)
         if hasattr(self.app, "clear_audio_gap"):
             self.app.clear_audio_gap()  # 2.26.2 — blocs retenus pendant une mesure de trou : périmés
@@ -655,8 +773,8 @@ class HybridModeArbiter:
             self.done_items.add(cur.key)
             try:
                 self._record_text_station_result(cur)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:767", _exc)
         self.app.log_event(f"🤖 AUTOMATISME [BULLETINS] {nxt.describe()} : choix automatique de la fréquence.")
         self.start_rtty_item(nxt, "Mode Bulletins : bulletin suivant")
 
@@ -966,8 +1084,8 @@ class HybridModeArbiter:
                             keep.append(s)
                     if keep:
                         candidates = keep
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:1078", _exc)
         else:
             candidates = list(RTTY_WEATHER_STATIONS)
 
@@ -999,8 +1117,8 @@ class HybridModeArbiter:
                 self.app.radio.set_wefax_frequency(st["freq"], apply_usb_offset=True)
                 self.app.sync_radio_view()
                 self.app.refresh_bulletins_view(scanning_station=st)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:1111", _exc)
             self.app.call_later(1450, lambda s=st: _measure(s, []))
 
         def _measure(st, samples):
@@ -1122,8 +1240,8 @@ class HybridModeArbiter:
         if hasattr(self.app, "show_teleprinter"):
             try:
                 self.app.show_teleprinter(True, st, self.current_item)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:1234", _exc)
         self.app.log_event(
             f"📠 [Mode RTTY Actif] {reason} -> Poste accordé sur {st['id']} ({st['freq']:.1f} kHz | "
             f"{st['baud']:.0f} Bd / shift {st['shift_hz']:.0f} Hz)."
@@ -1154,8 +1272,8 @@ class HybridModeArbiter:
         if hasattr(self.app, "show_teleprinter"):
             try:
                 self.app.show_teleprinter(False)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:1266", _exc)
         self.last_transition_mono = time.monotonic()
         self.disarm_base_periodic_scan_timers()
         self.app.current_snr_db = 0.0
@@ -1231,8 +1349,8 @@ class HybridModeArbiter:
             from wefax_station.storage.atomic import atomic_json
 
             atomic_json(self.plan_path, self.plan)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:1343", _exc)
         self.app.log_event(
             "🗓️ Plan de réception enregistré : "
             + ", ".join(CATEGORIES[c].split(" (")[0] for c in self.plan["categories"])
@@ -1397,6 +1515,9 @@ class HybridModeArbiter:
 
     # ------------------------------------------------------------------ décision
     def evaluate_hybrid_schedule(self, initial_launch: bool = False):
+        if getattr(self.app, "aprs_session_active", False):  # 2.30.0 — veille APRS en VHF : rien ne bouge
+            self.current_activity = "APRS"
+            return
         if getattr(self.app, "carrier_scan_active", False):
             if (
                 not self.veille_active
@@ -1443,8 +1564,8 @@ class HybridModeArbiter:
             self.last_chart_mono = mono
         try:
             self._observe_programme(now, chart_drawing)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:1558", _exc)
 
         if self.requested_mode == "BULLETINS":
             self.current_activity = "RECEPTION_RTTY"
@@ -1944,93 +2065,6 @@ class HybridModeArbiter:
             self.app.log_event(f"ℹ️ [STATIONS TEXTE] {name} : créneau sans texte ({health.status_text(key)}).")
         return res
 
-    def best_family_station(self, fam, now_ts=None):
-        """2.9.2 — meilleure fréquence d'une famille WEFAX : mesure de propagation (≤ 30 min) ET spectre du
-        poste (≤ 5 min). Une observation spectrale plus récente que la mesure retenue, ou une mesure qui
-        n'a pas reconnu d'émission, cède la place à la station vue forte sur le spectre. Le 19/11 à 06:33,
-        au retour du RTTY, le poste est allé sur DDK6 (ancienne mesure) alors que DDK3 était fort."""
-        ids = [s["id"] for s in WEFAX_STATIONS if s.get("family") == fam]
-        best = self.prop.best(ids, max_age_s=1800)
-        reason = f"mesure de propagation ({best})" if best else ""
-        hint = None
-        if hasattr(self.app, "spectral_best"):
-            try:
-                hint = self.app.spectral_best(ids)
-            except Exception:
-                hint = None
-        if hint is not None and self._forecast_closed(hint[0]):
-            # 2.27.11 — le 13/12 à 18:01, DDK6 (13 882,5 kHz) « vu net » sur le spectre (pic de bruit, +14) alors
-            # que la prévision le donnait fermé (probabilité 0) : le poste y est retourné après un bulletin RTTY
-            hint = None
-        if hint is not None:
-            sid, r = hint
-            e = self.prop.get(best) if best else None
-            if e is None or not e.active or float(r.get("ts", 0)) >= float(e.measured or 0) or sid == best:
-                if sid != best:
-                    reason = f"{sid} vu fort sur le spectre ({r.get('label', '')}, {r.get('contrast', 0):+.0f}) " + (
-                        f"plus récemment que la mesure de {best}" if best else ""
-                    )
-                best = sid
-        e = self.prop.get(best) if best else None
-        if hint is None and (e is None or not e.active):
-            # 2.10.0 — aucune émission reconnue dans la famille : la mesure la plus récente n'est pas un
-            # critère (le 19/11 à 20:01 UTC, retour sur DDK6 13 882,5 kHz, fréquence de jour, parce que
-            # c'était la dernière mesurée). On prend la fréquence adaptée à l'heure (jour / nuit).
-            suited = self.suited_family_station(ids, now_ts=now_ts)
-            if suited and suited != best:
-                reason = f"{suited} : aucune émission reconnue récemment, " + (
-                    getattr(self, "last_history_reason", "") or "fréquence adaptée à l'heure"
-                )
-                best = suited
-        st = next((s for s in WEFAX_STATIONS if s["id"] == best), None) if best else None
-        self.last_family_choice_reason = reason.strip()
-        return st
-
-    SPECTRAL_MIN_P_OPEN = 0.05
-
-    def _forecast_closed(self, sid, now=None):
-        """Fréquence que la prévision de propagation donne fermée (probabilité d'ouverture < 5 %), ou False sans
-        prévision. Sert à écarter un pic de bruit vu sur le spectre, pas à interdire une fréquence entendue."""
-        try:
-            from wefax_station.propagation.advisor import current
-
-            adv = current()
-            st = next((s for s in WEFAX_STATIONS if s["id"] == sid), None)
-            fc = adv.forecast(st, now) if (adv is not None and st is not None) else None
-        except Exception:
-            return False
-        if fc is None or float(fc.get("p_open", 1.0)) >= self.SPECTRAL_MIN_P_OPEN:
-            return False
-        # l'observation l'emporte sur le modèle : le 13/12 au soir, DDK3 (7 880 kHz) prévu fermé (MUF 5,0 MHz)
-        # portait à +38 sur le spectre et a donné 17 à 23 dB de SNR
-        return not self.observed_open(sid)
-
-    OBSERVED_OPEN_S = 3600
-
-    def observed_open(self, sid, max_age_s=None, charts=False):
-        """2.27.13 — station réellement entendue dans l'heure : porteuse « forte » (+20) sur la veille spectrale,
-        émission WEFAX reconnue par un scan, ou (charts=True) carte reçue à 50 % de pixels fiables au moins.
-        La prévision de propagation peut se tromper d'une bande entière (13/12 au soir : « MUF 5,0 MHz » alors que
-        7 880 kHz portait) ; ce qui a été entendu prime."""
-        max_age_s = self.OBSERVED_OPEN_S if max_age_s is None else max_age_s
-        try:
-            peak = self.app.spectral_peak(sid, max_age_s=max_age_s) if hasattr(self.app, "spectral_peak") else None
-        except Exception:
-            peak = None
-        if peak is not None and peak >= 20.0:
-            return True
-        e = self.prop.get(sid) if getattr(self, "prop", None) is not None else None
-        if e is not None and e.active and e.age_s() <= max_age_s:
-            return True
-        if charts:
-            try:
-                for c in self.recent_charts(hours=max_age_s / 3600.0):
-                    if c.get("station") == sid and float(c.get("rel") or 0) >= 50.0:
-                        return True
-            except Exception:
-                pass
-        return False
-
     def _chart_reliable_pct(self):
         """2.11.0 — % de lignes fiables de la carte en cours (None avant 2 min de tracé)."""
         app = self.app
@@ -2052,92 +2086,9 @@ class HybridModeArbiter:
             h = self._reception_history = ReceptionHistory(root)
         try:
             h.reload()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:2167", _exc)
         return h
-
-    def suited_family_station(self, ids, now_ts=None):
-        """Station de la famille la mieux adaptée à l'heure UTC.
-
-        2.15.3 — d'abord l'historique des cartes de l'opérateur à cette heure (core/reception_history), s'il
-        départage nettement les fréquences ; sinon période JOUR / NUIT et bonus de propagation généraux."""
-        from datetime import datetime, timezone
-
-        when = datetime.fromtimestamp(now_ts, timezone.utc) if now_ts else datetime.now(timezone.utc)
-        self.last_history_reason = ""
-        try:
-            sid, why = self.reception_history().advice(ids, when.hour + when.minute / 60.0, now=when)
-        except Exception:
-            sid, why = None, ""
-        if sid is not None:
-            self.last_history_reason = why
-            return sid
-        # 2.26.0 — prévision de propagation (position, saison, heure, cycle solaire, ionosondes), évaluée au
-        # milieu de la prochaine carte si elle commence dans les 30 min : on se cale pour la carte, pas pour
-        # l'instant présent (au crépuscule, la bonne fréquence change en cours de route)
-        pick = self.forecast_pick(ids, when)
-        if pick is not None:
-            sid, why = pick
-            self.last_history_reason = why
-            return sid
-        is_day = 7 <= when.hour <= 17
-        current = getattr(self, "wefax_return_freq_khz", None)
-
-        def score(st):
-            period = str(st.get("period", "")).upper()
-            fits = ("JOUR" in period) if is_day else ("NUIT" in period)
-            e = self.prop.get(st["id"])
-            q = e.quality if (e is not None and e.age_s() <= 1800) else 0
-            return (
-                not self._forecast_closed(st["id"], when),  # 2.27.11 : jamais une fréquence prévue fermée
-                fits,
-                WeatherReliabilityEstimator.propagation_bonus_db(st["freq"], when.hour),
-                q,
-                current is not None and abs(float(st["freq"]) - float(current)) < 1.0,
-            )
-
-        cands = [s for s in WEFAX_STATIONS if s["id"] in ids]
-        return max(cands, key=score)["id"] if cands else None
-
-    def forecast_time(self, ids, when):
-        """Instant pour lequel choisir la fréquence : milieu de la prochaine carte de la famille si elle commence
-        dans les 30 min, sinon `when`."""
-        from datetime import timedelta
-
-        try:
-            from wefax_station.core.schedules import upcoming_charts
-
-            fam = next((s.get("family") for s in WEFAX_STATIONS if s["id"] in ids), None)
-            slots = self.effective_slots(fam) if fam else []
-            nxt = upcoming_charts(slots, when, horizon_min=30, n=1) if slots else []
-            if nxt:
-                return nxt[0][0] + timedelta(minutes=10)
-        except Exception:
-            pass
-        return when
-
-    def forecast_pick(self, ids, when=None, margin_db=3.0):
-        """(id, raison) d'après la prévision de propagation si elle départage nettement les stations, sinon None."""
-        from datetime import datetime, timezone
-
-        try:
-            from wefax_station.propagation.advisor import current
-
-            adv = current()
-            if adv is None:
-                return None
-            now = datetime.now(timezone.utc)
-            when = when or now
-            t = self.forecast_time(ids, when)
-            stations = [s for s in list(WEFAX_STATIONS) + list(RTTY_WEATHER_STATIONS) if s["id"] in ids]
-            d = adv.decisive(stations, t, now=now, margin_db=margin_db)
-        except Exception:
-            return None
-        if d is None:
-            return None
-        st, fc = d
-        at = "" if abs((t - when).total_seconds()) < 300 else f" pour {t:%H:%M} UTC"
-        return st["id"], f"prévision de propagation{at} : {adv.describe(fc)}"
 
     def best_wefax_return(self):
         fam_st = get_wefax_station_by_freq(self.wefax_return_freq_khz)
@@ -2162,8 +2113,8 @@ class HybridModeArbiter:
                     source="réception",
                 )
                 self.prop.save()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:2277", _exc)
         # 2.9.0 — le bulletin est archivé dans switch_to_wefax_pipeline : on garde son créneau sous la main
         self._ending_item = self.current_item
         self.current_item = None
@@ -2267,8 +2218,8 @@ class HybridModeArbiter:
             if cb:
                 try:
                     cb()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("hybrid.arbiter:2382", _exc)
 
     def manual_hold_active(self, mono=None):
         h = getattr(self, "operator_choice", None)
@@ -2332,8 +2283,8 @@ class HybridModeArbiter:
             })
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(data[-300:], ensure_ascii=False, indent=0), encoding="utf-8")
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:2447", _exc)
 
     TARGET_SLOT_SOON_MIN = 10
 
@@ -2365,29 +2316,6 @@ class HybridModeArbiter:
         )
         return st
 
-    def quiet_scan_choice(self, ids):
-        """2.15.9 — contrôle de fréquences sans aucune émission reconnue (porteuse coupée entre deux cartes) :
-        fréquence à garder pour la carte suivante. Ordre : station de la dernière carte reçue dans cette famille
-        (moins de 1 h 30), puis historique / jour-nuit (suited_family_station). Avant : la mesure de bruit la plus
-        haute décidait, au hasard des parasites — le 29/11 à 21:55 et le 30/11 à 04:28 le poste est parti sur
-        DDK3 (7 880 kHz) en pleine nuit, et les analyses de 22:00 et 04:30 sur DDH3 ont été manquées.
-        Renvoie (id, raison) ou (None, "")."""
-        ids = list(ids)
-        if not ids:
-            return None, ""
-        last = getattr(self, "last_chart_station", None)
-        if last and last[0] in ids and time.monotonic() - last[1] < self.LAST_CHART_KEEP_S:
-            return last[0], f"dernière carte reçue sur {last[0]}"
-        try:
-            sid = self.suited_family_station(ids)
-        except Exception:
-            sid = None
-        if sid in ids:
-            why = getattr(self, "last_history_reason", "") or "fréquence adaptée à l'heure"
-            return sid, why
-        return None, ""
-
-    # ------------------------------------------------------------------ 2.15.6 : mesure rapide d'une fréquence
     def order_ids_by_band(self, ids, start_khz=None):
         """Identifiants de stations (WEFAX ou RTTY) remis dans l'ordre « une bande après l'autre »."""
         from wefax_station.core.band_order import order_by_band
@@ -2407,8 +2335,8 @@ class HybridModeArbiter:
         try:
             self.app.set_busy_state(True, f"{label} : mesure de {sid} ({st['freq']:.1f} kHz)")
             self.app.radio.set_wefax_frequency(st["freq"], apply_usb_offset=True)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.arbiter:2522", _exc)
 
         def measure(samples):
             try:
@@ -2421,8 +2349,8 @@ class HybridModeArbiter:
                             ring, self.app.audio_fs, center_hz=st["center_hz"], shift_hz=st["shift_hz"]
                         )
                     )
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:2536", _exc)
             if len(samples) < 2:
                 self.app.call_later(700, lambda: measure(samples))
                 return
@@ -2485,14 +2413,14 @@ class HybridModeArbiter:
             try:
                 self.app.radio.set_wefax_frequency(origin_freq, apply_usb_offset=True)
                 self.app.sync_radio_view()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:2600", _exc)
             self.prop.save()
             self.flush_audio_backlogs()
             try:
                 self.app.dsp.reset_filter_states()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:2606", _exc)
             self.veille_active = False
             self.app.carrier_scan_active = False
             self.app.set_busy_state(False)
@@ -2621,6 +2549,6 @@ class HybridModeArbiter:
         if hasattr(self.app, "refresh_sector_outlook"):
             try:
                 self.app.call_later(60000, lambda: self.app.refresh_sector_outlook(force=True))
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:2736", _exc)
         return orig_path, trad_path

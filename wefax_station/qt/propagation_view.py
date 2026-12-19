@@ -185,6 +185,11 @@ class PropagationDialog(QDialog):
 
             root = getattr(getattr(self.station, "hybrid_arbiter", None), "workspace", None)
             sc = scorecard(root.root_dir / "configuration" / "propagation_bilan.json") if root is not None else ""
+            from wefax_station.propagation.advisor import current
+
+            cal = getattr(current(), "calibration", None)
+            if cal is not None and cal.summary():
+                sc = (sc + " " if sc else "") + cal.summary()
         except Exception:
             sc = ""
         if sc:

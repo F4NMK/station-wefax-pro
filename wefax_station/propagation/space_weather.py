@@ -13,6 +13,7 @@ par mois), Kp supposé calme (2), pas de correction par les ionosondes. Le derni
 
 from __future__ import annotations
 
+from wefax_station.core.errors import note_swallowed
 import json
 import math
 import time
@@ -238,5 +239,5 @@ class SpaceWeather:
             tmp = self.cache_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.cache_path)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("propagation.space_weather:241", _exc)

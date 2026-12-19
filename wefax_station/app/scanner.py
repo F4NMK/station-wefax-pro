@@ -8,6 +8,7 @@ Séquence : _trigger_carrier_scan → _start_scan → [_scan_next → (thread) Q
 (INTERFACE.md, section 2).
 """
 
+from wefax_station.core.errors import note_swallowed
 import queue
 import threading
 import time
@@ -112,8 +113,8 @@ class ScannerMixin:
                     st = arb._rtty_station(sid)
                     if st is not None:
                         cands.append(dict(st, _quick="RTTY"))
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.scanner:115", _exc)
         start = float(getattr(self.radio, "actual_freq_khz", 0.0) or 0.0)
         return order_by_band(cands, lambda s: s["freq"], start)
 
@@ -396,10 +397,14 @@ class ScannerMixin:
             charts = arb.recent_charts(hours=self.HISTORY_HOURS, now=now)
         except Exception:
             return None
+        # 2.29.0 — indice de lisibilité quand toutes les cartes comparées l'ont (ce que voit l'œil), sinon % de
+        # pixels fiables (cartes reçues avant la 2.29.0)
+        use_lis = all(c.get("lis") is not None for c in charts if c.get("rel") is not None)
+        key, unit = ("lis", "de lisibilité") if use_lis else ("rel", "de pixels fiables")
         by_station = {}
         for c in charts:
-            if c.get("rel") is not None:
-                by_station.setdefault(c.get("station"), []).append(float(c["rel"]))
+            if c.get(key) is not None:
+                by_station.setdefault(c.get("station"), []).append(float(c[key]))
         if not by_station:
             return None
         q = {sid: float(np.median(v)) for sid, v in by_station.items()}
@@ -423,12 +428,12 @@ class ScannerMixin:
         if q_best is None:
             if qt < self.HISTORY_ALONE_MIN:
                 return None
-            why = (f"{n} carte(s) reçue(s) sur {top[1]['id']} en {self._hours_label()} à {qt:.0f} % de pixels "
-                   f"fiables, aucune sur {best[1]['id']} (écoute de 5 s seulement)")
+            why = (f"{n} carte(s) reçue(s) sur {top[1]['id']} en {self._hours_label()} à {qt:.0f} % {unit}, "
+                   f"aucune sur {best[1]['id']} (écoute de 5 s seulement)")
         else:
             if qt < q_best + self.HISTORY_MARGIN:
                 return None
-            why = (f"cartes des dernières {self._hours_label()} : {top[1]['id']} {qt:.0f} % de pixels fiables "
+            why = (f"cartes des dernières {self._hours_label()} : {top[1]['id']} {qt:.0f} % {unit} "
                    f"contre {q_best:.0f} % sur {best[1]['id']} (l'écoute de 5 s ne départage pas un signal qui fade)")
         return top, why
 
@@ -501,8 +506,8 @@ class ScannerMixin:
             try:
                 if arb is not None and arb.observed_open(s["id"], charts=True):
                     return True
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.scanner:508", _exc)
             if p_open.get(s["id"], 1.0) < RELIEF_MIN_P_OPEN:
                 return False  # prévue fermée
             # très en dessous de la fréquence d'origine (DDH3 en plein jour : absorption de la couche D)
@@ -651,8 +656,8 @@ class ScannerMixin:
         if _arb is not None:
             try:
                 _arb.prop.save()  # 2.15.6 : mesures RTTY faites pendant le scan
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.scanner:658", _exc)
         ranks = getattr(self, "_scan_signal_ranks", {})
         best = max(eligible, key=lambda r: (ranks.get(r[1]["id"], 0), r[0])) if eligible else None
         # 2.9.1 — aucune modulation WEFAX reconnue nulle part (rang < 2 : au mieux une porteuse fixe à 1900 Hz) :
@@ -684,8 +689,8 @@ class ScannerMixin:
         if arb is not None and len(fams) == 1 and hasattr(arb, "note_family_scan"):
             try:
                 arb.note_family_scan(fams.pop(), ranks.get(best[1]["id"], 0) if best else 0)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.scanner:691", _exc)
         # 2.15.9 — aucune émission reconnue nulle part (rang 0) : la mesure de bruit ne dit rien de la carte
         # suivante ; on garde la fréquence de la dernière carte, sinon l'historique ou la règle jour / nuit.
         if arb is not None and eligible and (best is None or ranks.get(best[1]["id"], 0) == 0):

@@ -41,7 +41,7 @@ ASCII_RX_PROFILE = (
     ("Notch auto OFF", "BC00;"),
 )
 
-LEGACY_MODES = {"USB": 0x01, "DIG": 0x0A}
+LEGACY_MODES = {"USB": 0x01, "DIG": 0x0A, "FM": 0x08}  # 2.30.0 — FM : veille APRS (FT-817/818/857/897)
 TX_FORBIDDEN_ASCII = ("TX", "MX", "AC", "KY", "KS", "PS0", "VX", "BI")  # émission, MOX, tuner, manipulateur,
 #                                                                      arrêt, VOX, break-in
 # 2.21.2 — liste blanche : seules les commandes de réception utilisées par le programme partent vers le poste

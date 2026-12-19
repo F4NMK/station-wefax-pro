@@ -46,24 +46,20 @@ def qt_available():
     return bool(PySide6.__name__)
 
 
-def wanted_ui(default, argv=None):
-    """Interface à ouvrir pour un lanceur dont l'interface propre est `default`."""
+def wanted_ui(default=None, argv=None):
+    """Interface à ouvrir. 2.30.0 — audit du 19/12 : l'interface Qt est la seule proposée et maintenue ; elle
+    s'ouvre toujours (PySide6 absent : message d'installation clair, plus de bascule silencieuse vers Tkinter).
+    « --tk » ouvre encore l'interface Tkinter historique, non maintenue (secours et banc d'essai de l'autotest) ;
+    l'ancien choix enregistré « tk » est ignoré."""
     argv = sys.argv if argv is None else argv
-    if "--tk" in argv:
-        return "tk"
-    if "--qt" in argv:
-        return "qt" if qt_available() else "tk"
-    ui = read_ui_choice() or default
-    if ui == "qt" and not qt_available():
-        return "tk"
-    return ui
+    return "tk" if "--tk" in argv else "qt"
 
 
 def main():
-    """Lanceur Tkinter (launch.bat) : ouvre l'interface choisie par défaut."""
-    if wanted_ui("tk") == "qt":
-        return run_qt()
-    return run_tk()
+    """Lanceur historique (station_wefax_pro.py) : ouvre l'interface Qt, comme station_wefax_pro_qt.py."""
+    if wanted_ui() == "tk":
+        return run_tk()
+    return run_qt()
 
 
 def _crash_trace(name):

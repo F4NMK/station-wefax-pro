@@ -116,6 +116,8 @@ def can_update_now(station) -> tuple:
             return False, "bulletin texte en cours"
     if getattr(s, "winlink_session_active", False):
         return False, "session Winlink ouverte"
+    if getattr(s, "aprs_session_active", False):
+        return False, "veille APRS en cours"
     if getattr(s, "carrier_scan_active", False) or getattr(s, "connection_busy", False):
         return False, "scan ou connexion en cours"
     rec = getattr(s, "audio_recorder", None)

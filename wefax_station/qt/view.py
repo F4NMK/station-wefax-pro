@@ -7,6 +7,7 @@ sources officielles, géométrie, aide, diagnostics) : qt/app.py, dialogs.py, se
 winlink.py. Les services ci-dessous les tiennent à jour.
 """
 
+from wefax_station.core.errors import note_swallowed
 import itertools
 import os
 from datetime import datetime, timezone
@@ -148,6 +149,13 @@ class QtViewMixin:
         if not devices or name in devices:
             self._qt_audio_choice = name
 
+    def operator_vigilance(self):
+        """2.29.0 — vigilance officielle recopiée par l'opérateur (Réglages › Opérateur), ou {}."""
+        v = dict(self.__dict__.get("_qt_vigilance") or {})
+        if not v.get("couleur") or v.get("couleur", "").startswith("Non"):
+            return {}
+        return v
+
     def operator_observation_form(self):
         """Formulaire « Observations locales » (Réglages › Opérateur), tel que saisi."""
         obs = self.__dict__.get("_qt_obs") or {}
@@ -188,8 +196,8 @@ class QtViewMixin:
         if w is not None:
             try:
                 w.save_ui_prefs()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("qt.view:198", _exc)
         if not getattr(self, "closing", False):
             self.close_station("mise a jour")
         QApplication.exit(int(code))
@@ -197,9 +205,9 @@ class QtViewMixin:
     def show_alert_banner(self, text, notify=False):
         """2.28.0 — bandeau rouge persistant (None : l'efface)."""
         w = getattr(self, "window", None)
-        if w is None or self.headless:
+        if w is None:
             return
-        w.show_alert_banner(text, notify=notify)
+        w.show_alert_banner(text, notify=notify and not self.headless)
 
     def show_audio_source(self, text):
         self.window.lbl_audio.setText(str(text))
@@ -284,8 +292,8 @@ class QtViewMixin:
                              + "\n(Réception › Prévision de propagation)")
                     self._prop_tip = cache
                 tip = cache[2]
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("qt.view:294", _exc)
         self.window.lbl_daynight.setText(text)
         self.window.lbl_daynight.setToolTip(tip)
         self._sync_ui_from_hardware()

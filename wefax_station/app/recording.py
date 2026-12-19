@@ -3,6 +3,7 @@
 Le moteur (enregistreur, relecture dans la chaîne de décodage) est dans app/audio_recording.py.
 """
 
+from wefax_station.core.errors import note_swallowed
 from tkinter import filedialog
 import tkinter as tk
 
@@ -37,8 +38,8 @@ class RecordingMixin:
                     "BOUTON COMMUTATEUR : enregistre l'audio brut reçu (WAV) pour le rejouer "
                     "et analyser une réception difficile.",
                 )
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.recording:40", _exc)
         try:
             menubar = self.root.nametowidget(self.root.cget("menu"))
             menu = tk.Menu(menubar, tearoff=False, bg=UITheme.BG_PANEL, fg=UITheme.TEXT_PRIMARY)

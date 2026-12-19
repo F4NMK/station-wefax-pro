@@ -1,3 +1,40 @@
+# Version 2.30.0 (19/12/2026) — audit du 19/12, priorités 2 et 3 : ADRASEC, mesures à terre, Winlink, options APRS et SDR
+
+Cette version regroupe les actions de priorité 2 et 3 de l'audit, validées par F4NMK le 19/12. Les nouveautés marquées « non essayé sur le poste » n'ont été vérifiées que sur simulateur et dans l'autotest.
+
+**Bulletin ADRASEC et prévision du secteur**
+- **Secteur à couvrir** (Réglages › Plan de réception) : un ou plusieurs départements, une zone tracée (sommets « lat, lon ; … ») ou un fichier GeoJSON. Les distances se comptent jusqu'au bord du secteur, et la marge (50 km par défaut) remplace le cercle de 500 km. Le secteur délimité prime sur la case placée sur une carte. Les contours des départements viennent d'IGN Admin Express, sous Licence ouverte (`assets/departements.json`, simplifiés à environ 1 km).
+- **Rapport ADRASEC** :
+  - la vigilance officielle recopiée par l'opérateur (Réglages › Opérateur), distincte des repères calculés ;
+  - une synthèse par échéance : 0-6 h avec l'indice de fiabilité, 6-24 h, 1 à 3 jours ;
+  - une rubrique « À terre » ;
+  - une ligne par secteur quand il y en a plusieurs ;
+  - puis la mer.
+- **Station météo de l'opérateur** (non essayé sur le poste) : Cumulus / CumulusMX (realtime.txt), Weather Display (clientraw.txt) ou JSON, lus sur le réseau local toutes les 10 min. La tendance de pression sur 3 h est calculée par la station. Le relevé remplace la saisie quand il est plus récent ; l'état de la mer saisi reste. L'ordre des champs Cumulus est à vérifier avec le bouton « Essayer ».
+- **GRIB « terre »** : la demande Saildocs a une case « terre » (GUST, RAIN, AIRTMP, CAPE). Le résultat donne les rafales, la pluie (mm/h), la température et le risque d'orage d'après le CAPE. Les codes GRIB lus (180, 59, 11, 157) sont à confirmer sur un premier fichier réel.
+- **Message Winlink prêt** (dossier `mes_bulletins/winlink`) : le texte sans la technique, et la dernière carte en PNG noir et blanc. Elle pèse 25 à 28 ko à 1 000 px pour la HF (contre 113 ko en médiane pour les copies `_winlink.png`) et moins de 12 ko pour une passerelle VHF en paquet 1 200 bauds. La fenêtre Bulletins › Message Winlink permet de copier l'objet et le texte et d'enregistrer les destinataires. Rien n'est envoyé par la station.
+
+**Qualité des cartes et choix de fréquence**
+- **Prévision de propagation étalonnée** sur `propagation_bilan.json`. Par fréquence et par tranche de 2 h, la part de cartes bonnes (≥ 50 %) corrige la probabilité d'ouverture du modèle, d'autant plus fort qu'il y a de cartes (2 cartes : poids 1/3). Exemple : DDK3, prévue « fermée » le 13/12 au soir et reçue à 56 et 63 %, devient « incertaine ». La fenêtre de prévision affiche l'étalonnage.
+- **Indice de lisibilité** : c'est le % de pixels fiables, diminué selon les points isolés et le fond grisé. Il a été étalonné sur 40 cartes du 10 au 12/12 : les cartes de jour nettes ne perdent rien, les cartes de nuit sur 3 855 kHz perdent de 10 à 20 points. Il est enregistré dans la fiche de chaque carte et affiché dans l'historique. Dans l'historique, l'avis de l'opérateur (lisible / moyenne / illisible) étalonne l'indice dès 8 avis. Le choix entre fréquences sœurs d'après les cartes des 2 h 30 précédentes utilise cet indice quand toutes les cartes comparées l'ont.
+- **Traduction RTTY** : nœuds, « environ », grains de force N, visibilités très réduites, eaux voisines, hauteur significative des vagues, directions variables, parties de mer. Ces mots restaient en anglais dans FQMM79 du 13/12. « de force 10 (tempête) grains » devient « des grains de force 10 (tempête) ».
+- **Même bulletin reçu plusieurs fois** : les échéances perdues dans une réception sont reprises d'une autre (même en-tête OMM), et le bulletin affiche une seule ligne « reçu 4 fois ».
+- **Essai A/B du réducteur de bruit du poste** (menu Réception, 2 min entre deux cartes ; non essayé sur le poste). Il compare 6 périodes de 20 s avec le NR arrêté puis en marche ; le NR est remis à l'arrêt à la fin. Une fiche d'aide « Réception de nuit sur 80 m » l'accompagne.
+
+**Options (non essayées sur le poste)**
+- **Veille APRS en VHF** pendant les silences du programme. Elle est proposée seulement si le poste reçoit HF et VHF (table des modèles : IC-705, IC-7100, FT-991A, FT-817/818…) et si une antenne VHF est déclarée. La séance dure 20 min au plus, quand la prochaine carte et le prochain bulletin sont à plus de 35 min. Le poste passe en FM sur 144,800 MHz, puis revient sur sa fréquence HF en USB-D. L'automatisme est suspendu pendant la séance, et une carte en cours n'est jamais interrompue. Un essai de 10 min est disponible dans le menu Réception. Les relevés entendus entrent dans « À terre ».
+- **Second récepteur SDR** (Réglages › Radio). Le logiciel (SDR++, SDR#, GQRX) envoie l'audio vers un câble virtuel ; la commande rigctl est facultative et l'émission y est refusée.
+  - Rôle « sœur » : une autre fréquence de la famille pendant chaque carte, avec 90 s d'avance pour le START et le phasage. La copie est décodée à la fin de la carte et fusionnée avec celle du poste ; le SDR n'est jamais déplacé pendant une carte.
+  - Rôle « APRS » : veille VHF continue.
+
+**Code et robustesse**
+- **Erreurs avalées comptées** : 141 blocs `except Exception: pass` appellent désormais `note_swallowed`. Le compte par endroit apparaît dans la fenêtre Diagnostics et au journal à la fermeture, et la première occurrence est écrite dans le journal technique. La réception n'est pas changée.
+- **Choix de fréquence** sorti de `arbiter.py` vers `hybrid/frequency_choice.py` (classe de base de l'arbitre, comportement inchangé).
+- **Interface Qt seule** : les lanceurs et le .exe ouvrent toujours Qt, et le menu « Interface au démarrage » est retiré. `--tk` ouvre encore l'interface Tkinter historique (outils de pointage sur la carte, banc d'essai de l'autotest), qui ne reçoit plus de nouvelles fonctions.
+- `deps.py` : un serveur de son injoignable (PortAudioError) ne fait plus planter le démarrage. Le contrôle GitHub de la 2.28.0 l'a révélé ; la CI démarre maintenant une carte son virtuelle (PulseAudio).
+- Aides : 8 nouvelles rubriques F1 (ADRASEC, message Winlink, station météo, APRS, second récepteur, lisibilité, réception de nuit, mise à jour) et la conservation des données corrigée. Guide illustré : nouvelles sections 8 (ADRASEC) et 9 (options), en français et en anglais. README réécrit.
+- Autotest : test_v2290 (17 vérifications) et test_v2300 (9 vérifications). Autotest complet : 453 sur 454 vérifications conformes ; le contrat d'interface manquait les deux nouveaux modules de logique, c'est corrigé et revérifié (76 sur 76 sur les tests concernés). Essai Qt : 22 fonctions sur 22 ; tests rapides : 16 sur 16 ; découpage : 113 fichiers de logique, aucun écart.
+
 # Version 2.28.0 (19/12/2026) — audit du 19/12, priorité 1 : rien ne se perd sans le savoir
 
 Audit complet du 19/12 (fonctionnement réel du 12 au 19/12 chez F4NMK). Six corrections de priorité 1 et un nettoyage du dépôt.

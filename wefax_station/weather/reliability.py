@@ -1,5 +1,6 @@
 """Indices de qualité / fiabilité estimés (WEFAX image et RTTY texte)."""
 
+from wefax_station.core.errors import note_swallowed
 from datetime import datetime, timezone
 import numpy as np
 
@@ -42,8 +43,8 @@ class WeatherReliabilityEstimator:
             v = adv.bonus_db(freq_khz, utc_hour, WEFAX_STATIONS + RTTY_WEATHER_STATIONS) if adv is not None else None
             if v is not None:
                 return float(v)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("weather.reliability:45", _exc)
         h = datetime.now(timezone.utc).hour if utc_hour is None else int(utc_hour)
         is_day = 7 <= h <= 17
         f = float(freq_khz)
@@ -143,8 +144,8 @@ class WeatherReliabilityEstimator:
         pct = float(max(0.0, min(100.0, 100.0 * (1.0 - (sigma - 2.5) / 14.0))))
         try:
             app._image_quality_cache = (key, pct)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("weather.reliability:146", _exc)
         return pct
 
     @staticmethod

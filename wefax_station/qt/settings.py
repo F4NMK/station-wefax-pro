@@ -193,8 +193,104 @@ class SettingsDialog(QDialog):
         form.addRow("Carte Internet (consultation) :", row)
         v.addLayout(form)
         lay.addWidget(box)
+        lay.addWidget(self._second_rx_box())
         lay.addStretch(1)
         return page
+
+    # ------------------------------------------------------------------ second récepteur SDR (2.30.0)
+    def _second_rx_box(self):
+        from wefax_station.radio.second_rx import ROLES
+
+        s = self.station
+        rx = s.second_receiver()
+        c = rx.cfg
+        box = QGroupBox("Second récepteur (SDR, option) : deuxième copie des cartes ou veille APRS")
+        form = QFormLayout(box)
+        self.k_rx2 = QCheckBox("Utiliser un second récepteur")
+        self.k_rx2.setChecked(bool(c.get("active")))
+        form.addRow(self.k_rx2)
+        self.c_rx2_role = QComboBox()
+        for key, label in ROLES.items():
+            self.c_rx2_role.addItem(label, key)
+        self.c_rx2_role.setCurrentIndex(max(0, self.c_rx2_role.findData(c.get("role", "soeur"))))
+        form.addRow("Rôle", self.c_rx2_role)
+        self.c_rx2_audio = QComboBox()
+        self.c_rx2_audio.setEditable(True)
+        try:
+            from wefax_station.deps import HAS_AUDIO, sd
+
+            names = [d["name"] for d in sd.query_devices() if d.get("max_input_channels", 0) > 0] if HAS_AUDIO else []
+        except Exception:
+            names = []
+        self.c_rx2_audio.addItems(names)
+        self.c_rx2_audio.setCurrentText(str(c.get("audio") or ""))
+        form.addRow("Entrée audio (câble virtuel du SDR)", self.c_rx2_audio)
+        self.c_rx2_ctl = QComboBox()
+        self.c_rx2_ctl.addItem("aucune (fréquence réglée à la main sur le SDR)", "aucun")
+        self.c_rx2_ctl.addItem("rigctl (SDR++ « Rigctl Server », GQRX « Remote control », rigctld)", "rigctl")
+        self.c_rx2_ctl.setCurrentIndex(max(0, self.c_rx2_ctl.findData(c.get("controle", "aucun"))))
+        form.addRow("Commande de fréquence", self.c_rx2_ctl)
+        row = QHBoxLayout()
+        self.e_rx2_host = QLineEdit(str(c.get("hote", "127.0.0.1")))
+        self.e_rx2_port = QLineEdit(str(c.get("port", 4532)))
+        self.e_rx2_port.setMaximumWidth(70)
+        self.e_rx2_manual = QLineEdit(f"{float(c.get('freq_manuelle_khz') or 0):.1f}")
+        self.e_rx2_manual.setMaximumWidth(90)
+        for label, w in (("Hôte", self.e_rx2_host), ("Port", self.e_rx2_port),
+                         ("Porteuse réglée à la main (kHz)", self.e_rx2_manual)):
+            row.addWidget(QLabel(label))
+            row.addWidget(w)
+        form.addRow(row)
+        self.l_rx2 = note(s.second_rx_status())
+        row = QHBoxLayout()
+        row.addWidget(button("Tester", self._rx2_test))
+        row.addWidget(button("💾 Enregistrer", self._rx2_save, "#047857"))
+        row.addStretch(1)
+        form.addRow(row)
+        form.addRow(self.l_rx2)
+        form.addRow(note(
+            "1. Un SDR qui couvre la bande : HF 2 à 14 MHz pour une fréquence sœur (RTL-SDR v3 en échantillonnage "
+            "direct, Airspy HF+, SDRplay…) ou 144,800 MHz pour l'APRS, avec son antenne. 2. Son logiciel (SDR++, "
+            "SDR#, GQRX) : USB 2,8 kHz (FM 12 kHz pour l'APRS), sortie audio vers un câble virtuel (VB-CABLE). 3. Ici : "
+            "l'entrée « CABLE Output » ; commande rigctl si le logiciel la propose (la station choisit alors la "
+            "fréquence sœur), sinon la porteuse réglée à la main (ex. 7880.0). La copie du SDR est décodée à la fin "
+            "de chaque carte et fusionnée avec celle du poste. Le poste principal n'est jamais touché."))
+        return box
+
+    def _rx2_values(self):
+        return dict(active=self.k_rx2.isChecked(), role=self.c_rx2_role.currentData(),
+                    audio=self.c_rx2_audio.currentText().strip(), controle=self.c_rx2_ctl.currentData(),
+                    hote=self.e_rx2_host.text().strip() or "127.0.0.1", port=int(self.e_rx2_port.text() or 4532),
+                    freq_manuelle_khz=float(self.e_rx2_manual.text().replace(",", ".") or 0))
+
+    def _rx2_save(self):
+        try:
+            vals = self._rx2_values()
+            self.station.second_receiver().configure(**vals)
+        except ValueError as exc:
+            self.station.notify_warning("Second récepteur", f"Valeur refusée : {exc}")
+            return
+        self.station.log_event("📻 Second récepteur : " + ("activé" if vals["active"] else "désactivé")
+                               + f" (rôle {vals['role']}, entrée « {vals['audio']} »).")
+        self.l_rx2.setText("Enregistré : pris en compte dans les 10 s. " + self.station.second_rx_status())
+
+    def _rx2_test(self):
+        from wefax_station.radio.second_rx import RigctlClient
+
+        try:
+            vals = self._rx2_values()
+        except ValueError as exc:
+            self.l_rx2.setText(f"❌ {exc}")
+            return
+        out = []
+        if vals["controle"] == "rigctl":
+            try:
+                f = RigctlClient(vals["hote"], vals["port"]).get_freq()
+                out.append(f"✅ rigctl répond : {f / 1000:.1f} kHz" if f else "⚠️ rigctl répond sans fréquence")
+            except OSError as exc:
+                out.append(f"❌ rigctl {vals['hote']}:{vals['port']} : {exc}")
+        out.append(self.station.second_rx_status())
+        self.l_rx2.setText(" · ".join(out))
 
     def _fill_ports(self):
         s = self.station
@@ -417,8 +513,83 @@ class SettingsDialog(QDialog):
         row.addStretch(1)
         form.addRow(row)
         lay.addWidget(box)
+        lay.addWidget(self._vigilance_box())
+        lay.addWidget(self._weather_station_box())
         lay.addStretch(1)
         return page
+
+    # ------------------------------------------------------------------ 2.29.0 : vigilance, station météo
+    VIGILANCE_COLORS = ("Non renseignée", "Verte", "Jaune", "Orange", "Rouge")
+
+    def _vigilance_box(self):
+        s = self.station
+        vig = s.__dict__.setdefault("_qt_vigilance", {})
+        box = QGroupBox("Vigilance officielle en cours sur le secteur (recopiée par l'opérateur)")
+        form = QFormLayout(box)
+        c = QComboBox()
+        c.addItems(list(self.VIGILANCE_COLORS))
+        c.setCurrentText(vig.get("couleur") or self.VIGILANCE_COLORS[0])
+        c.currentTextChanged.connect(lambda v: vig.update(couleur=v, saisie=datetime.now(timezone.utc).isoformat()))
+        form.addRow("Couleur", c)
+        e = QLineEdit(vig.get("phenomenes", ""))
+        e.setPlaceholderText("ex. vent violent, orages, pluie-inondation, vagues-submersion")
+        e.textChanged.connect(lambda v: vig.update(phenomenes=v.strip(), saisie=datetime.now(timezone.utc).isoformat()))
+        form.addRow("Phénomènes", e)
+        e2 = QLineEdit(vig.get("source", ""))
+        e2.setPlaceholderText("ex. Météo-France, bulletin de 16:00, préfecture")
+        e2.textChanged.connect(lambda v: vig.update(source=v.strip()))
+        form.addRow("Source et heure", e2)
+        form.addRow(note("Reprise telle quelle en tête du bulletin ADRASEC, distincte des calculs du logiciel. Le "
+                         "logiciel ne lit pas la vigilance lui-même (pas d'Internet en situation de crise)."))
+        return box
+
+    def _weather_station_box(self):
+        s = self.station
+        ws = s.weather_station()
+        box = QGroupBox("Station météo de l'opérateur (relevés automatiques, réseau local)")
+        form = QFormLayout(box)
+        self.k_ws = QCheckBox("Lire la station toutes les 10 min")
+        self.k_ws.setChecked(bool(ws.cfg.get("active")))
+        form.addRow(self.k_ws)
+        self.e_ws = QLineEdit(ws.cfg.get("source", ""))
+        self.e_ws.setPlaceholderText("ex. http://192.168.1.20/realtime.txt  ou  D:\\Cumulus\\realtime.txt")
+        form.addRow("Adresse ou fichier", self.e_ws)
+        self.c_ws = QComboBox()
+        for key, label in (("cumulus", "Cumulus / CumulusMX (realtime.txt)"),
+                           ("clientraw", "Weather Display (clientraw.txt)"), ("json", "JSON (clés réglables)")):
+            self.c_ws.addItem(label, key)
+        idx = max(0, self.c_ws.findData(ws.cfg.get("format", "cumulus")))
+        self.c_ws.setCurrentIndex(idx)
+        form.addRow("Format", self.c_ws)
+        self.l_ws = note(ws.summary_line() or (f"Dernier essai : {ws.last_error}" if ws.last_error else
+                                               "Aucun relevé pour l'instant."))
+        row = QHBoxLayout()
+        row.addWidget(button("Essayer", self._ws_test))
+        row.addWidget(button("💾 Enregistrer", self._ws_save, "#047857"))
+        row.addStretch(1)
+        form.addRow(row)
+        form.addRow(self.l_ws)
+        form.addRow(note("Pression, tendance sur 3 h (calculée ici), vent, température et pluie entrent dans la situation "
+                         "3-6 h et dans le bulletin ADRASEC à la place de la saisie, quand ils sont plus récents. Format "
+                         "JSON : clés temp_c, humidity, pressure_hpa, wind_kmh, gust_kmh, wind_dir_deg, rain_mm, "
+                         "rain_rate_mmh (fichier configuration/station_meteo.json, rubrique « keys », pour d'autres noms)."))
+        return box
+
+    def _ws_test(self):
+        ok, txt = self.station.weather_station_test(self.e_ws.text(), self.c_ws.currentData())
+        self.l_ws.setText(("✅ " if ok else "❌ ") + txt)
+
+    def _ws_save(self):
+        ws = self.station.weather_station()
+        try:
+            ws.configure(self.k_ws.isChecked(), self.e_ws.text(), self.c_ws.currentData(), ws.cfg.get("keys"))
+        except ValueError as exc:
+            self.station.notify_warning("Station météo", str(exc))
+            return
+        ws._last_poll = 0.0  # lecture au prochain passage (≤ 1 min)
+        self.station.log_event("🌡 Station météo : " + (f"lecture de {ws.cfg['source']} ({ws.cfg['format']})"
+                                                       if ws.cfg["active"] else "lecture désactivée") + ".")
+        self.l_ws.setText("Enregistré : premier relevé dans la minute.")
 
     def _callsign_changed(self):
         s = self.station
@@ -521,6 +692,8 @@ class SettingsDialog(QDialog):
                           "plan d'eau, zone d'intervention). Un locator de 4 caractères (JN33) donne une précision "
                           "d'environ 100 km, de 6 caractères (JN33AN) environ 5 km."))
         lay.addWidget(box)
+        lay.addWidget(self._sector_box(plan))
+        lay.addWidget(self._aprs_box(plan))
         box = QGroupBox("Bulletins texte reçus automatiquement entre les cartes")
         v = QVBoxLayout(box)
         self.k_rtty = QCheckBox("Recevoir les bulletins RTTY / NAVTEX choisis ci-dessous (mode hybride)")
@@ -598,6 +771,147 @@ class SettingsDialog(QDialog):
         self._plan_refresh()
         return page
 
+    # ------------------------------------------------------------------ veille APRS en VHF (2.30.0)
+    def _aprs_box(self, plan):
+        s = self.station
+        box = QGroupBox("Veille APRS en VHF pendant les silences du programme (stations météo à terre)")
+        v = QVBoxLayout(box)
+        self.k_aprs = QCheckBox("Écouter l'APRS quand aucune carte ni aucun bulletin n'est attendu (20 min au plus)")
+        self.k_aprs.setChecked(bool(plan.get("aprs_veille", False)))
+        self.k_aprs_ant = QCheckBox("Une antenne VHF est raccordée à ce poste (duplexeur HF/VHF, antenne bibande…)")
+        self.k_aprs_ant.setChecked(bool(plan.get("aprs_antenne_vhf", False)))
+        self.k_aprs_model = QCheckBox("Mon poste reçoit le 144 MHz (à cocher seulement si son modèle n'est pas reconnu)")
+        self.k_aprs_model.setChecked(bool(plan.get("aprs_poste_confirme", False)))
+        for k in (self.k_aprs, self.k_aprs_ant, self.k_aprs_model):
+            v.addWidget(k)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Fréquence (MHz)"))
+        self.e_aprs_freq = QLineEdit(f"{float(plan.get('aprs_freq_mhz', 144.8)):.3f}")
+        self.e_aprs_freq.setMaximumWidth(90)
+        row.addWidget(self.e_aprs_freq)
+        row.addWidget(QLabel("Durée d'une séance (min)"))
+        self.e_aprs_dur = QLineEdit(str(int(plan.get("aprs_duree_min", 20))))
+        self.e_aprs_dur.setMaximumWidth(50)
+        row.addWidget(self.e_aprs_dur)
+        row.addWidget(button("💾 Enregistrer", self._aprs_save, "#047857"))
+        row.addWidget(button("Essai de réception (10 min)", lambda: s.aprs_test()))
+        row.addStretch(1)
+        v.addLayout(row)
+        self.l_aprs = note(s.aprs_capability()[1])
+        v.addWidget(self.l_aprs)
+        v.addWidget(note(
+            "144,800 MHz en Europe (région UIT 1). Le poste passe en FM le temps de la séance puis revient sur sa "
+            "fréquence HF en USB-D ; aucune émission. Une carte en cours n'est jamais interrompue : la séance ne part "
+            "que si la prochaine carte et le prochain bulletin sont à plus de la durée + 15 min. Les relevés entendus "
+            "entrent dans la rubrique « À terre » du bulletin ADRASEC. Poste HF seul (IC-7300…) : la veille demande "
+            "un second récepteur (Réglages › Radio › Second récepteur SDR)."))
+        return box
+
+    def _aprs_save(self):
+        try:
+            freq = float(self.e_aprs_freq.text().replace(",", "."))
+            dur = int(self.e_aprs_dur.text())
+            if not (50.0 <= freq <= 450.0) or not (5 <= dur <= 60):
+                raise ValueError
+        except ValueError:
+            self.station.notify_warning("Veille APRS", "Fréquence entre 50 et 450 MHz, durée entre 5 et 60 min.")
+            return
+        self.station.hybrid_arbiter.save_plan({
+            "aprs_veille": self.k_aprs.isChecked(), "aprs_antenne_vhf": self.k_aprs_ant.isChecked(),
+            "aprs_poste_confirme": self.k_aprs_model.isChecked(), "aprs_freq_mhz": freq, "aprs_duree_min": dur})
+        self.l_aprs.setText(self.station.aprs_capability()[1])
+
+    # ------------------------------------------------------------------ secteur délimité (2.29.0)
+    def _sector_box(self, plan):
+        from wefax_station.weather.sectors import departements
+
+        box = QGroupBox("Secteur à couvrir (ADRASEC : département, zone tracée)")
+        v = QVBoxLayout(box)
+        spec = list(plan.get("secteurs") or [])
+        codes = [x.get("code") for x in spec if x.get("type") == "departement"]
+        zones = [x for x in spec if x.get("type") == "zone"]
+        self._sector_zones = zones
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Départements (numéros ou noms, séparés par des virgules)"))
+        depts = departements()
+        self.e_depts = QLineEdit(", ".join(f"{c} {depts[c]['nom']}" if c in depts else str(c) for c in codes))
+        self.e_depts.setPlaceholderText("ex. 06, 83   ou   Alpes-Maritimes")
+        row.addWidget(self.e_depts, 1)
+        row.addWidget(QLabel("Marge autour (km)"))
+        self.e_margin = QLineEdit(str(int(plan.get("marge_km", 50))))
+        self.e_margin.setMaximumWidth(60)
+        row.addWidget(self.e_margin)
+        v.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Zone tracée (sommets « lat, lon ; lat, lon ; … »)"))
+        self.e_zone = QLineEdit("")
+        self.e_zone.setPlaceholderText("ex. 43.50, 6.90 ; 43.95, 7.10 ; 43.75, 7.55")
+        row.addWidget(self.e_zone, 1)
+        row.addWidget(button("Importer un GeoJSON…", self._import_geojson))
+        row.addWidget(button("Effacer les zones", self._clear_zones))
+        v.addLayout(row)
+        self.l_sector = note(self._sector_text(spec, plan))
+        v.addWidget(self.l_sector)
+        v.addWidget(note(
+            "Sans département ni zone, le secteur est le cercle « Rayon à couvrir » autour de la position. Avec un "
+            "secteur, les distances se comptent jusqu'à son bord et la marge remplace le rayon. Une zone se dessine "
+            "par exemple sur geojson.io ou uMap (export GeoJSON), puis s'importe ici ; plusieurs secteurs sont "
+            "possibles (une ligne par secteur dans le bulletin ADRASEC). Enregistrer le plan pour l'appliquer."))
+        return box
+
+    def _sector_text(self, spec, plan):
+        from wefax_station.weather.sectors import build_sector
+
+        try:
+            s = build_sector(spec)
+        except Exception as exc:
+            return f"Secteur illisible : {exc}"
+        if s is None:
+            return "Secteur actuel : cercle autour de la position (aucun département ni zone)."
+        return (f"Secteur actuel : {s.label(plan.get('marge_km', 50))} — centre {s[0]:.2f} / {s[1]:.2f}, étendue "
+                f"≈ {s.extent_km():.0f} km du centre.")
+
+    def _import_geojson(self):
+        from wefax_station.weather.sectors import rings_from_geojson
+
+        path, _ = QFileDialog.getOpenFileName(self, "Zone à couvrir (GeoJSON)", "", "GeoJSON (*.geojson *.json)")
+        if not path:
+            return
+        try:
+            rings = rings_from_geojson(path)
+        except Exception as exc:
+            self.station.notify_warning("Zone à couvrir", f"Fichier non reconnu : {exc}")
+            return
+        from pathlib import Path as _P
+
+        self._sector_zones.append({"type": "zone", "nom": _P(path).stem, "anneaux": rings})
+        self.l_sector.setText(f"{len(rings)} polygone(s) importé(s) de {_P(path).name} : enregistrer le plan.")
+
+    def _clear_zones(self):
+        self._sector_zones = []
+        self.e_zone.setText("")
+        self.l_sector.setText("Zones tracées effacées : enregistrer le plan.")
+
+    def sector_values(self):
+        """Liste « secteurs » du plan d'après les champs (ValueError si une saisie est fausse)."""
+        from wefax_station.weather.sectors import find_departement, parse_vertices
+
+        spec = []
+        for chunk in self.e_depts.text().split(","):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            code = find_departement(chunk.split(" ", 1)[0]) or find_departement(chunk)
+            if code is None:
+                raise ValueError(f"département inconnu : « {chunk} »")
+            if {"type": "departement", "code": code} not in spec:
+                spec.append({"type": "departement", "code": code})
+        spec += list(self._sector_zones)
+        if self.e_zone.text().strip():
+            spec.append({"type": "zone", "nom": f"zone tracée {len(self._sector_zones) + 1}",
+                         "anneaux": [parse_vertices(self.e_zone.text())]})
+        return spec
+
     def plan_values(self):
         return {
             "categories": [k for k, c in self.k_cats.items() if c.isChecked()],
@@ -608,6 +922,7 @@ class SettingsDialog(QDialog):
             "spectral_watch": self.k_spec.isChecked(),
             "lat": self.e_lat.text(), "lon": self.e_lon.text(), "radius_km": self.e_rad.text(),
             "locator": self.e_loc.text(),
+            "secteurs_saisie": self.sector_values, "marge_km": self.e_margin.text(),
         }
 
     def save_plan(self):
@@ -618,6 +933,9 @@ class SettingsDialog(QDialog):
                 self.e_lat.setText(f"{float(plan['qth'][0]):.2f}")
                 self.e_lon.setText(f"{float(plan['qth'][1]):.2f}")
                 self.e_loc.setText("")
+            self._sector_zones = [x for x in plan.get("secteurs") or [] if x.get("type") == "zone"]
+            self.e_zone.setText("")
+            self.l_sector.setText(self._sector_text(plan.get("secteurs") or [], plan))
             self._plan_refresh()
         return ok
 

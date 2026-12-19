@@ -252,6 +252,30 @@ PHRASES = {
     "GUSTS": "rafales",
     "GUST": "rafale",
     "SQUALLS": "grains",
+    # 2.29.0 — mots restés en anglais dans les bulletins du 13/12
+    "SIGNIFICANT WAVE HEIGHTS": "hauteurs significatives des vagues",
+    "SIGNIFICANT WAVE HEIGHT": "hauteur significative des vagues",
+    "SIGNIFICANT hauteur des vagues": "hauteur significative des vagues",
+    "VERY POOR VISIBILITIES": "visibilités très réduites",
+    "VERY POOR VISIBILITY": "visibilité très réduite",
+    "POOR VISIBILITIES": "visibilités réduites",
+    "VARIOUS DIRECTIONS": "directions variables",
+    "VARIABLE DIRECTIONS": "directions variables",
+    "ADJACENT WATERS": "eaux voisines",
+    "ADJACENT SEA AREAS": "zones maritimes voisines",
+    "ADDITIONALLY": "de plus",
+    "INITIALLY": "dans un premier temps",
+    "NORTHWESTERN PART": "la partie nord-ouest",
+    "NORTHEASTERN PART": "la partie nord-est",
+    "SOUTHWESTERN PART": "la partie sud-ouest",
+    "SOUTHEASTERN PART": "la partie sud-est",
+    "NORTHERN PART": "la partie nord",
+    "SOUTHERN PART": "la partie sud",
+    "EASTERN PART": "la partie est",
+    "WESTERN PART": "la partie ouest",
+    "ISOLATED": "isolé",
+    "SIGNIFICANT": "significatif",
+    "HERE": "là",
     "WINDS": "vents",
     "WIND": "vent",
     "INCREASING": "se renforçant",
@@ -726,6 +750,16 @@ def translate_prose(sentence):
     """Traduit une phrase (ou un paragraphe) en MAJUSCULES. Les mots inconnus restent en majuscules."""
     t = " " + re.sub(r"\s+", " ", (sentence or "").upper().replace("?BR?", " ")).strip() + " "
     t = _phrase_sub(t, _FIRST)
+    # 2.29.0 — audit du 19/12 (FQMM79 du 13/12) : nœuds, « environ », grains de force N, mer en double
+    t = re.sub(r"(?<![\w-])APPROX\.*(?=\s)", "environ", t)
+    t = re.sub(r"(?<![\w-])APPROXIMATELY(?![\w-])", "environ", t)
+    t = re.sub(r"\benviron[ .]*\.", "environ", t)
+    t = re.sub(r"(\d) ?(?:KNOTS|KNOT|KTS|KT)(?![\w-])", r"\1 nœuds", t)
+    t = re.sub(r"(?<![\w-])MEDITERRANEAN SEA(?![\w-])", "MEDITERRANEAN", t)
+    t = re.sub(rf"({_RE_FORCE}) SQUALLS", lambda m: "des grains " + _FORCE_WORDS[m.group(1)], t)
+    t = re.sub(r"(?<![\w-])ISOLATED GUSTS(?![\w-])", "des rafales isolées", t)
+    t = re.sub(r"(?<![\w-])ISOLATED (THUNDERSTORMS|SHOWERS)(?![\w-])",
+               lambda m: {"THUNDERSTORMS": "des orages isolés", "SHOWERS": "des averses isolées"}[m.group(1)], t)
     # 2.14.6 — « A LOW OVER THE IONIAN SEA » (sans pression chiffrée) : traduit en tête, avant les mers
     t = re.sub(r"(?<![\w-])(?:A|AN) (LOW|HIGH) PRESSURE (AREA|SYSTEM)\b", lambda m: "une zone dépressionnaire" if m.group(1) == "LOW" else "une zone anticyclonique", t)
     t = re.sub(r"(?<![\w-])(?:A|AN) LOW(?! ?\d)(?! PRESSURE)(?![\w-])", "une dépression", t)

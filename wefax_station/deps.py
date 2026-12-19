@@ -18,6 +18,6 @@ try:
     import sounddevice as sd
 
     HAS_AUDIO = True
-except (ImportError, OSError):  # OSError : PortAudio absent
+except Exception:  # ImportError, OSError (PortAudio absent), PortAudioError (serveur de son injoignable : 2.29.0)
     sd = None
     HAS_AUDIO = False

@@ -9,6 +9,7 @@ Station WEFAX PRO n'émet jamais : c'est VARA HF qui émet.
 Service de l'interface : show_winlink_session(passerelle ou None) — bandeau « session en cours ».
 """
 
+from wefax_station.core.errors import note_swallowed
 import json
 import subprocess
 import sys
@@ -199,8 +200,8 @@ class WinlinkLinkMixin:
             try:
                 self.audio_stream.stop()
                 self.audio_stream.close()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.winlink_link:202", _exc)
             self.audio_stream = None
             self.audio_live_connected = False
         self.radio.disconnect()
@@ -213,8 +214,8 @@ class WinlinkLinkMixin:
         self.show_winlink_session(gw)
         try:
             self._sync_ui_from_hardware()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.winlink_link:216", _exc)
 
     def winlink_session_end(self):
         if not getattr(self, "winlink_session_active", False):
@@ -237,8 +238,8 @@ class WinlinkLinkMixin:
                 self.log_event(f"⚠️ Reconnexion CAT après Winlink : {exc!r}")
         try:
             self._sync_ui_from_hardware()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.winlink_link:240", _exc)
         new = self.winlink_poll_gribs(quiet=False)
         self._wl_last_new_gribs = new
         self.log_event(
@@ -319,20 +320,20 @@ class WinlinkLinkMixin:
             grid = str(self.winlink_info().get("grid") or "")
             if is_locator(grid):
                 return locator_to_latlon(grid)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.winlink_link:322", _exc)
         return None
 
     SAILDOCS_ZONES = {"petite (±1,5°)": (1.5, 2.5), "moyenne (±2,5°)": (2.5, 4.0), "grande (±4°)": (4.0, 6.0)}
 
-    def saildocs_request(self, zone="moyenne (±2,5°)", step="1", hours="72 h", every="6 h", waves=True):
+    def saildocs_request(self, zone="moyenne (±2,5°)", step="1", hours="72 h", every="6 h", waves=True, land=False):
         """(ligne de demande, taille estimée en ko, minutes en VARA HF gratuit) ; ("", 0, 0) sans position."""
         if self.winlink_qth() is None:
             return "", 0.0, 0.0
         half = self.SAILDOCS_ZONES.get(zone, (2.5, 4.0))
         line, kb = saildocs.build_request(
             self.winlink_qth(), half_lat=half[0], half_lon=half[1], step_deg=float(step),
-            hours=int(str(hours).split()[0]), every_h=int(str(every).split()[0]), waves=bool(waves),
+            hours=int(str(hours).split()[0]), every_h=int(str(every).split()[0]), waves=bool(waves), land=bool(land),
         )
         return line, kb, saildocs.transfer_minutes(kb)
 

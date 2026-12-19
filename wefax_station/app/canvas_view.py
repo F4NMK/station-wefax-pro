@@ -1,5 +1,6 @@
 """Affichage de la carte : rendu, pied de page, zoom / déplacement, repère QTH, zone d'analyse."""
 
+from wefax_station.core.errors import note_swallowed
 import math
 from datetime import datetime, timezone
 from tkinter import messagebox
@@ -214,8 +215,8 @@ class CanvasViewMixin:
                 x_off = int(14 * sf)
                 footer[y_off : y_off + target_lh, x_off : x_off + target_lw] = logo_res
                 text_x_start = x_off + target_lw + int(14 * sf)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.canvas_view:217", _exc)
 
         op_call = self.operator_callsign_var.get().strip().upper()
         id_str = f"{SOFTWARE_BRAND}  |  Operateur : {op_call}" if op_call else SOFTWARE_BRAND
@@ -287,8 +288,8 @@ class CanvasViewMixin:
             try:
                 if w is not None and w.winfo_exists() and w.winfo_viewable():
                     return True
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.canvas_view:290", _exc)
         return False
 
     def _hide_main_canvas_roi_overlays(self):
@@ -304,8 +305,8 @@ class CanvasViewMixin:
                     continue
                 if itype in ("rectangle", "text", "line"):
                     cv.delete(item_id)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.canvas_view:307", _exc)
 
     def _show_completed(self):
         if self.completed_rgb is None:
@@ -339,8 +340,8 @@ class CanvasViewMixin:
                 for ev in ("<ButtonPress>", "<MouseWheel>", "<B1-Motion>"):
                     cv.bind(ev, self._touch_consultation, add="+")
                 self._consult_binds_done = True
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.canvas_view:342", _exc)
         self._update_consult_banner(force=True)
 
     def _touch_consultation(self, _event=None):
@@ -382,8 +383,8 @@ class CanvasViewMixin:
             if bar is not None:
                 try:
                     bar.place_forget()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("app.canvas_view:385", _exc)
             return
         try:
             if bar is None:
@@ -409,8 +410,8 @@ class CanvasViewMixin:
             self._consult_banner_lbl.configure(text=f"👁 Consultation : {shown}{extra}")
             bar.place(in_=cv, relx=0, rely=0, relwidth=1)
             bar.lift()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.canvas_view:412", _exc)
 
     def _return_to_live_rx_view(self, log=True):
         """2.9.0 — une carte archivée était affichée et une nouvelle carte arrive : retour à la vue en direct.
@@ -423,8 +424,8 @@ class CanvasViewMixin:
         if hasattr(self, "lbl_archive_state"):
             try:
                 self.lbl_archive_state.configure(text="Réception en direct", fg=UITheme.TEXT_MUTED)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.canvas_view:426", _exc)
         self._show_live()
         if name and log:
             self.log_event("📡 Nouvelle carte en réception : retour automatique à la vue en direct.")

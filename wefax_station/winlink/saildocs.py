@@ -17,8 +17,15 @@ from pathlib import Path
 SAILDOCS_ADDRESS = "query@saildocs.com"
 
 
-def build_request(qth, half_lat=2.5, half_lon=4.0, step_deg=0.5, hours=72, every_h=6, waves=True, model="gfs"):
-    """Texte de la demande (une ligne « send ») et estimation de la taille de la réponse en ko."""
+LAND_PARAMS = ("GUST", "RAIN", "AIRTMP", "CAPE")  # 2.29.0 — rafales, pluie, température de l'air, instabilité
+
+
+def build_request(qth, half_lat=2.5, half_lon=4.0, step_deg=0.5, hours=72, every_h=6, waves=True, model="gfs",
+                  land=False):
+    """Texte de la demande (une ligne « send ») et estimation de la taille de la réponse en ko.
+
+    land (2.29.0) : ajoute rafales (GUST), pluie (RAIN), température de l'air (AIRTMP) et énergie convective
+    (CAPE, risque d'orage) — utiles à terre, pour le secteur ADRASEC. Environ deux fois plus lourd."""
     lat0, lat1 = qth[0] - half_lat, qth[0] + half_lat
     lon0, lon1 = qth[1] - half_lon, qth[1] + half_lon
 
@@ -28,14 +35,14 @@ def build_request(qth, half_lat=2.5, half_lon=4.0, step_deg=0.5, hours=72, every
     def lo(v):
         return f"{abs(round(v))}{'E' if v >= 0 else 'W'}"
 
-    params = ["WIND", "PRMSL"] + (["WAVES"] if waves else [])
+    params = ["WIND", "PRMSL"] + (["WAVES"] if waves else []) + (list(LAND_PARAMS) if land else [])
     line = (
         f"send {model}:{la(lat0)},{la(lat1)},{lo(lon0)},{lo(lon1)}|{step_deg:g},{step_deg:g}|"
         f"0,{every_h}..{hours}|{','.join(params)}"
     )
     npts = (int(2 * half_lat / step_deg) + 1) * (int(2 * half_lon / step_deg) + 1)
     nsteps = hours // every_h + 1
-    nfields = 3 + (1 if waves else 0)  # U, V, pression, vagues
+    nfields = 3 + (1 if waves else 0) + (len(LAND_PARAMS) if land else 0)  # U, V, pression, vagues, terre
     size_kb = (npts * nfields * nsteps * 12 / 8 + nfields * nsteps * 90) / 1024
     return line, size_kb
 

@@ -6,6 +6,7 @@ appellent les méthodes publiques ci-dessous (liste complète dans INTERFACE.md,
 fournit les mêmes méthodes sur ses propres widgets ; la logique ne change pas.
 """
 
+from wefax_station.core.errors import note_swallowed
 from datetime import datetime, timezone
 from tkinter import filedialog, messagebox
 
@@ -99,23 +100,23 @@ class StationViewMixin:
                 self.lbl_status.configure(text=text, fg=color)
             else:
                 self.lbl_status.configure(text=text)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_view:102", _exc)
 
     def show_audio_source(self, text):
         """Titre du spectre BF : source audio en cours."""
         try:
             self.lbl_spectrum_header.config(text=text)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_view:109", _exc)
 
     def show_weather_report(self, text):
         if hasattr(self, "txt_weather_report"):
             try:
                 self.txt_weather_report.delete("1.0", "end")
                 self.txt_weather_report.insert("1.0", text)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.station_view:117", _exc)
 
     # ------------------------------------------------------------------ automatismes et réception
     def show_option_states(self):
@@ -139,8 +140,8 @@ class StationViewMixin:
             if btn is not None:
                 try:
                     btn.set_state(bool(value()))
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("app.station_view:142", _exc)
         self._refresh_vfo_now()
 
     def show_decoding_state(self):
@@ -157,8 +158,8 @@ class StationViewMixin:
                     bg="#059669" if on else "#334155",
                     fg="#ffffff" if on else "#cbd5e1",
                 )
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.station_view:160", _exc)
 
     def show_image_settings(self):
         """Réglages d'affichage de l'image (partage brute / restaurée, mode, départements) d'après l'état."""
@@ -206,16 +207,16 @@ class StationViewMixin:
                 btn.grid()
             else:
                 btn.grid_remove()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_view:209", _exc)
 
     def _refresh_vfo_now(self):
         """2.14.4 — le bandeau du poste montre les automatismes : le redessiner dès qu'on en bascule un."""
         if hasattr(self, "_update_vfo"):
             try:
                 self._update_vfo()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.station_view:217", _exc)
 
     # ------------------------------------------------------------------ poste
     def show_radio_controls(self):
@@ -358,8 +359,8 @@ class StationViewMixin:
         if hasattr(self, "_update_vfo"):
             try:
                 self._update_vfo()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.station_view:361", _exc)
 
     def save_bulletin_draft(self):
         """Brouillon du bulletin enregistré s'il a changé."""

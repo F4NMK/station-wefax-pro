@@ -11,6 +11,7 @@ installation inadaptée, émetteur arrêté) ne doit plus coûter des cartes. Ch
 Les données sont dans configuration/stations_texte.json : rien ne dépend d'Internet.
 """
 
+from wefax_station.core.errors import note_swallowed
 import json
 import re
 import time
@@ -74,8 +75,8 @@ class TextStationHealth:
             from wefax_station.storage.atomic import atomic_json
 
             atomic_json(self.path, {"schema": "stations-texte-1", "stations": self.data})
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.text_station_health:77", _exc)
 
     # ------------------------------------------------------------------ état
     def _rec(self, key):

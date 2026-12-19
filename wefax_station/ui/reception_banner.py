@@ -1,5 +1,6 @@
 """Bandeau des étapes de réception WEFAX (avec hystérésis anti-spam du journal)."""
 
+from wefax_station.core.errors import note_swallowed
 import time
 import tkinter as tk
 
@@ -90,8 +91,8 @@ class ReceptionStepBanner:
             cell.configure(bg=bg, highlightbackground=border, highlightthickness=1)
             lbl_t.configure(bg=bg, fg=fg)
             lbl_d.configure(bg=bg, fg=fg, text=(detail or status)[:34])
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("ui.reception_banner:93", _exc)
 
         if log_transition:
             last_t, last_st = self.last_logged.get(step_key, (0.0, ""))
@@ -99,5 +100,5 @@ class ReceptionStepBanner:
                 self.last_logged[step_key] = (now_m, status)
                 try:
                     self.app.log_event(f"RX_BANNER {step_key} status={status} detail={detail}")
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("ui.reception_banner:102", _exc)

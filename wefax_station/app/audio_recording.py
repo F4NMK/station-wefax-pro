@@ -5,6 +5,7 @@ Repris de app/recording.py, qui garde le bouton REC, le menu « Enregistrements 
 _stop_replay(raison) ; l'état est affiché par le service show_recording_state().
 """
 
+from wefax_station.core.errors import note_swallowed
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -92,8 +93,8 @@ class AudioRecordingMixin:
         rec = self.audio_recorder
         try:
             self._note_recording_qsy()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.audio_recording:95", _exc)
         if rec.finish_if_limit():
             self.show_recording_state()
             return

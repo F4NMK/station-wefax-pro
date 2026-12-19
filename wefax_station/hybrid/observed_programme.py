@@ -20,6 +20,7 @@ configuration/programme_observe.json (aucun réseau).
   n'est pas modifié : seul l'usage qu'en fait l'automatisme change.
 """
 
+from wefax_station.core.errors import note_swallowed
 import json
 from datetime import timedelta
 
@@ -54,8 +55,8 @@ class ObservedProgramme:
             from wefax_station.storage.atomic import atomic_json
 
             atomic_json(self.path, {"schema": "programme-observe-1", "familles": self.data})
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.observed_programme:57", _exc)
 
     def _rec(self, fam, hm):
         return self.data.setdefault(fam, {}).setdefault(hm, {"recu": 0, "muet": 0, "jours_recu": [], "jours_muet": []})

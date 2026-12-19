@@ -18,7 +18,10 @@ PARAMS = {
     11: ("TMP", "température", "K"),
     33: ("UGRD", "vent U", "m/s"),
     34: ("VGRD", "vent V", "m/s"),
+    59: ("PRATE", "intensité de pluie", "kg/m2/s"),
     61: ("APCP", "précipitations", "kg/m2"),
+    157: ("CAPE", "énergie convective", "J/kg"),
+    180: ("GUST", "rafales", "m/s"),
     100: ("HTSGW", "hauteur des vagues", "m"),
     101: ("WVDIR", "direction des vagues", "°"),
     103: ("WVPER", "période des vagues", "s"),
@@ -225,8 +228,30 @@ def summarize(fields, qth, radius_km=150):
             vals = np.where(dist <= radius_km, w["values"], np.nan)
             if np.isfinite(vals).any():
                 row["wave_max_m"] = float(np.nanmax(vals))
+        # 2.29.0 — champs « terre » : maximum dans le rayon (rafales, pluie, CAPE), température au point
+        for key, out, scale in (("GUST", "gust_max_ms", 1.0), ("PRATE", "rain_max_mmh", 3600.0), ("CAPE", "cape_max", 1.0)):
+            if key in d:
+                g = d[key]
+                dist = _dist_grid_km(qth, g["lats"], g["lons"])
+                vals = np.where(dist <= radius_km, g["values"], np.nan)
+                if np.isfinite(vals).any():
+                    row[out] = float(np.nanmax(vals)) * scale
+        if "TMP" in d:
+            g = d["TMP"]
+            dist = _dist_grid_km(qth, g["lats"], g["lons"])
+            j0, i0 = np.unravel_index(np.nanargmin(dist), dist.shape)
+            row["air_c"] = float(g["values"][j0, i0]) - 273.15
         rows.append(row)
     return rows
+
+
+def cape_words(cape):
+    """Risque d'orage d'après l'énergie convective (J/kg), repères courants des prévisionnistes."""
+    if cape >= 2500:
+        return f"instabilité forte (CAPE {cape:.0f} J/kg : orages violents possibles)"
+    if cape >= 1000:
+        return f"instabilité modérée (CAPE {cape:.0f} J/kg : orages possibles)"
+    return f"instabilité faible (CAPE {cape:.0f} J/kg)"
 
 
 def report_lines(rows, label="GFS", received=None, now=None):
@@ -249,6 +274,14 @@ def report_lines(rows, label="GFS", received=None, now=None):
             parts.append(f"vagues jusqu'à {r['wave_max_m']:.1f} m".replace(".", ","))
         if "pressure_hpa" in r:
             parts.append(f"{r['pressure_hpa']:.0f} hPa")
+        if "gust_max_ms" in r:
+            parts.append(f"rafales jusqu'à {r['gust_max_ms'] * 3.6:.0f} km/h")
+        if r.get("rain_max_mmh", 0) >= 0.5:
+            parts.append(f"pluie jusqu'à {r['rain_max_mmh']:.0f} mm/h")
+        if "air_c" in r:
+            parts.append(f"{r['air_c']:.0f} °C")
+        if r.get("cape_max", 0) >= 500:
+            parts.append(cape_words(r["cape_max"]))
         if parts:
             L.append(f" • {JOURS[loc.weekday()][:3]}. {loc.day:02d} {loc.hour:02d} h : " + ", ".join(parts))
     if L and rows:

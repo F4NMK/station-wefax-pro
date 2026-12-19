@@ -1,5 +1,6 @@
 """Cycle de vie : journal, file d'événements, tâches périodiques, fermeture, compilation."""
 
+from wefax_station.core.errors import note_swallowed
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -25,8 +26,8 @@ class LifecycleMixin:
                     line_cnt = int(str(w_log.index("end-1c")).split(".")[0])
                     if line_cnt > 1500:
                         w_log.delete("1.0", f"{line_cnt - 1200}.0")
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("app.lifecycle:28", _exc)
 
     def _build_permanent_log_dock(self, parent):
         frame = tk.LabelFrame(
@@ -102,8 +103,8 @@ class LifecycleMixin:
     def cancel_call(self, handle):
         try:
             self.root.after_cancel(handle)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.lifecycle:105", _exc)
 
     def notify_warning(self, title, text):
         """Avertissement à l'opérateur (fenêtre modale sous Tkinter)."""
@@ -151,8 +152,8 @@ class LifecycleMixin:
                 from wefax_station.weather.nowcast import nowcast_lines
 
                 self._register_tip25(btn, "meteo", "\n".join(nowcast_lines(nc)[:14]))
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.lifecycle:154", _exc)
 
     def set_busy_state(self, busy: bool, label_text: str = ""):
         self.is_busy = busy

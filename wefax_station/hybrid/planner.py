@@ -1,5 +1,6 @@
 """Synchronisation des horaires (local / Internet) et planification."""
 
+from wefax_station.core.errors import note_swallowed
 import json
 import threading
 import time
@@ -31,8 +32,8 @@ class ScheduleSyncAndPlanner:
         # 2.9.2 — programmes acceptés par l'opérateur (source officielle) : disponibles hors ligne
         try:
             OS.apply_accepted(self.workspace.root_dir)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.planner:34", _exc)
         self._load_local_schedules()
 
     def _load_local_schedules(self):
@@ -59,8 +60,8 @@ class ScheduleSyncAndPlanner:
                     if data.get("schedule_rev") != SCHEDULE_REV:
                         self._schedule_rev_upgraded = True
                 self.last_web_sync_status = data.get("sync_status", "Horaires locaux chargés")
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.planner:62", _exc)
         else:
             self._save_local_schedules()
 
@@ -80,8 +81,8 @@ class ScheduleSyncAndPlanner:
             payload["web_provenance"] = extra_meta
         try:
             atomic_json(self.schedule_file, payload)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.planner:83", _exc)
 
     def set_manual_network_cutoff(self, cut_off: bool):
         self.network_cut_off_manual = bool(cut_off)
@@ -143,8 +144,8 @@ class ScheduleSyncAndPlanner:
                     errors.append(f"{src['id']} : {exc.__class__.__name__}")
             try:
                 OS.save_state(root_dir, records, bool(records), errors)
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("hybrid.planner:146", _exc)
             self.app.run_on_ui_thread(lambda: self._sources_done(records, errors, manual))
 
         threading.Thread(target=_worker, daemon=True, name="sources-officielles").start()
@@ -203,8 +204,8 @@ class ScheduleSyncAndPlanner:
             self.app.log_event("Fenêtre des sources officielles : " + repr(exc))
         try:
             self.app.refresh_bulletins_view()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.planner:206", _exc)
 
     def pending_differences(self, records=None):
         """(source, famille, analyse, sha) dont les différences n'ont pas encore été acceptées ni refusées."""
@@ -236,8 +237,8 @@ class ScheduleSyncAndPlanner:
         )
         try:
             self.app.refresh_programme_view()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.planner:239", _exc)
         return True
 
     def refuse_source_family(self, record, family):

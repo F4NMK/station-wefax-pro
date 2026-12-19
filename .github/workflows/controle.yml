@@ -25,9 +25,10 @@ jobs:
       - name: Bibliothèques système (son, affichage virtuel)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q libportaudio2 xvfb libegl1 libxkbcommon-x11-0 libxcb-cursor0 \
+          sudo apt-get install -y -q libportaudio2 pulseaudio xvfb libegl1 libxkbcommon-x11-0 libxcb-cursor0 \
             libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
             libxcb-xinerama0 libxcb-xkb1 python3-tk
+          pulseaudio -D --exit-idle-time=-1 || true  # carte son virtuelle (essais audio)
       - name: Dépendances Python
         run: |
           python -m pip install --upgrade pip

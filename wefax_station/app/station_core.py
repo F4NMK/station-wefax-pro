@@ -9,6 +9,7 @@ Aucun widget ni Tkinter ici (vérifié par outils/verifier_decoupage.py) : l'aff
 publics de l'interface (INTERFACE.md, section 2).
 """
 
+from wefax_station.core.errors import note_swallowed
 import csv
 import json
 import os
@@ -274,6 +275,9 @@ class StationCoreMixin:
         (20000, "_wl_poll_loop"),
         (4000, "_sister_relief_loop"),  # 2.17.2 — relève par une fréquence sœur en cours de carte
         (6000, "_propagation_loop"),  # 2.26.0 — prévision de propagation (météo de l'espace)
+        (7000, "_weather_station_loop"),  # 2.29.0 — station météo de l'opérateur (réseau local)
+        (8000, "_aprs_loop"),  # 2.30.0 — veille APRS en VHF pendant les silences du programme
+        (9500, "_second_rx_loop"),  # 2.30.0 — second récepteur SDR (option)
     )
 
     def start_station_loops(self):
@@ -350,6 +354,9 @@ class StationCoreMixin:
 
             base = Path(getattr(self, "base_root_dir", ".") or ".") / "configuration"
             adv = self.__dict__["propagation"] = pa.install(pa.PropagationAdvisor(base / "meteo_spatiale.json"))
+            from wefax_station.propagation.calibration import ForecastCalibration
+
+            adv.calibration = ForecastCalibration(base / "propagation_bilan.json")  # 2.29.0
         now = time.monotonic()
         plan = getattr(getattr(self, "hybrid_arbiter", None), "plan", None) or {}
         key = (bool(plan.get("qth_set")), str(plan.get("qth")))  # position du plan changée : relue tout de suite
@@ -372,22 +379,22 @@ class StationCoreMixin:
             if plan.get("qth_set") and plan.get("qth"):
                 lat, lon = (float(v) for v in plan["qth"])
                 return (lat, lon), "position du plan de réception"
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_core:381", _exc)
         try:
             grid = self._winlink_grid() if hasattr(self, "_winlink_grid") else None
             if grid:
                 from wefax_station.weather.position import locator_to_latlon
 
                 return tuple(float(v) for v in locator_to_latlon(grid)), f"locator {grid} (Winlink Express)"
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_core:389", _exc)
         try:
             z = self.analysis_zone() if hasattr(self, "analysis_zone") else None
             if z and z.get("set"):
                 return (float(z["lat"]), float(z["lon"])), "centre de la zone à couvrir"
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_core:395", _exc)
         return None, ""
 
     def propagation_families(self):
@@ -485,8 +492,8 @@ class StationCoreMixin:
             if old is not None:
                 try:
                     old.close()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("app.station_core:494", _exc)
         return self._freeze_file
 
     def _freeze_heartbeat(self):
@@ -512,8 +519,8 @@ class StationCoreMixin:
                         + (f" | {health}" if health else "") + "\n")
                 f.flush()
             self._freeze_fh.dump_traceback_later(self.FREEZE_DUMP_S, repeat=True, file=f, exit=False)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_core:521", _exc)
         self.call_later(self.FREEZE_BEAT_MS, self._freeze_heartbeat)
 
     def log_event(self, text):
@@ -546,8 +553,8 @@ class StationCoreMixin:
             try:
                 stamp = datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
                 ws.rotating_logger.info(f"[{stamp}] {msg_str}")
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.station_core:555", _exc)
 
     def _append_log_csv(self, text):
         if not self.csv_path:
@@ -719,8 +726,8 @@ class StationCoreMixin:
             self.show_day_night()
             if self.auto_rf_loop_active or (self.radio.port_open and self.radio.handshake_ok):
                 self._execute_closed_loop_rf_control()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_core:728", _exc)
         self.call_later(6000, self._periodic_watchdog_tick)
 
     def _supervisor(self):
@@ -793,6 +800,18 @@ class StationCoreMixin:
 
     def close_station(self, reason="operateur"):
         """Arrêt propre (après les confirmations de l'interface) : préférences, brouillon, veille, audio, poste."""
+        if getattr(self, "aprs_session_active", False) and hasattr(self, "aprs_session_end"):
+            self.aprs_session_end("fermeture du programme")  # 2.30.0 — poste rendu sur sa fréquence HF
+        rx = self.__dict__.get("_second_rx")
+        if rx is not None:
+            rx.close_audio()
+        try:
+            from wefax_station.core.errors import counts, summary
+
+            if counts():
+                self.log_event("🧾 " + summary())  # 2.30.0 — erreurs avalées de la session
+        except Exception:
+            pass
         self.save_preferences()
         try:
             self.save_bulletin_draft()
@@ -820,8 +839,8 @@ class StationCoreMixin:
         self.radio.disconnect()
         try:
             self._freeze_fh.cancel_dump_traceback_later()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_core:834", _exc)
         marker = getattr(self, "_session_marker", None)
         if marker is not None:
             marker.closed(reason)  # 2.23.2 — fermeture normale : rien à chercher au prochain démarrage
@@ -853,8 +872,8 @@ class StationCoreMixin:
                     self.rtty_decoder, arb.rtty_raw_buffer
                 )
             quality = f"Fiabilité {rel['score_pct']} % [{rel['grade']}]"
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_core:867", _exc)
         connected = bool(r.port_open and r.handshake_ok)
         return dict(
             freq_khz=float(r.actual_freq_khz),
@@ -1006,8 +1025,8 @@ class StationCoreMixin:
             return
         try:
             self.save_preferences()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_core:1020", _exc)
         self.show_option_states()
 
     # ------------------------------------------------------------------ zone d'intérêt, réglages, programmes
@@ -1081,8 +1100,8 @@ class StationCoreMixin:
                     from wefax_station.storage.atomic import atomic_json
 
                     atomic_json(self.schedule_path, value)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("app.station_core:1095", _exc)
                 if not getattr(self, "_schedule_rev_logged", False):
                     self._schedule_rev_logged = True
                     self.log_event(

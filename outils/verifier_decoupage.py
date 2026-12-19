@@ -26,12 +26,13 @@ APP_LOGIC = [
     "app/station_core.py", "app/radio_link.py", "app/scanner.py", "app/reception.py", "app/spectral_watch.py",
     "app/operator_profile.py", "app/chart_stamp.py", "app/audio_recording.py",
     "app/archive_access.py", "app/station_actions.py", "app/bulletin_compose.py", "app/winlink_link.py", "app/post_mortem.py",
+    "app/aprs_watch.py", "app/second_receiver.py",  # 2.30.0
 ]
 HYB_LOGIC = [
     "hybrid/arbiter.py", "hybrid/scheduler.py", "hybrid/planner.py", "hybrid/observed_programme.py",
-    "hybrid/official_sources.py", "hybrid/text_station_health.py",
+    "hybrid/official_sources.py", "hybrid/text_station_health.py", "hybrid/frequency_choice.py",
 ]
-PKGS = ["core", "dsp", "radio", "rtty", "weather", "storage", "winlink", "sim"]
+PKGS = ["core", "dsp", "radio", "rtty", "weather", "storage", "winlink", "sim", "aprs", "propagation"]
 # modules d'interface sans Tkinter (dessin PIL) partagés par toutes les interfaces
 SHARED_MODULES = {"wefax_station.ui.logo", "wefax_station.ui.theme"}
 

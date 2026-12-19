@@ -11,6 +11,8 @@ Règle : on place par rapport à la fenêtre principale, qui est forcément sur 
 reste à l'intérieur de son rectangle. Aucune borne à 0.
 """
 
+from wefax_station.core.errors import note_swallowed
+
 
 def clamp_into(x, y, w, h, area):
     """Ramène le rectangle (x, y, w, h) à l'intérieur de area = (ax, ay, aw, ah) ; coordonnées négatives
@@ -89,13 +91,13 @@ def _wanted_size(win):
         gw, gh = (int(v) for v in size.split("x"))
         if gw > 1 and gh > 1:
             w, h = max(w, gw), max(h, gh)
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:92", _exc)
     try:
         if win.winfo_ismapped():
             w, h = max(w, win.winfo_width()), max(h, win.winfo_height())
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:97", _exc)
     return w, h
 
 
@@ -133,12 +135,12 @@ def fit_on_screen(win, root, vertical=1 / 3):
         win.geometry(f"+{x}+{y}")
     try:
         win._placement_size = (w, h)
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:136", _exc)
     try:
         win.minsize(min(win.minsize()[0], w), min(win.minsize()[1], h))
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:140", _exc)
     return x, y, w, h, resized
 
 
@@ -154,8 +156,8 @@ def _recentre_once(win, root, vertical):
             fit_on_screen(win, root, vertical)
         else:
             _recheck(win, root, vertical)
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:157", _exc)
 
 
 def _recheck(win, root, vertical):
@@ -170,8 +172,8 @@ def _recheck(win, root, vertical):
         w, h = win.winfo_width(), win.winfo_height()
         if x < ax or y < ay or x + w > ax + aw or y + h > ay + ah:
             fit_on_screen(win, root, vertical)
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:173", _exc)
 
 
 def ensure_visible(win, root, vertical=1 / 3):
@@ -180,8 +182,8 @@ def ensure_visible(win, root, vertical=1 / 3):
     _recheck(win, root, vertical)
     try:
         win.after(200, lambda: _recheck(win, root, vertical))
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:183", _exc)
 
 
 def show_over_root(win, root, vertical=1 / 3):
@@ -192,13 +194,13 @@ def show_over_root(win, root, vertical=1 / 3):
         win.deiconify()
         win.lift()
         win.focus_force()
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:195", _exc)
     try:
         win.after(200, lambda: _recentre_once(win, root, vertical))
         win.after(900, lambda: _recheck(win, root, vertical))
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.placement:200", _exc)
     return x, y
 
 

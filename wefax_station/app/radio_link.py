@@ -5,6 +5,7 @@ questions à l'opérateur passent par les services de l'application (INTERFACE.m
 app/station_view.py et app/lifecycle.py).
 """
 
+from wefax_station.core.errors import note_swallowed
 import ctypes
 import queue
 import sys
@@ -247,8 +248,8 @@ class RadioLinkMixin:
             if alert is not None:
                 try:
                     alert(None)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("app.radio_link:250", _exc)
         self._wl_reconnect_hint = False
         if getattr(self, "_startup_waiting_radio", False):
             self._startup_waiting_radio = False
@@ -351,8 +352,8 @@ class RadioLinkMixin:
             if self.radio.port_open:
                 try:
                     self.radio.disconnect()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("app.radio_link:354", _exc)
             # même mécanique que le démarrage : essais silencieux toutes les 15 s, scan dès que ça répond
             self._startup_waiting_radio = False
             self._startup_radio_warned = False
@@ -412,8 +413,8 @@ class RadioLinkMixin:
                 if d.get("max_input_channels", 0) > 0:
                     name = d.get("name", f"Device {idx}")
                     dev_list.append(f"{idx}: {name}")
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.radio_link:415", _exc)
         return dev_list
 
     def _on_audio_device_selected(self, event=None):
@@ -422,8 +423,8 @@ class RadioLinkMixin:
             try:
                 self.audio_stream.stop()
                 self.audio_stream.close()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.radio_link:425", _exc)
             self.audio_stream = None
             self.audio_live_connected = False
 
@@ -506,8 +507,8 @@ class RadioLinkMixin:
             api = ""
             try:
                 api = sd.query_hostapis(int(dev_info.get("hostapi", 0))).get("name", "")
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.radio_link:509", _exc)
             api_txt = f", {api}" if api else ""
             if is_radio_audio_input(sel):
                 self.log_event(f"✅ Entrée audio du poste connectée : {sel} ({self.audio_fs} Hz{api_txt}).")
@@ -557,8 +558,8 @@ class RadioLinkMixin:
             try:
                 self.audio_stream.stop()
                 self.audio_stream.close()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.radio_link:560", _exc)
             self.audio_stream = None
         self.audio_live_connected = False
 

@@ -4800,9 +4800,9 @@ def test_2211(app, root):
                 bad = True
         finally:
             launcher.ui_choice_path = orig
-    qt = "qt" if launcher.qt_available() else "tk"
-    check("Interface au démarrage : sans choix chaque lanceur garde la sienne, le choix est suivi, --tk/--qt forcent",
-          before == (None, qt, "tk") and after_tk == ("tk", "tk", qt) and after_qt == (qt, "tk") and bad,
+    check("Interface : Qt toujours (2.30.0), même avec un ancien choix « tk » enregistré ; --tk seul ouvre l'interface "
+          "historique",
+          before == (None, "qt", "qt") and after_tk == ("tk", "qt", "qt") and after_qt == ("qt", "tk") and bad,
           f"{before} {after_tk} {after_qt}")
 
 
@@ -6721,6 +6721,391 @@ def test_v2280(app, root):
           wf.is_file() and "test_rapide.py" in wf.read_text(encoding="utf-8") and "autotest.py" in wf.read_text(encoding="utf-8"))
 
 
+def test_v2290(app, root):
+    """2.29.0 — audit du 19/12, priorité 2 : propagation étalonnée, lisibilité, secteurs ADRASEC, station météo,
+    GRIB « terre », bulletin ADRASEC par échéance, message Winlink, vocabulaire RTTY, bulletins fusionnés, NR A/B."""
+    print("2.29.0 — étalonnage, lisibilité, secteurs, station météo, GRIB terre, bulletin ADRASEC, Winlink, RTTY, NR")
+    import json
+    import tempfile
+    import time as _t
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.core import readability as RD
+    from wefax_station.core.winlink_attach import compact_attachment
+    from wefax_station.propagation.calibration import ForecastCalibration
+    from wefax_station.weather import adrasec as AD, grib as G, station_meteo as SM
+    from wefax_station.weather.marine_translate import translate_prose
+    from wefax_station.weather.plain_language import distance_km, interpret
+    from wefax_station.weather.sectors import build_sector, find_departement, parse_vertices, rings_from_geojson
+    from wefax_station.winlink import saildocs
+
+    now = datetime(2026, 12, 19, 9, 0, tzinfo=timezone.utc)
+    # 1. étalonnage de la prévision sur les cartes reçues (DDK3 « fermée » le 13/12 au soir, 56 et 63 %)
+    cal = ForecastCalibration(None)
+    cal.load_rows([{"utc": "2026-12-13T19:15+00:00", "station": "DDK3", "pixels_fiables_pct": 56.0},
+                   {"utc": "2026-12-13T19:47+00:00", "station": "DDK3", "pixels_fiables_pct": 63.0},
+                   {"utc": "2026-12-14T11:01+00:00", "station": "DDK6", "pixels_fiables_pct": 93.0}], now=now)
+    fc = {"p_open": 0.02, "score_db": -20.0, "absorption_db": 2.0, "verdict": "fermée (au-dessus de la MUF)"}
+    cal.adjust(fc, "DDK3", now.replace(hour=19, minute=30))
+    one = {"p_open": 0.9, "score_db": 0.0, "absorption_db": 2.0, "verdict": "ouverte"}
+    cal.adjust(one, "DDK6", now.replace(hour=11))
+    check("Prévision étalonnée sur vos cartes : DDK3 prévue fermée le soir mais reçue deux fois → incertaine ; une "
+          "seule carte ne corrige rien", 0.2 <= fc["p_open"] < 0.6 and "incertaine" in fc["verdict"]
+          and fc.get("calibration", {}).get("n") == 2 and "calibration" not in one, str(fc)[:200])
+
+    # 2. indice de lisibilité : semis de points et fond grisé pénalisés ; étalonnage sur l'avis de l'opérateur
+    rng = np.random.default_rng(3)
+    clean = np.full((600, 800), 255, np.uint8)
+    clean[::40, :] = 0
+    noisy = clean.copy()
+    noisy[rng.random(noisy.shape) < 0.01] = 0
+    noisy[rng.random(noisy.shape) < 0.30] = 128
+    m_clean, m_noisy = RD.noise_metrics(clean), RD.noise_metrics(noisy)
+    l_clean, l_noisy = RD.readability_pct(70, m_clean), RD.readability_pct(70, m_noisy)
+    check("Indice de lisibilité : même % de pixels fiables, la carte semée de points et grisée est notée plus bas",
+          l_clean == 70.0 and l_noisy < 55.0, f"{m_clean} {m_noisy} {l_clean} {l_noisy}")
+    rows = [(70, m_clean, "lisible")] * 4 + [(72, m_noisy, "illisible")] * 4 + [(60, m_clean, "moyenne")]
+    rc = RD.ReadabilityCalibration(Path(tempfile.mkdtemp()) / "lisibilite.json")
+    k, conc = rc.fit(rows)
+    check("Indice étalonné sur 9 avis de l'opérateur : il range les cartes comme lui",
+          conc >= 0.9 and (rc.path.is_file()), f"k={k} accord={conc:.2f}")
+    meta = app._readability_meta(noisy, 72.0)
+    check("Fiche de carte : bruit mesuré et lisibilité enregistrés", "lisibilite_pct" in meta and "bruit" in meta, str(meta))
+    from wefax_station.qt.history import set_opinion  # noqa: F401  (module Qt chargé sans fenêtre)
+    tmp = Path(tempfile.mkdtemp())
+    png = tmp / "20261219_080000_000000_DDK3_carte.png"
+    png.write_bytes(b"")
+    (tmp / "20261219_080000_000000_DDK3.json").write_text(json.dumps({"pixels_fiables_pct": 60}), encoding="utf-8")
+    ok = set_opinion(png, "moyenne")
+    check("Avis de l'opérateur écrit dans la fiche de la carte",
+          ok and json.loads((tmp / "20261219_080000_000000_DDK3.json").read_text(encoding="utf-8"))["avis_operateur"] == "moyenne")
+
+    # 3. secteurs ADRASEC
+    s06 = build_sector([{"type": "departement", "code": "06"}])
+    check("Département 06 : Le Cannet dedans, Marseille dehors ; distances comptées jusqu'au bord",
+          s06 is not None and s06.contains(43.5625, 7.0417) and not s06.contains(43.30, 5.37)
+          and distance_km(s06, (43.57, 7.04)) == 0.0 and 40 < distance_km(s06, (43.30, 5.37)) < 140
+          and find_departement("Alpes-Maritimes") == "06" and find_departement("2a") == "2A", str(s06))
+    zone = parse_vertices("43.5, 6.9 ; 43.95, 7.1 ; 43.75, 7.55")
+    gj = tmp / "zone.geojson"
+    gj.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {
+        "type": "Polygon", "coordinates": [[[6.9, 43.5], [7.1, 43.95], [7.55, 43.75], [6.9, 43.5]]]}}]}), encoding="utf-8")
+    rings = rings_from_geojson(gj)
+    both = build_sector([{"type": "departement", "code": "83"}, {"type": "zone", "nom": "vallée", "anneaux": [zone]}])
+    check("Zone tracée (sommets ou GeoJSON) et plusieurs secteurs réunis", len(rings) == 1 and both is not None
+          and both.contains(43.7, 7.1) and both.contains(43.4, 6.2) and "Var (83)" in both.label(), both.label())
+    pts = [{"point": "LIGURIAN SEA", "lat": 43.6, "lon": 8.9, "water_c": 15,
+            "steps": [{"date": 19, "hour": 12, "dir": "E", "bft_min": 6, "bft_max": 7, "sea_m": 2.5}]}]
+    it_circle = interpret(pts, [], qth=(43.56, 7.04), radius_km=120, now=now.replace(hour=6))
+    it_sector = interpret(pts, [], qth=s06, radius_km=120, now=now.replace(hour=6))
+    check("Prévision rapportée au secteur : le point mer Ligure (150 km du Cannet) est à moins de 120 km du bord du 06",
+          not it_circle["near"] and it_sector["near"] and it_sector.get("sector"), f"{it_sector.get('sector')}")
+    arb = app.hybrid_arbiter
+    saved_plan = dict(arb.plan)
+    try:
+        arb.plan.update({"secteurs": [{"type": "departement", "code": "06"}], "marge_km": 60})
+        app.__dict__.pop("_sector_cache", None)
+        z = app.analysis_zone()
+        qz = arb._qth_zone()
+    finally:
+        arb.plan.clear()
+        arb.plan.update(saved_plan)
+        app.__dict__.pop("_sector_cache", None)
+    check("Plan de réception : le secteur délimité devient la zone de tous les bulletins (marge 60 km)",
+          z.get("sector") is not None and z["radius"] == 60 and "Alpes-Maritimes" in z["label"]
+          and hasattr(qz[0], "distance_to"), z.get("label", ""))
+
+    # 4. station météo de l'opérateur
+    cumulus = ("19/12/26 08:50:00 9.4 81 6.3 18.0 22.0 315 0.0 1.2 1012.4 NW 3 km/h C hPa mm 12.3 -0.5 20.1 300.2 "
+               "0.0 20.5 45 9.4 0.1 11.0 13:00 4.0 06:00 25.0 08:12 35.0 08:12 1016.0 00:10 1012.1 08:40 1.9.4 1099 31.0")
+    ws = SM.WeatherStation(tmp / "station_meteo.json")
+    ws.cfg.update(active=True, source="x", format="cumulus")
+    t0 = _t.time()
+    ws.history = [(t0 - 3 * 3600, {"pressure_hpa": 1015.4})]
+    r = ws.poll(now=t0, text=cumulus)
+    obs = ws.as_observation(now=t0)
+    cr = SM.parse_clientraw("12345 10.0 15.0 270 12.5 60 1009.0 2.4 30 200 0.0")
+    js = SM.parse_json('{"temp_c": 8, "pressure_hpa": 1011, "wind_kmh": 30}')
+    check("Station météo lue (Cumulus, Weather Display, JSON) : tendance de pression sur 3 h calculée, relevé au "
+          "format des observations (pression, tendance, vent)",
+          r and abs(r["pressure_hpa"] - 1012.4) < 0.01 and ws.tendency_3h(t0) == -3.0
+          and obs.get("Tendance 3 h", "").startswith("baisse (1,6") and obs.get("Vent") == "NO"
+          and obs.get("Force du vent") == "Force 3" and abs(cr["wind_kmh"] - 18.52) < 0.01 and js["pressure_hpa"] == 1011,
+          f"{obs}")
+    saved_ws = app.__dict__.get("_weather_station")
+    form = app.__dict__.get("operator_observation_form")
+    try:
+        app.__dict__["_weather_station"] = ws
+        ws.history[-1] = (_t.time(), ws.history[-1][1])
+        app.operator_observation_form = lambda: {"Date UTC": "2026-12-19 06:00 UTC", "Pression hPa": "1016",
+                                                 "Mer": "agitée (1,25 à 2,5 m)"}
+        merged = arb.operator_observation()
+    finally:
+        if saved_ws is None:
+            app.__dict__.pop("_weather_station", None)
+        else:
+            app.__dict__["_weather_station"] = saved_ws
+        if form is None:
+            app.__dict__.pop("operator_observation_form", None)
+    check("Relevé de la station plus récent que la saisie : il la remplace, l'état de la mer saisi reste",
+          merged.get("Pression hPa") == "1012.4" and merged.get("Mer", "").startswith("agitée"), str(merged)[:200])
+
+    # 5. GRIB « terre » : rafales, pluie, instabilité
+    line, kb = saildocs.build_request((43.57, 7.0), step_deg=1.0, land=True)
+    line0, kb0 = saildocs.build_request((43.57, 7.0), step_deg=1.0)
+    ref = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+    lats, lons = np.arange(41, 46.01, 1.0), np.arange(3, 11.01, 1.0)
+    LA, _LO = np.meshgrid(lats, lons, indexing="ij")
+    spec = []
+    for step in (0, 6):
+        spec += [dict(param=180, ref=ref, step_h=step, la1=41, lo1=3, la2=46, lo2=11, di=1, dj=1, values=20 + 0 * LA, dscale=1),
+                 dict(param=59, ref=ref, step_h=step, la1=41, lo1=3, la2=46, lo2=11, di=1, dj=1, values=0.002 + 0 * LA, dscale=5),
+                 dict(param=157, ref=ref, step_h=step, la1=41, lo1=3, la2=46, lo2=11, di=1, dj=1, values=1500 + 0 * LA, dscale=0),
+                 dict(param=11, ref=ref, step_h=step, la1=41, lo1=3, la2=46, lo2=11, di=1, dj=1, values=285.15 + 0 * LA, dscale=1)]
+    rows_g = G.summarize(G.read_messages(G.encode_simple(spec)), (43.57, 7.0))
+    land = AD.land_lines("", None, rows_g)
+    check("Demande Saildocs « terre » (GUST, RAIN, AIRTMP, CAPE) et lecture : rafales 72 km/h, pluie 7 mm/h, orages "
+          "possibles", "GUST,RAIN,AIRTMP,CAPE" in line and kb > kb0 and abs(rows_g[0]["gust_max_ms"] - 20) < 0.1
+          and abs(rows_g[0]["rain_max_mmh"] - 7.2) < 0.2 and abs(rows_g[0]["air_c"] - 12.0) < 0.1
+          and any("orages possibles" in x for x in land), " | ".join(land)[:300])
+
+    # 6. bulletin ADRASEC : vigilance recopiée, échéances, à terre ; message Winlink prêt
+    vig = AD.vigilance_lines({"couleur": "Orange", "phenomenes": "vent violent", "source": "Météo-France 16:00"})
+    hz = AD.horizon_lines(it_sector, {"level": "JAUNE", "reliability": {"score": 55}}, now=now.replace(hour=6))
+    check("Bulletin ADRASEC : vigilance officielle recopiée (distincte des calculs), synthèse 0-6 h / 6-24 h / 1-3 j",
+          "ORANGE" in vig[0] and "vent violent" in vig[0] and any("0 à 6 h" in x and "55 %" in x for x in hz)
+          and any("6 à 24 h" in x and "■■■□" in x for x in hz), " | ".join(vig + hz)[:300])
+    src = Path(tempfile.mkdtemp()) / "c.png"
+    img = np.full((1300, 1800), 255, np.uint8)
+    for i in range(0, 1800, 37):
+        img[:, i] = 0
+    img[rng.random(img.shape) < 0.01] = 0
+    from PIL import Image as _I
+
+    _I.fromarray(img).save(src)
+    hf = compact_attachment(src, tmp / "a_hf.png", AD.HF_ATTACH_MAX)
+    vhf = compact_attachment(src, tmp / "a_vhf.png", AD.VHF_ATTACH_MAX)
+    rep = tmp / "BULLETIN_ADRASEC_F4NMK_20261219_090000Z.txt"
+    rep.write_text("x", encoding="utf-8")
+    msg = arb.write_winlink_message(rep, "BULLETIN\n\nEN BREF\n" + "ligne\n" * 30 + "Détail technique : x\n", src)
+    check("Message Winlink prêt : texte sans la technique, carte noir et blanc sous 30 ko (HF) et 12 ko (VHF)",
+          0 < hf <= 30 * 1024 and 0 < vhf <= 12 * 1024 and "Détail technique" not in msg["body"]
+          and Path(msg["text_file"]).is_file() and msg["attach_bytes"].get("HF"), f"{hf} {vhf} {msg['attach_bytes']}")
+
+    # 7. vocabulaire RTTY et bulletins reçus plusieurs fois
+    fr = translate_prose("IN THE AEGEAN SEA AND ADJACENT WATERS STORM-FORCE SQUALLS AND VERY POOR VISIBILITIES, "
+                         "APPROX. 30 KNOTS, SIGNIFICANT WAVE HEIGHT BETWEEN 4 AND 6 M, FROM VARIOUS DIRECTIONS")
+    check("Traduction : nœuds, environ, grains de force 10, visibilités très réduites, eaux voisines, hauteur "
+          "significative, directions variables (mots restés en anglais le 13/12)",
+          all(w in fr for w in ("30 nœuds", "environ", "grains de force 10", "visibilités très réduites", "eaux voisines",
+                                "hauteur significative", "directions variables"))
+          and not any(w in fr for w in ("KNOTS", "APPROX", "SQUALLS", "ADJACENT")), fr)
+    from wefax_station.weather import dossier as D
+
+    head = "ZCZC 001\nFQMM78 EDZW 130600\nSEA STATE FORECAST\n"
+    t1 = datetime(2026, 12, 13, 9, 0, tzinfo=timezone.utc)
+    docs = [{"station": "DDK9", "freq": 10100.8, "time": t1 + timedelta(minutes=30 * i), "product": "", "body": head + body}
+            for i, body in enumerate((
+                "LIGURIAN SEA (43.6N 8.9E) WATER 15 C\nSA 13. 12Z: SE 3 0.5 M //\nSA 13. 1)+: S 4 1 M //\nNNNN\n",
+                "LIGURIAN SEA (43.6N 8.9E) WATER 15 C\nSA 13. 1&Z: SE 3 0.5 M //\nSA 13. 18Z: S 4 1 M //\nNNNN\n"))]
+    dos = D.assemble(docs, now=t1 + timedelta(hours=2))
+    lig = next((p for p in dos["points"] if "LIGURIAN" in p["point"]), None)
+    src_lines = D.sources_lines(dos, now=t1 + timedelta(hours=2))
+    check("Même bulletin reçu deux fois : échéances perdues dans l'une reprises de l'autre, une seule ligne « reçu 2 "
+          "fois »", lig is not None and len(lig["steps"]) == 2 and len(src_lines) == 1 and "reçu 2 fois" in src_lines[0],
+          f"{lig and [(s['date'], s['hour']) for s in lig['steps']]} {src_lines}")
+
+    # 8. essai A/B du réducteur de bruit (simulé, périodes raccourcies)
+    calls = []
+    saved = (app.NR_PHASE_S, app.radio.__dict__.get("set_noise_reduction"), app.radio.port_open, app.radio.handshake_ok,
+             app.rx_current_line)
+    snr = {"v": 10.0}
+
+    def fake_nr(on):
+        calls.append(on)
+        snr["v"] = 13.0 if on else 10.0
+        return True
+
+    try:
+        app.NR_PHASE_S = 6
+        app.radio.set_noise_reduction = fake_nr
+        app.radio.port_open, app.radio.handshake_ok, app.rx_current_line = True, True, 0
+        app.dsp.stream.__dict__["snr_env_db"] = 10.0
+        orig_sample = app._nr_sample
+
+        def sample(on):
+            app.dsp.stream.snr_env_db = snr["v"]
+            orig_sample(on)
+
+        app._nr_sample = sample
+        app._nr_test = None
+        LOG.clear()
+        started = app.nr_ab_test()
+        t_end = _t.time() + 60
+        while _t.time() < t_end and "_nr_test" in app.__dict__:
+            pump(root, 0.3)
+    finally:
+        app.NR_PHASE_S = saved[0]
+        app.radio.__dict__.pop("set_noise_reduction", None)
+        app.radio.port_open, app.radio.handshake_ok, app.rx_current_line = saved[2], saved[3], saved[4]
+        app.__dict__.pop("_nr_sample", None)
+        app.__dict__.pop("_nr_test", None)
+    line = next((x for x in LOG if "Réducteur de bruit sur" in x), "")
+    check("Essai A/B du NR : 6 périodes, NR remis à l'arrêt, gain mesuré annoncé comme un conseil",
+          started and calls[-1] is False and calls.count(True) == 3 and "+3.0 dB" in line, f"{calls} {line[:160]}")
+
+
+def test_v2300(app, root):
+    """2.30.0 — audit du 19/12, priorité 3 : veille APRS en VHF (capacité du poste et de l'antenne vérifiée),
+    second récepteur SDR en option, erreurs comptées, choix de fréquence à part, interface Qt seule."""
+    print("2.30.0 — APRS VHF, second récepteur SDR, erreurs comptées, choix de fréquence en module, Qt seule")
+    import socket
+    import threading
+
+    from wefax_station.aprs.ax25 import encode_frame, frame_to_raw_bits
+    from wefax_station.core import errors as E
+    from wefax_station.hybrid.frequency_choice import FrequencyChoiceMixin
+    from wefax_station.radio.profiles import model_bands
+    from wefax_station.radio.second_rx import RigctlClient, SecondReceiver, decode_wefax
+    from wefax_station.sim.signals import fm_from_frequency, wefax_broadcast
+
+    # 1. capacité HF + VHF : poste, antenne déclarée
+    arb = app.hybrid_arbiter
+    r = app.radio
+    saved = (r.port_open, r.handshake_ok, None, dict(arb.plan))
+    caps = {}
+    try:
+        r.port_open = r.handshake_ok = True
+        for model, ant in (("IC-7300", True), ("IC-705", False), ("IC-705", True), ("IC-9700", True)):
+            r.__dict__["civ_addr"] = {"IC-7300": 0x94, "IC-705": 0xA4, "IC-9700": 0xA2}[model]
+            arb.plan.update({"aprs_antenne_vhf": ant})
+            caps[(model, ant)] = app.aprs_capability()
+    finally:
+        r.port_open, r.handshake_ok = saved[0], saved[1]
+        r.__dict__["civ_addr"] = 0xA4
+        arb.plan.clear()
+        arb.plan.update(saved[3])
+    check("APRS : IC-7300 refusé (HF seulement), IC-705 sans antenne VHF déclarée refusé, IC-705 avec antenne "
+          "accepté, IC-9700 refusé (pas de HF)",
+          not caps[("IC-7300", True)][0] and "HF seulement" in caps[("IC-7300", True)][1]
+          and not caps[("IC-705", False)][0] and "antenne VHF" in caps[("IC-705", False)][1]
+          and caps[("IC-705", True)][0] and not caps[("IC-9700", True)][0]
+          and model_bands("FT-991A") == "HF+VHF" and model_bands("FT-710") == "HF",
+          str({k: v[0] for k, v in caps.items()}))
+
+    # 2. séance APRS (poste simulé) : réglage FM, trames décodées, retour en HF, relevé dans le bulletin
+    fs = int(app.audio_fs or 48000)
+    info = "!4334.50N/00702.10E_220/008g015t059r000p012P005h78b10123"
+    raw = np.asarray(frame_to_raw_bits(encode_frame("F4XYZ-13", "APRS", info, ("WIDE1-1",))))
+    spb = fs / 1200.0
+    idx = np.minimum((np.arange(int(len(raw) * spb)) / spb).astype(int), len(raw) - 1)
+    afsk = np.concatenate([np.zeros(fs // 4), fm_from_frequency(np.where(raw[idx] == 1, 1200.0, 2200.0), fs),
+                           np.zeros(fs // 4)])
+    calls = []
+    saved_set = r.__dict__.get("set_wefax_frequency")
+    r.set_wefax_frequency = lambda f, off=True: calls.append(("HF", f)) or True
+    f0 = float(r.actual_freq_khz)
+    try:
+        app.aprs_obs = []
+        LOG.clear()
+        started = app.aprs_session_start(1, reason="essai")
+        on_vhf = abs(r.actual_freq_khz - 144800.0) < 0.1
+        blocked = (arb.evaluate_hybrid_schedule() is None) and arb.current_activity == "APRS"
+        app.aprs_feed(afsk)
+        app.aprs_session_end("essai")
+        lines = app.aprs_report_lines(qth=(43.56, 7.04))
+    finally:
+        if saved_set is None:
+            r.__dict__.pop("set_wefax_frequency", None)
+        r.actual_freq_khz = f0
+        app.aprs_session_active = False
+    check("Séance APRS : poste en FM 144,800 MHz, automatisme suspendu, station météo décodée, retour sur la fréquence "
+          "HF de départ, relevé repris « à terre »",
+          started and on_vhf and blocked and calls and abs(calls[-1][1] - f0) < 0.1 and lines and "F4XYZ-13" in lines[0]
+          and any("Veille APRS terminée" in x and "1 station(s) météo" in x for x in LOG), f"{calls} {lines}")
+    saved_line = app.rx_current_line
+    try:
+        arb.plan["aprs_veille"] = True
+        app.rx_current_line = 400
+        app.waiting_after_stop = False
+        busy = app._aprs_can_start()
+    finally:
+        app.rx_current_line = saved_line
+        arb.plan.pop("aprs_veille", None)
+    check("Pas de veille APRS pendant une carte ni sans capacité vérifiée", not busy[0], busy[1])
+
+    # 3. second récepteur : commande rigctl (serveur simulé), refus de l'émission, copie décodée
+    got = []
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(5)
+    port = srv.getsockname()[1]
+
+    def serve():
+        for _ in range(4):
+            try:
+                c, _a = srv.accept()
+            except OSError:
+                return
+            line = c.recv(100).decode().strip()
+            got.append(line)
+            c.sendall(b"7878100\n" if line == "f" else b"RPRT 0\n")
+            c.close()
+
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    rig = RigctlClient("127.0.0.1", port)
+    rx = SecondReceiver(None)
+    rx.cfg.update(controle="rigctl", hote="127.0.0.1", port=port)
+    tuned = rx.tune_khz(7880.0)
+    freq = rig.get_freq()
+    try:
+        rig._cmd("T 1")
+        refused = False
+    except PermissionError:
+        refused = True
+    srv.close()
+    check("Second récepteur : réglé par rigctl en USB à −1,9 kHz de la porteuse, fréquence relue, commande d'émission "
+          "refusée", tuned == 7880.0 and "M USB 2800" in got and "F 7878100" in got and freq == 7878100 and refused,
+          str(got))
+    chart = np.full((260, 1809), 255, np.uint8)
+    rs = np.random.default_rng(7)
+    for _ in range(40):  # aplats et traits irréguliers, comme une carte (pas de motif périodique)
+        y, xx = rs.integers(0, 240), rs.integers(0, 1700)
+        chart[y:y + rs.integers(3, 20), xx:xx + rs.integers(10, 100)] = 0
+    sig, _info = wefax_broadcast(chart / 255.0 if chart.max() > 1 else chart, fs=12000)
+    img, conf = decode_wefax(sig, 12000)
+    check("Copie du second récepteur décodée hors ligne (phasage retiré, arrêt au STOP)",
+          img is not None and img.shape[1] == 1809 and 200 <= len(img) <= 280, f"{None if img is None else img.shape}")
+    rx2 = SecondReceiver(None)
+    rx2._dev_fs = 12000
+    rx2._ring = [np.zeros(12000 * 60, np.float32)]
+    rx2._ring_n = 12000 * 60
+    rx2.start_capture()
+    rx2._chunks.append(np.zeros(12000 * 100, np.float32))
+    x, fs2 = rx2.stop_capture()
+    check("Copie SDR : les 90 s d'avant le tracé (START, phasage) sont reprises", len(x) == 12000 * 160 and fs2 == 12000,
+          str(len(x)))
+
+    # 4. erreurs avalées comptées ; choix de fréquence dans son module ; Qt seule
+    E.reset()
+    for _ in range(3):
+        try:
+            raise ValueError("essai")
+        except Exception as _exc:
+            E.note_swallowed("essai:1", _exc)
+    from wefax_station import launcher as L
+
+    check("Erreurs sans effet sur la réception comptées par endroit (diagnostics, journal)",
+          E.counts() == {"essai:1": 3} and "×3" in E.summary() and "Erreurs avalées" in app.diagnostics_text(),
+          E.summary())
+    E.reset()
+    check("Choix de fréquence dans hybrid/frequency_choice.py (méthodes de l'arbitre inchangées)",
+          isinstance(arb, FrequencyChoiceMixin) and all(hasattr(arb, m) for m in (
+              "quiet_scan_choice", "forecast_pick", "observed_open", "best_family_station")))
+    check("Interface Qt seule (--tk : secours historique)", L.wanted_ui(argv=[]) == "qt" and L.wanted_ui(argv=["--tk"]) == "tk")
+
+
 def main():
     print("Dossier de test temporaire :", TMP)
     root = tk.Tk()
@@ -6821,6 +7206,8 @@ def main():
             test_2279,
             test_2280,
             test_v2280,
+            test_v2290,
+            test_v2300,
             test_scan,
             test_ui,
         )

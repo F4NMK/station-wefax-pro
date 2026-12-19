@@ -10,6 +10,7 @@ Un repérage est mémorisé par famille d'émetteur et type de carte (même mise
 l'autre) dans configuration/reperage_cartes.json.
 """
 
+from wefax_station.core.errors import note_swallowed
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -103,8 +104,8 @@ class GeorefStore:
             from wefax_station.storage.atomic import atomic_json
 
             atomic_json(self.path, self.data)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("weather.georef:106", _exc)
 
     def add(self, geo):
         self.data["items"] = [

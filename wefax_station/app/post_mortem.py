@@ -16,6 +16,7 @@ s'épuisait. Désormais :
 Aucune action n'est prise : on constate et on écrit, rien n'est modifié dans Windows.
 """
 
+from wefax_station.core.errors import note_swallowed
 import ctypes
 import json
 import os
@@ -63,8 +64,8 @@ def process_health():
             n = wintypes.DWORD()
             if k32.GetProcessHandleCount(proc, ctypes.byref(n)):
                 h["handles"] = int(n.value)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.post_mortem:66", _exc)
     else:
         try:
             for line in Path("/proc/self/status").read_text().splitlines():
@@ -73,8 +74,8 @@ def process_health():
                 elif line.startswith("VmHWM:"):
                     h["peak_mb"] = int(line.split()[1]) / 1024
             h["handles"] = len(os.listdir("/proc/self/fd"))
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.post_mortem:76", _exc)
     return h
 
 
@@ -217,8 +218,8 @@ def _console_codepages():
         try:
             cps.append(f"cp{ctypes.windll.kernel32.GetOEMCP()}")
             cps.append(f"cp{ctypes.windll.kernel32.GetACP()}")
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.post_mortem:220", _exc)
     return cps + ["cp850", "cp1252"]
 
 
@@ -415,8 +416,8 @@ def windows_reboot_pending():
                 return True
             except OSError:
                 continue
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("app.post_mortem:418", _exc)
     return False
 
 

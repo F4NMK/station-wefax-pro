@@ -261,6 +261,32 @@ def exercise_all(st, win, app):
         expect("position" not in st.setup_missing() and wd.save() is False and "Locator" in wd.l_err.text()
                and st.hybrid_arbiter.plan["locator"] == "JN33MN", "accueil : locator faux refusé")
         wd.reject()
+        # 2.29.0 — secteur délimité (département + zone tracée), station météo (essai d'un fichier), vigilance
+        d.e_depts.setText("06 Alpes-Maritimes")
+        d.e_margin.setText("60")
+        d.e_zone.setText("43.5, 6.9 ; 43.95, 7.1 ; 43.75, 7.55")
+        expect(d.save_plan() and len(st.hybrid_arbiter.plan["secteurs"]) == 2 and st.hybrid_arbiter.plan["marge_km"] == 60
+               and "Alpes-Maritimes" in d.l_sector.text(), "secteur délimité")
+        z = st.analysis_zone()
+        expect(z.get("sector") is not None and z["radius"] == 60, "zone d'analyse = secteur")
+        rt = TMP / "realtime.txt"
+        rt.write_text("19/12/26 08:50:00 9.4 81 6.3 18.0 22.0 315 0.0 1.2 1012.4 NW 3 km/h C hPa mm 12.3 -0.5",
+                      encoding="utf-8")
+        d.e_ws.setText(str(rt))
+        d._ws_test()
+        expect("1012.4 hPa" in d.l_ws.text(), "station météo : essai")
+        d.e_depts.setText("")
+        d.e_zone.setText("")
+        d._clear_zones()
+        expect(d.save_plan() and not st.hybrid_arbiter.plan["secteurs"], "secteur retiré")
+        # 2.30.0 — veille APRS (poste non relié : refusée, raison dite) et second récepteur
+        d.k_aprs.setChecked(True)
+        d._aprs_save()
+        expect(st.hybrid_arbiter.plan.get("aprs_veille") is True and "non relié" in d.l_aprs.text(), "veille APRS")
+        d.k_aprs.setChecked(False)
+        d._aprs_save()
+        d._rx2_test()
+        expect("Second récepteur" in d.l_rx2.text(), "second récepteur")
         d.sync()
         d.close()
 
@@ -396,6 +422,23 @@ def exercise_all(st, win, app):
 
     run("Météo & bulletin (compilation, enregistrement, statistiques)", desk)
     run("rapport en un clic", lambda: expect(Path(str(win.one_click_report())).is_file(), "fichier du rapport"))
+
+    def winlink_message():  # 2.29.0
+        st.adrasec_var.set(True) if hasattr(st, "adrasec_var") else None
+        d = win.open_winlink_message()
+        app.processEvents()
+        expect(d.msg is None or ("Objet" in d.l_head.text() and d.txt.toPlainText()), "message préparé")
+        d.e_to.setText("F1ABC")
+        d._save_to()
+        expect(st.hybrid_arbiter.plan.get("winlink_destinataires") == "F1ABC", "destinataire enregistré")
+        d.close()
+        st.show_alert_banner("⛔ essai", notify=False)
+        app.processEvents()
+        expect(win.lbl_alert.isVisibleTo(win), "bandeau d'alerte")
+        st.show_alert_banner(None)
+        expect(not win.lbl_alert.isVisibleTo(win), "bandeau d'alerte retiré")
+
+    run("message Winlink du bulletin, bandeau d'alerte (2.28-2.29)", winlink_message)
 
     def sources():
         d = win.open_sources()

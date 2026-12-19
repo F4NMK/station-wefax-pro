@@ -1,5 +1,6 @@
 """Espace de travail portable : dossiers par opérateur / jour UTC, index, rétention, journaux tournants."""
 
+from wefax_station.core.errors import note_swallowed
 import hashlib
 import json
 import logging
@@ -118,8 +119,8 @@ def resolve_data_root(anchor: Path, unsafe=lambda p: False):
             custom = Path(pointer.read_text(encoding="utf-8").strip())
             if str(custom) and not unsafe(custom) and _writable(custom):
                 return custom
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("storage.portable:121", _exc)
     if _version_key(anchor.name) is not None:
         shared = anchor.parent / SHARED_ROOT_NAME
         if not unsafe(shared):
@@ -191,8 +192,8 @@ class PortableWorkspaceManager:
                 logger.removeHandler(h)
                 try:
                     h.close()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("storage.portable:194", _exc)
             handler = RotatingFileHandler(
                 str(log_file), maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8"
             )
@@ -238,8 +239,8 @@ class PortableWorkspaceManager:
             if ok:
                 try:
                     pointer_file.write_text(str(chosen_path), encoding="utf-8")
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("storage.portable:241", _exc)
                 return chosen_path
             raise RuntimeError(f"Dossier choisi inaccessible en écriture ({chosen_path}) : {err2}")
         raise RuntimeError("Aucune racine portable valide sélectionnée.")
@@ -257,8 +258,8 @@ class PortableWorkspaceManager:
         help_file = self.root_dir / "aide" / "guide_indices_fiabilite_et_selection_hf.txt"
         try:
             help_file.write_text(WeatherReliabilityEstimator.HELP_TEXT_FR, encoding="utf-8")
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("storage.portable:260", _exc)
 
         tpl_path = self.root_dir / "modeles" / "modele_bulletin_adrasec.txt"
         if not tpl_path.exists():
@@ -307,8 +308,8 @@ class PortableWorkspaceManager:
             self.raw_audio_enabled = bool(data.get("raw_audio_enabled", False))
             self.raw_audio_max_minutes = max(1, min(60, int(data.get("raw_audio_max_minutes", 15))))
             self.raw_audio_max_mb = max(10, min(500, int(data.get("raw_audio_max_mb", 80))))
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("storage.portable:310", _exc)
 
     def operator_tag(self, callsign: str = None) -> str:
         raw = callsign if callsign is not None else self.app.operator_callsign_var.get()
@@ -528,8 +529,8 @@ class PortableWorkspaceManager:
                     try:
                         wm = json.loads(web_meta.read_text(encoding="utf-8"))
                         ref_dt = datetime.fromisoformat(wm["first_download_utc"].replace("Z", "+00:00"))
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        note_swallowed("storage.portable:531", _exc)
                 if ref_dt < now_utc - timedelta(days=self.retention_days_for(path, rx_root)):
                     try:
                         sz = path.stat().st_size

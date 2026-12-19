@@ -8,6 +8,7 @@ radio_link.py, scanner.py, reception.py, spectral_watch.py), sans aucun widget T
 Lancement : python -m wefax_station.qt
 """
 
+from wefax_station.core.errors import note_swallowed
 import os
 import sys
 
@@ -32,6 +33,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from wefax_station.app.aprs_watch import AprsWatchMixin
+from wefax_station.app.second_receiver import SecondReceiverMixin
 from wefax_station.app.archive_access import ArchiveAccessMixin
 from wefax_station.app.audio_recording import AudioRecordingMixin
 from wefax_station.app.bulletin_compose import BulletinComposeMixin
@@ -386,8 +389,8 @@ class StationWindow(QMainWindow):
                 self.restoreGeometry(base64.b64decode(prefs["geometry"]))
             if state_ok:
                 self.restoreState(base64.b64decode(prefs["state"]))
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("qt.app:391", _exc)
         if not state_ok:  # 1re fois : journal bas et compact, la carte garde la place
             self.resizeDocks([self.dock_journal], [170], Qt.Vertical)
             self.resizeDocks([self.dock_journal, self.dock_teleprinter], [55, 45], Qt.Horizontal)
@@ -478,18 +481,6 @@ class StationWindow(QMainWindow):
             self.station._refresh_vfo_now()
             if save:
                 self.save_ui_prefs()
-
-    def set_startup_ui(self, ui):
-        from wefax_station.launcher import write_ui_choice
-
-        try:
-            p = write_ui_choice(ui)
-        except Exception as exc:
-            self.station.notify_error("Interface au démarrage", str(exc))
-            return
-        name = "Qt" if ui == "qt" else "Tkinter"
-        self.station.log_event(f"Interface au démarrage : {name} (launch.bat et launchQt.bat), enregistré dans {p.name}.")
-        self.station.show_status(f"Au prochain démarrage, l'interface {name} s'ouvrira (launch.bat comme launchQt.bat).")
 
     def _place_waterfall(self):
         """Chute d'eau : dans l'afficheur de la façade si elle y tient (grand écran), sinon sous le spectre."""
@@ -619,6 +610,8 @@ class StationWindow(QMainWindow):
         act(m, "stations", "Résultats du dernier scan / choisir la fréquence…", self.open_stations)
         act(m, "quality", "Qualité des cartes par fréquence et par heure…", self.open_quality)
         act(m, "propagation", "Prévision de propagation (fréquences conseillées sur 24 h)…", self.open_propagation)
+        act(m, "nr_ab", "Essai du réducteur de bruit du poste (A/B, 2 min, entre deux cartes)", st.nr_ab_test)
+        act(m, "aprs_test", "Essai de réception APRS en VHF (10 min, entre deux cartes)", st.aprs_test)
         m.addSeparator()
         mode = m.addMenu("Mode de réception")
         group = QActionGroup(self)
@@ -689,30 +682,20 @@ class StationWindow(QMainWindow):
             self.presentation_actions[key] = a
         act(m, "layout_reset", "Rétablir la disposition par défaut", self.reset_layout)
         # 2.21.1 — interface ouverte au démarrage (launch.bat comme launchQt.bat)
-        from wefax_station.launcher import read_ui_choice
 
-        ui_menu = m.addMenu("Interface au démarrage")
-        group = QActionGroup(self)
-        self.ui_actions = {}
-        cur = read_ui_choice() or "qt"
-        for key, label in (("qt", "Qt (moderne : présentations, chute d'eau, bulletin mis en page)"),
-                           ("tk", "Tkinter (historique)")):
-            a = QAction(label, self, checkable=True)
-            a.setChecked(key == cur)
-            a.triggered.connect(lambda _=False, k=key: self.set_startup_ui(k))
-            group.addAction(a)
-            ui_menu.addAction(a)
-            self.ui_actions[key] = a
+        self.ui_actions = {}  # 2.30.0 — plus de choix d'interface : Qt seule
 
         m = bar.addMenu("Bulletins")
         act(m, "teleprinter", "Téléscripteur RTTY / NAVTEX (direct et bulletins reçus)", self.open_teleprinter)
         act(m, "desk", "Météo && bulletin (réceptions, analyse, rédaction)", self.open_bulletin_desk)
         act(m, "report", st.report_label() + " (1 clic)", self.one_click_report)
+        act(m, "wl_message", "Message Winlink du bulletin (texte + carte réduite)…", self.open_winlink_message)
         m.addSeparator()
         act(m, "sources", "Programmes : sources officielles (télécharger et comparer)…", lambda: st.show_sources_window(refresh=True))
 
         m = bar.addMenu("Winlink")
         act(m, "winlink", "Assistant Winlink par VARA HF…", self.open_winlink)
+        act(m, "wl_message2", "Message Winlink du bulletin ADRASEC…", self.open_winlink_message)
 
         m = bar.addMenu("Réglages")
         act(m, "set_radio", "Radio…", lambda: self.open_settings("RADIO"))
@@ -853,6 +836,12 @@ class StationWindow(QMainWindow):
         d.fill()
         return d
 
+    def open_winlink_message(self):
+        from wefax_station.qt.winlink import WinlinkMessageDialog
+
+        d = self._dialog("wl_message", lambda: WinlinkMessageDialog(self.station, self))
+        return d
+
     def one_click_report(self):
         st = self.station
         path = st.hybrid_arbiter.generate_adrasec_orsec_report_1click()
@@ -938,8 +927,8 @@ class StationWindow(QMainWindow):
             return
         try:
             QApplication.alert(self, 0)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("qt.app:953", _exc)
         try:
             from PySide6.QtWidgets import QSystemTrayIcon
 
@@ -951,8 +940,8 @@ class StationWindow(QMainWindow):
                 tray.setToolTip("Station WEFAX PRO")
                 tray.show()
             tray.showMessage("Station WEFAX PRO", str(text), QSystemTrayIcon.MessageIcon.Warning, 15000)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("qt.app:966", _exc)
 
     # ------------------------------------------------------------------ Winlink
     def show_winlink_banner(self, gw):
@@ -1013,6 +1002,8 @@ class QtStationApp(
     StationActionsMixin,
     BulletinComposeMixin,
     WinlinkLinkMixin,
+    AprsWatchMixin,
+    SecondReceiverMixin,
     QtViewMixin,
 ):
     """Station complète (même moteur que la version Tkinter) affichée dans une fenêtre Qt."""
@@ -1046,7 +1037,7 @@ class QtStationApp(
         self.refresh_image_view()
         window.load_ui_prefs()
         self.log_event(
-            f"🚀 {SOFTWARE_BRAND} — interface Qt prête : même moteur que la version Tkinter ; "
+            f"🚀 {SOFTWARE_BRAND} — interface Qt prête ; "
             f"archives {self.portable_ws.root_dir}"
         )
         # 3. toutes les tâches périodiques (mêmes délais que la version Tkinter)
@@ -1065,8 +1056,8 @@ class QtStationApp(
             return
         try:
             self.window.save_ui_prefs()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("qt.app:1082", _exc)
         self.windows_session_ending()
         self._qt_closed = True
 

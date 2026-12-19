@@ -86,3 +86,22 @@ def icom_model_name(addr):
     except (TypeError, ValueError):
         return "Icom"
     return ICOM_MODELS.get(a, f"Icom (CI-V 0x{a:02X})")
+
+
+# 2.30.0 — bandes reçues par modèle (veille APRS en VHF) : "HF+VHF", "HF", "VHF" (sans HF). Sources : fiches
+# techniques des constructeurs. Un modèle absent de la table est « inconnu » : la veille VHF n'est alors
+# proposée que si l'opérateur confirme lui-même que son poste reçoit le 144 MHz.
+BANDS_BY_MODEL = {
+    "IC-705": "HF+VHF", "IC-7100": "HF+VHF", "IC-9100": "HF+VHF", "IC-7000": "HF+VHF", "IC-R8600": "HF+VHF",
+    "IC-7300": "HF", "IC-7610": "HF", "IC-7851": "HF", "IC-7600": "HF", "IC-7410": "HF", "IC-7200": "HF",
+    "IC-7700": "HF", "IC-7800": "HF", "IC-R75": "HF",
+    "IC-9700": "VHF", "IC-905": "VHF",
+    "FT-991": "HF+VHF", "FT-991A": "HF+VHF", "FT-817/818/857/897": "HF+VHF",
+    "FT-450": "HF", "FT-450D": "HF", "FT-2000": "HF", "FT-950": "HF", "FTDX5000": "HF", "FTDX3000": "HF",
+    "FT-891": "HF", "FTDX101D": "HF", "FTDX101MP": "HF", "FTDX10": "HF", "FT-710": "HF",
+}
+
+
+def model_bands(model_name):
+    """"HF+VHF", "HF", "VHF" ou "" (inconnu) pour un nom de modèle tel que le contrôleur le donne."""
+    return BANDS_BY_MODEL.get(str(model_name or "").strip(), "")

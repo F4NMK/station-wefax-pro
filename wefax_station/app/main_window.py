@@ -4,7 +4,10 @@ L'ordre des phases d'initialisation reproduit exactement l'ordre d'exécution de
 cascade de constructeurs (V2.0 → 2.1 → 2.3 → 2.4 → 2.5 → bandeau → socle portable/RTTY).
 """
 
+from wefax_station.core.errors import note_swallowed
 import tkinter as tk
+from wefax_station.app.aprs_watch import AprsWatchMixin
+from wefax_station.app.second_receiver import SecondReceiverMixin
 from wefax_station.app.archive_access import ArchiveAccessMixin
 from wefax_station.app.archives import ArchivesMixin
 from wefax_station.app.audio_recording import AudioRecordingMixin
@@ -60,6 +63,8 @@ class StationWefaxApp(
     TeleprinterPanelMixin,
     WinlinkDeskMixin,
     SpectralWatchMixin,
+    AprsWatchMixin,
+    SecondReceiverMixin,
     LayoutMixin,
     SettingsTabsMixin,
     StylingMixin,
@@ -220,8 +225,8 @@ class StationWefaxApp(
     def _init_reception_banner(self):
         try:
             self.rx_step_banner = ReceptionStepBanner(self)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.main_window:227", _exc)
 
     def _init_portable_and_bulletins(self):
         try:
@@ -431,8 +436,8 @@ class StationWefaxApp(
                     )
                 except tk.TclError:
                     pass
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.main_window:438", _exc)
 
             self.portable_ws.enforce_retention_and_quota()
             self._hide_main_canvas_roi_overlays()

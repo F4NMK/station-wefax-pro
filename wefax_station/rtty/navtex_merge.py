@@ -16,6 +16,7 @@ Le message combiné est écrit à part ; les copies d'origine ne sont jamais mod
 
 from __future__ import annotations
 
+from wefax_station.core.errors import note_swallowed
 import difflib
 import json
 from collections import defaultdict
@@ -115,5 +116,5 @@ class NavtexCopyStore:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=0), encoding="utf-8")
             tmp.replace(self.path)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("rtty.navtex_merge:118", _exc)

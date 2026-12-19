@@ -24,6 +24,7 @@ Règles retenues (mode HYBRIDE) :
    mesure a moins de 30 min ; sinon on mesure d'abord les fréquences du programme.
 """
 
+from wefax_station.core.errors import note_swallowed
 import json
 import time
 from dataclasses import dataclass, field
@@ -332,8 +333,8 @@ class PropagationTable:
                 self.path,
                 {"schema": "propagation-1", "entries": {k: vars(v) for k, v in self.entries.items()}},
             )
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("hybrid.scheduler:335", _exc)
 
     def update(self, station, freq_khz, mode, quality, active, detail="", source="scan", when=None):
         e = PropEntry(

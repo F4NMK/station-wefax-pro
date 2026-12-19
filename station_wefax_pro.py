@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Station WEFAX Pro — F4NMK / ADRASEC : lanceur.
+"""Station WEFAX Pro — F4NMK / ADRASEC : lanceur historique, gardé pour les anciens raccourcis.
 
-Exécution :  python station_wefax_pro.py
-Dépendances : pip install -r requirements.txt
+Exécution :  python station_wefax_pro.py   (identique à station_wefax_pro_qt.py depuis la 2.30.0)
+Dépendances : pip install -r requirements.txt -r requirements-qt.txt
 """
 
 import sys

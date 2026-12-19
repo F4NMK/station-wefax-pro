@@ -12,6 +12,7 @@ dossier :
 * les points reçus mais illisibles sont signalés, avec la source qui les contenait.
 """
 
+from wefax_station.core.errors import note_swallowed
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -134,6 +135,17 @@ def assemble(docs, now=None):
         used.append(doc)
         for p in parse_point_forecasts(repaired, repaired=True):
             p["source"] = doc
+            old = points.get(p["point"])
+            if old is not None and doc["wmo"] and old["source"].get("wmo") == doc["wmo"]:
+                # 2.29.0 — même bulletin reçu plusieurs fois (FQMM78 4 fois le 13/12) : les échéances lues dans
+                # une réception complètent celles qu'une autre a perdues (« [illisible] »)
+                by_key = {(s.get("date"), s.get("hour")): s for s in old.get("steps", [])}
+                for s in p.get("steps", []):
+                    by_key[(s.get("date"), s.get("hour"))] = s
+                p["steps"] = [by_key[k] for k in sorted(by_key, key=lambda k: (str(k[0]), str(k[1])))]
+                if p.get("water_c") is None:
+                    p["water_c"] = old.get("water_c")
+                p["merged_copies"] = old.get("merged_copies", 1) + 1
             points[p["point"]] = p  # le plus récent remplace l'ancien
             unreadable.pop(p["point"], None)
         for name, v in rep.get("points", {}).items():
@@ -159,22 +171,35 @@ def day_dirs_for(workspace, now=None):
     for back in (1, 0):
         try:
             out.append(Path(workspace.reception_day_dir(now - timedelta(days=back))))
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("weather.dossier:173", _exc)
     return out
 
 
 def sources_lines(dossier, now=None):
     now = now or dossier.get("now") or datetime.now(timezone.utc)
     L = []
+    # 2.29.0 — un même bulletin reçu plusieurs fois : une seule ligne (« reçu 4 fois »)
+    groups = []
     for d in reversed(dossier["used"]):
+        key = d.get("wmo") or None
+        g = next((x for x in groups if key and x[0] == key), None)
+        if g is None:
+            groups.append([key, [d]])
+        else:
+            g[1].append(d)
+    for key, ds in groups:
+        d = ds[0]
         age_h = (now - d["time"]).total_seconds() / 3600
-        rep = d.get("repair") or {}
-        lis = f" — {rep['readable_pct']} % lisible" if rep.get("step_lines") else ""
+        best = max((x.get("repair") or {}).get("readable_pct", 0) for x in ds if (x.get("repair") or {}).get("step_lines")) \
+            if any((x.get("repair") or {}).get("step_lines") for x in ds) else None
+        lis = f" — {best} % lisible" if best is not None else ""
         what = d.get("wmo") or d.get("product") or ""
+        times = sorted(x["time"] for x in ds)
+        rep_n = f" — reçu {len(ds)} fois ({times[0]:%d/%m %H:%M} → {times[-1]:%H:%M} UTC), échéances fusionnées" if len(ds) > 1 else ""
         L.append(
             f" • {d['time']:%d/%m %H:%M} UTC ({'en cours' if d.get('live') else (f'il y a {age_h:.0f} h' if age_h >= 1 else f'il y a {age_h * 60:.0f} min')}) — "
-            f"{d['station']} {d['freq']:.1f} kHz — {what}{lis}"
+            f"{d['station']} {d['freq']:.1f} kHz — {what}{lis}{rep_n}"
         )
     obs_docs = dossier.get("obs_docs") or []
     if obs_docs:

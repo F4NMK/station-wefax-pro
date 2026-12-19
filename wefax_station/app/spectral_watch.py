@@ -12,6 +12,7 @@ visibles dans la fenêtre sont mesurées (écart au bruit) et le résultat :
 démarrage : « station entendue dans l'heure » survit à un redémarrage ou à une mise à jour.
 """
 
+from wefax_station.core.errors import note_swallowed
 import threading
 import time
 
@@ -112,6 +113,7 @@ class SpectralWatchMixin:
             and not getattr(self, "connection_busy", False)
             and not getattr(self, "carrier_scan_active", False)
             and not getattr(self, "winlink_session_active", False)
+            and not getattr(self, "aprs_session_active", False)
             and not getattr(self, "replay_active", False)
             and not getattr(getattr(self, "hybrid_arbiter", None), "veille_active", False)
             and not getattr(self, "_spectral_running", False)
@@ -190,8 +192,8 @@ class SpectralWatchMixin:
         self._spectral_save(now)
         try:
             self.refresh_propagation_views()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.spectral_watch:194", _exc)
 
     # ------------------------------------------------------------------ pour l'automatisme et l'affichage
     def spectral_info(self, sid, max_age_s=600, now=None):

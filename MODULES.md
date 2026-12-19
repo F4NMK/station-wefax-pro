@@ -70,6 +70,27 @@ l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`
 | `spectral_watch.py` | Veille spectrale : lecture périodique du spectre de l'IC-705, niveau des stations visibles, message d'arrêt | nouveau (2.8.9), corrigé (2.9.0) |
 | `winlink_desk.py` | Assistant Winlink en 3 étapes (passerelle, connexion, GRIB) | nouveau (2.8.7) |
 
+## Modules ajoutés par l'audit du 19/12/2026 (2.28.0 – 2.30.0)
+
+| Module | Rôle |
+| --- | --- |
+| `core/self_update.py` | mise à jour par Git après la carte en cours, relance par le gardien (code 75) |
+| `core/errors.py` | erreurs avalées comptées par endroit (Diagnostics, journal technique) |
+| `core/readability.py` | indice de lisibilité (points isolés, fond grisé), étalonnage sur l'avis de l'opérateur |
+| `core/winlink_attach.py` | carte réduite en PNG 1 bit sous 30 ko (HF) ou 12 ko (VHF) |
+| `propagation/calibration.py` | prévision de propagation étalonnée sur le bilan des cartes reçues |
+| `weather/sectors.py` | secteurs ADRASEC : départements (assets/departements.json), zone tracée, GeoJSON |
+| `weather/station_meteo.py` | station météo de l'opérateur (Cumulus, Weather Display, JSON), tendance 3 h |
+| `weather/adrasec.py` | rubriques ADRASEC : vigilance, échéances, à terre, par secteur, message Winlink |
+| `hybrid/frequency_choice.py` | choix de la fréquence d'une famille (sorti de `arbiter.py`, classe de base de l'arbitre) |
+| `radio/second_rx.py` | second récepteur SDR : commande rigctl, entrée audio, décodage d'une copie |
+| `app/aprs_watch.py` | veille APRS en VHF avec le poste (capacité HF + VHF et antenne vérifiées) |
+| `app/second_receiver.py` | conduite du second récepteur (fréquence sœur, copie fusionnée, APRS continu) |
+
+Interface : depuis la 2.30.0 seule l'interface Qt (`qt/`) est maintenue. Les modules Tkinter (`ui/`, `app/main_window.py`,
+`app/layout.py`, `app/canvas_view.py`, `app/settings_tabs.py`, `app/menus.py`…) restent pour `--tk` (outils de pointage sur la
+carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de nouvelles fonctions.
+
 ## Bibliothèques
 
 | Fichier | Contenu | Ancien emplacement |

@@ -1,5 +1,6 @@
 """Préparation RF vérifiée de l'IC-705 (écriture + relecture CI-V, liste blanche RX uniquement)."""
 
+from wefax_station.core.errors import note_swallowed
 import time
 
 
@@ -118,8 +119,8 @@ class RFVerified705:
             try:
                 if self._quick_check(auto, reference_pamp):
                     return
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("radio.rf_verify:121", _exc)
         self._full_prepare(auto, reference_pamp)
         cache[band] = time.monotonic()
         self.r._rf_profile_ok = cache

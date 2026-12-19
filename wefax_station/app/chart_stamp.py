@@ -4,6 +4,7 @@ Repris de app/archives.py, app/georef_tool.py et app/menus.py : la logique (arch
 en a besoin quelle que soit l'interface. Le repérage interactif de la carte reste dans app/georef_tool.py.
 """
 
+from wefax_station.core.errors import note_swallowed
 import json
 import os
 from datetime import datetime
@@ -121,8 +122,8 @@ class ChartStampMixin:
         if getattr(self, "weather_roi_box", None) is None:
             try:
                 self.refresh_roi()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.chart_stamp:124", _exc)
         box = getattr(self, "weather_roi_box", None)
         arb = getattr(self, "hybrid_arbiter", None)
         plan = arb.plan if arb is not None else {}
@@ -135,6 +136,22 @@ class ChartStampMixin:
         placed = bool(getattr(self, "roi_placed", True))
         known = bool(plan.get("qth_set"))
         zone = (self.zone_var.get() if hasattr(self, "zone_var") else "").strip()
+        # 2.29.0 — secteur délimité dans le plan (ADRASEC) : il prime sur la case placée sur une carte
+        sector = self.adrasec_sector()
+        if sector is not None:  # 2.29.0 — secteur ADRASEC délimité (départements, zone tracée)
+            margin = float(plan.get("marge_km", 50))
+            on_chart = geo is not None and self._center_roi_on(geo, sector[0], sector[1],
+                                                                sector.extent_km() + margin)
+            return {
+                "lat": sector[0],
+                "lon": sector[1],
+                "radius": margin,
+                "label": f"secteur {sector.label(margin)}",
+                "source": "secteur délimité (Réglages › Plan de réception)"
+                          + (" (case centrée d'elle-même sur la carte repérée)" if on_chart else ""),
+                "set": True,
+                "sector": sector,
+            }
         if geo is not None and box is not None and placed:
             lat, lon, r = geo.zone_from_box(box)
             r = max(30.0, r)
@@ -176,6 +193,26 @@ class ChartStampMixin:
             "source": UNSET_TEXT,
             "set": False,
         }
+
+    def adrasec_sector(self):
+        """2.29.0 — secteur délimité dans le plan de réception (weather/sectors.Sector), ou None (cercle)."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        spec = (arb.plan if arb is not None else {}).get("secteurs") or []
+        import json
+
+        key = json.dumps(spec, sort_keys=True, ensure_ascii=False)
+        cached = self.__dict__.get("_sector_cache")
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            from wefax_station.weather.sectors import build_sector
+
+            sector = build_sector(spec)
+        except Exception as exc:
+            self.log_event(f"Secteur délimité illisible ({exc!r}) : cercle autour de la position utilisé.")
+            sector = None
+        self.__dict__["_sector_cache"] = (key, sector)
+        return sector
 
     WINLINK_GRID_TTL_S = 600
 

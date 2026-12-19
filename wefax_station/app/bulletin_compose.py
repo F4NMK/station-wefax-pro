@@ -32,6 +32,57 @@ def parse_dt(s):
 
 
 class BulletinComposeMixin:
+    # ------------------------------------------------------------- station météo de l'opérateur (2.29.0)
+    WEATHER_STATION_TICK_MS = 60000
+
+    def weather_station(self):
+        ws = self.__dict__.get("_weather_station")
+        if ws is None:
+            from wefax_station.weather.station_meteo import WeatherStation
+
+            base = Path(getattr(self, "base_root_dir", ".") or ".") / "configuration"
+            ws = self.__dict__["_weather_station"] = WeatherStation(base / "station_meteo.json")
+        return ws
+
+    def _weather_station_loop(self):
+        if getattr(self, "closing", False):
+            return
+        try:
+            ws = self.weather_station()
+            if ws.due() and not getattr(self, "_weather_station_busy", False):
+                import threading
+
+                self._weather_station_busy = True
+
+                def work():
+                    r = ws.poll()
+                    self.run_on_ui_thread(lambda: self._weather_station_done(r))
+
+                threading.Thread(target=work, daemon=True, name="station-meteo").start()
+        except Exception as exc:
+            self.log_event(f"Station météo : {exc!r}")
+        self.call_later(self.WEATHER_STATION_TICK_MS, self._weather_station_loop)
+
+    def _weather_station_done(self, reading):
+        self._weather_station_busy = False
+        ws = self.weather_station()
+        state = "ok" if reading is not None else ws.last_error
+        if state != getattr(self, "_weather_station_state", None):
+            self._weather_station_state = state
+            if reading is not None:
+                self.log_event("🌡 " + ws.summary_line())
+            else:
+                self.log_event(f"🌡 Station météo illisible ({ws.last_error}) : nouvel essai dans 10 min.")
+
+    def weather_station_test(self, source, fmt, keys=None):
+        """Essai immédiat de la source (Réglages) : (réussi, texte)."""
+        from wefax_station.weather.station_meteo import WeatherStation
+
+        probe = WeatherStation(None)
+        probe.cfg.update(active=True, source=source, format=fmt, keys=keys or {})
+        r = probe.poll()
+        return (r is not None, probe.summary_line() if r is not None else probe.last_error)
+
     # ------------------------------------------------------------- réceptions archivées
     def desk_documents(self, hours=24):
         ws = getattr(self, "portable_ws", None)
@@ -169,7 +220,7 @@ class BulletinComposeMixin:
                 f"{'fiable' if (d['rel'] or 0) >= 70 else 'à vérifier'} ({d['rel'] if d['rel'] is not None else '?'} %)"
             )
             # 2.22.1 — position non renseignée : tous les avis sont repris (aucun tri par distance possible)
-            near_w, far_n = gale_warnings_near(self.doc_text(d), (az["lat"], az["lon"]),
+            near_w, far_n = gale_warnings_near(self.doc_text(d), az.get("sector") or (az["lat"], az["lon"]),
                                                az["radius"] if az.get("set", True) else 40000, translate=True)
             for w in near_w:
                 L.append(f"    ⚠ {w}")

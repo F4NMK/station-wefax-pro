@@ -174,6 +174,12 @@ DEFAULT_QTH = (43.58, 7.02)
 
 
 def distance_km(a, b):
+    """Distance (km) entre deux positions (lat, lon). 2.29.0 — si `a` est un secteur ADRASEC
+    (weather/sectors.Sector), distance jusqu'à son bord, 0 à l'intérieur."""
+    if hasattr(a, "distance_to"):
+        return a.distance_to(b)
+    if hasattr(b, "distance_to"):
+        return b.distance_to(a)
     la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return 6371.0 * 2 * math.asin(math.sqrt(min(1.0, h)))
@@ -354,7 +360,10 @@ def interpret(points=None, areas=None, qth=DEFAULT_QTH, radius_km=500, now=None)
         (near if d <= radius_km else far).append(item)
     near, far = _merge_duplicates(near), _merge_duplicates(far)
     near.sort(key=lambda x: x["dist"])
-    return {"near": near, "far": far, "level": worst_level([x["level"] for x in near]), "radius": radius_km}
+    out = {"near": near, "far": far, "level": worst_level([x["level"] for x in near]), "radius": radius_km}
+    if hasattr(qth, "distance_to"):  # 2.29.0 — secteur délimité
+        out["sector"] = qth.label()
+    return out
 
 
 def _merge_duplicates(items):
@@ -612,7 +621,8 @@ def plain_report(
         where = (
             zone_label.upper()
             if local
-            else f"UN RAYON DE {interp['radius']} KM AUTOUR DE {zone_label.upper()}"
+            else (f"LE SECTEUR {interp['sector'].upper()} ET {interp['radius']} KM AUTOUR" if interp.get("sector")
+                  else f"UN RAYON DE {interp['radius']} KM AUTOUR DE {zone_label.upper()}")
         )
         L.append(f"{icon} EN BREF — {where} : {title.upper()}")
         L.append(f"   {advice}")
@@ -638,7 +648,9 @@ def plain_report(
                 )
         L.append("")
         if not detail:
-            L.append(f"CE QUI VOUS CONCERNE (moins de {interp['radius']} km ; jauge = pire niveau du jour)")
+            reach = (f"dans le secteur ou à moins de {interp['radius']} km de son bord" if interp.get("sector")
+                     else f"moins de {interp['radius']} km")
+            L.append(f"CE QUI VOUS CONCERNE ({reach} ; jauge = pire niveau du jour)")
             for it in interp["near"][:4]:
                 L += _zone_lines(it)
             rest = interp["near"][4:]
@@ -675,8 +687,9 @@ def plain_report(
         else:
             L.append(f"AUCUNE PRÉVISION REÇUE POUR {zone_label.upper()}")
             L.append(
-                f"   Les bulletins reçus ne contiennent aucune prévision à moins de {interp['radius']} km de votre "
-                "position. Cela ne signifie PAS que la mer est calme : consulter le prochain bulletin Méditerranée."
+                f"   Les bulletins reçus ne contiennent aucune prévision à moins de {interp['radius']} km "
+                + ("du bord du secteur" if interp.get("sector") else "de votre position")
+                + ". Cela ne signifie PAS que la mer est calme : consulter le prochain bulletin Méditerranée."
             )
         if next_hint:
             L.append(f"   {next_hint}")

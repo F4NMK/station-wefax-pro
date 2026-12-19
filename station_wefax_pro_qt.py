@@ -5,14 +5,13 @@
 Exécution :  python station_wefax_pro_qt.py   (ou python -m station_wefax_pro_qt)
 Dépendances : pip install -r requirements.txt -r requirements-qt.txt
 
-Même moteur, mêmes réglages et mêmes archives que la version Tkinter (station_wefax_pro.py).
-Ne pas lancer les deux versions en même temps : elles se disputeraient le poste et l'entrée audio.
+Ne pas lancer deux fois le programme en même temps : les deux copies se disputeraient le poste et l'audio.
 
 2.20.1 — diagnostic de démarrage : une erreur Python est écrite dans
 <données>/configuration/demarrage/erreur_qt.txt et la fenêtre de commande reste ouverte ; un plantage de Qt
 lui-même (sans message Python) laisse sa trace dans plantage_qt.txt, au même endroit.
-2.21.1 — si l'interface Tkinter a été choisie par défaut (menu Affichage › Interface au démarrage), c'est elle
-qui s'ouvre ; « --qt » force l'interface Qt.
+2.30.0 — l'interface Qt est la seule maintenue ; « --tk » ouvre encore l'interface Tkinter historique (secours,
+banc d'essai de l'autotest).
 """
 
 import sys

@@ -6,6 +6,7 @@ Les étapes qui l'entourent sont appliquées dans l'ordre historique :
   fin de carte : préparation dossier portable → bandeau → géométrie 2.4 → sauvegarde 2.3 → bandeau → indexation
 """
 
+from wefax_station.core.errors import note_swallowed
 import json
 import queue
 import time
@@ -148,6 +149,21 @@ class ReceptionMixin:
 
         self.hide_roi_overlays()
 
+        if getattr(self, "aprs_session_active", False):  # 2.30.0 — veille APRS : l'audio va au décodeur AFSK
+            chunks = []
+            while not self.rx_audio_queue.empty():
+                try:
+                    chunks.append(self.rx_audio_queue.get_nowait())
+                except queue.Empty:
+                    break
+            if chunks:
+                try:
+                    self.aprs_feed(np.concatenate([np.asarray(c, dtype=np.float64).ravel() for c in chunks]))
+                except Exception as exc:
+                    self.log_event(f"Veille APRS : {exc!r}")
+            self.call_later(180, self._realtime_rx_and_spectrum_loop)
+            return
+
         if arb is not None and arb.active_pipeline == "RTTY":
             try:
                 if not self.carrier_scan_active and not getattr(self, "connection_busy", False):
@@ -204,8 +220,8 @@ class ReceptionMixin:
                         f"Bulletin texte {st['id']} : {n} car. (Telescripteur)",
                         log_transition=False,
                     )
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("app.reception:222", _exc)
             self.call_later(180, self._realtime_rx_and_spectrum_loop)
             return
 
@@ -223,8 +239,8 @@ class ReceptionMixin:
             # 2.9.2 — consultation (archive ou « Dernière carte ») oubliée pendant une réception
             try:
                 self.view_idle_check()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.reception:241", _exc)
 
         res = self._rx_loop_with_banner()
         self.hide_roi_overlays()
@@ -611,8 +627,8 @@ class ReceptionMixin:
                 arb_ = getattr(self, "hybrid_arbiter", None)
                 if arb_ is not None and hasattr(arb_, "note_chart_start"):
                     arb_.note_chart_start()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.reception:629", _exc)
             if data.get("finalize_previous"):
                 self._finalize_completed_wefax_chart("Nouveau START ; carte précédente archivée")
             self.waiting_after_stop = False
@@ -1056,6 +1072,46 @@ class ReceptionMixin:
     # manquant), était rangée parmi les cartes.
     FRAGMENT_MAX_FRACTION = 0.92
 
+    def readability_calibration(self):
+        """2.29.0 — étalonnage de l'indice de lisibilité (configuration/lisibilite.json), créé au premier appel."""
+        cal = self.__dict__.get("_readability_cal")
+        if cal is None:
+            from wefax_station.core.readability import ReadabilityCalibration
+
+            base = Path(getattr(self, "base_root_dir", ".") or ".") / "configuration"
+            cal = self.__dict__["_readability_cal"] = ReadabilityCalibration(base / "lisibilite.json")
+        return cal
+
+    def refit_readability(self):
+        """Après un avis de l'opérateur : nouvel étalonnage de l'indice de lisibilité. Renvoie un texte court."""
+        from wefax_station.core.readability import AVIS_MIN, chart_opinions
+
+        try:
+            root = Path(self.portable_ws.operator_dir()) / "receptions"
+            rows = chart_opinions(root)
+            res = self.readability_calibration().fit(rows)
+        except Exception as exc:
+            return f"Étalonnage de la lisibilité impossible : {exc!r}"
+        if res is None:
+            return f"Avis enregistré ({len(rows)} sur {AVIS_MIN} nécessaires pour étalonner l'indice de lisibilité)."
+        k, conc = res
+        self.log_event(f"👁 Indice de lisibilité étalonné sur {len(rows)} avis : coefficient {k:g}, "
+                       f"{conc * 100:.0f} % des cartes rangées comme vous.")
+        return f"Indice de lisibilité étalonné ({len(rows)} avis, {conc * 100:.0f} % d'accord)."
+
+    def _readability_meta(self, img, pixels_pct):
+        """{"bruit": {...}, "lisibilite_pct": x} pour la fiche d'une carte (2.29.0) ; {} si impossible."""
+        try:
+            from wefax_station.core.readability import noise_metrics, readability_pct
+
+            m = noise_metrics(img)
+            if m is None:
+                return {}
+            return {"bruit": m, "lisibilite_pct": readability_pct(pixels_pct, m, self.readability_calibration().k)}
+        except Exception as exc:
+            self.log_event(f"Indice de lisibilité non calculé : {exc!r}")
+            return {}
+
     def _chart_programme_meta(self, stamp, n_lines):
         """{"utc_debut", "programme_code", "programme"} d'après l'heure de fin, le nombre de lignes et la cadence."""
         try:
@@ -1311,6 +1367,7 @@ class ReceptionMixin:
                     "rotation_quarters": self.rotation_quarters,
                     "weather_confidence": None,
                     "pixels_fiables_pct": reliable_pixels_pct(confidence),
+                    **self._readability_meta(raw, reliable_pixels_pct(confidence)),
                     "ioc": getattr(self, "rx_detected_ioc", 576),
                     "horloge_audio_ppm": round(float(self.dsp.clock_ppm), 2),
                     "afc_hz": round(float(getattr(self.dsp.stream, "afc_hz", 0.0)), 1),
@@ -1358,6 +1415,13 @@ class ReceptionMixin:
             pend = self._pending_fusions = {}
         pend[key] = dict(fusion_args, decodee=np.asarray(raw).copy(),
                          confiance=None if confidence is None else np.asarray(confidence).copy())
+        try:  # 2.30.0 — copie simultanée du second récepteur (SDR), fusionnée comme une rediffusion
+            sdr = self.second_rx_take_copy() if hasattr(self, "second_rx_take_copy") else None
+        except Exception as exc:
+            sdr = None
+            self.log_event(f"📻 Copie du second récepteur perdue : {exc!r}")
+        if sdr is not None:
+            pend[key]["sdr"] = sdr
         if not getattr(self, "second_pass_active", True):
             self._launch_fusion(key)
             return
@@ -1423,6 +1487,7 @@ class ReceptionMixin:
                 {
                     "seconde_passe": b,
                     "pixels_fiables_pct": reliable_pixels_pct(res["confiance"]),
+                    **self._readability_meta(res["decodee"], reliable_pixels_pct(res["confiance"])),
                     "source": "seconde passe : audio de la carte redémodulé (accord final, boucle avant + arrière)",
                 }
             )
@@ -1468,6 +1533,9 @@ class ReceptionMixin:
         def work():
             try:
                 copies = find_copies(job["stem"], job["meta"])
+                sdr_piece = self._sdr_piece(job) if job.get("sdr") else None
+                if sdr_piece is not None:
+                    copies = [sdr_piece] + list(copies)
                 if not copies:
                     return
                 current = {"stem": job["stem"], "meta": job["meta"], "seconde_passe": bool(job.get("seconde_passe")),
@@ -1476,6 +1544,10 @@ class ReceptionMixin:
                            "slope": float(job["slope"])}
                 pieces = [current]
                 for c in copies:
+                    if c.get("img") is not None:  # 2.30.0 — copie du second récepteur, déjà en mémoire
+                        if c["img"].shape[1] == current["img"].shape[1]:
+                            pieces.append(c)
+                        continue
                     other = load_gray(c["decodee"])
                     if other is None or other.shape[1] != current["img"].shape[1]:
                         continue
@@ -1528,6 +1600,32 @@ class ReceptionMixin:
 
         threading.Thread(target=work, name="fusion_rediffusions", daemon=True).start()
 
+    def _sdr_piece(self, job):
+        """2.30.0 — copie du second récepteur décodée (fil de la fusion), au format des copies d'archive."""
+        from wefax_station.core.readability import noise_metrics
+        from wefax_station.radio.second_rx import decode_wefax
+
+        sdr = job["sdr"]
+        img, conf = decode_wefax(sdr["audio"], sdr["fs"])
+        if img is None:
+            self.log_event(f"📻 Copie du second récepteur ({sdr['station']}) : aucun tracé exploitable.")
+            return None
+        stem = Path(str(job["stem"]))
+        det = (stem.parent.parent if stem.parent.name == "partielles" else stem.parent) / "details"
+        try:
+            det.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(det / f"{stem.name}_sdr_decodee.png"), img)
+            cv2.imwrite(str(det / f"{stem.name}_sdr_confiance.png"), conf)
+        except Exception as _exc:
+            note_swallowed("app.reception:1618", _exc)
+        pct = round(float(np.mean(conf >= 128)) * 100.0, 1)
+        self.log_event(f"📻 Copie du second récepteur ({sdr['station']}) : {len(img)} lignes, {pct:.0f} % de pixels "
+                       f"fiables (bruit {noise_metrics(img)}) ; fusion avec la carte du poste.")
+        meta = dict(job.get("meta") or {}, station=sdr["station"], pixels_fiables_pct=pct, source="second récepteur")
+        return {"stem": stem.with_name(stem.name + "_sdr"), "decodee": None, "confiance": None, "seconde_passe": False,
+                "meta": meta, "quand": None, "partielle": False, "meme_produit": True, "img": img, "conf": conf,
+                "slope": 0.0}
+
     def _fusion_done(self, job, img, conf, body, used, base=None, where=None):
         try:
             signed = self.signed_chart(body, job["stamp"], job["reason"])
@@ -1545,6 +1643,7 @@ class ReceptionMixin:
                         for c, b in used
                     ],
                     "pixels_fiables_pct": reliable_pixels_pct(conf),
+                    **self._readability_meta(img, reliable_pixels_pct(conf)),
                     "source": "fusion de rediffusions : copies recalées puis moyennées selon le bruit de chaque ligne",
                 }
             )

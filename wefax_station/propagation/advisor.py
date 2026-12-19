@@ -16,6 +16,7 @@ l'historique des cartes de l'opérateur, puis seulement cette prévision (qui re
 
 from __future__ import annotations
 
+from wefax_station.core.errors import note_swallowed
 from datetime import datetime, timedelta, timezone
 
 from wefax_station.propagation import model
@@ -61,6 +62,7 @@ class PropagationAdvisor:
         self.sw = SpaceWeather(cache_path)
         self.qth = tuple(qth) if qth else None
         self.qth_label = ""
+        self.calibration = None  # 2.29.0 — propagation/calibration.ForecastCalibration (cartes de l'opérateur)
 
     def set_qth(self, qth):
         self.qth = (float(qth[0]), float(qth[1])) if qth else None
@@ -108,6 +110,11 @@ class PropagationAdvisor:
             ratio = 1.0 + (ratio - 1.0) * (1.0 if lead <= 1.0 else 0.5 ** ((lead - 1.0) / self.IONO_HALF_LIFE_H))
         fc = model.path_forecast(tx, self.qth, float(station["freq"]) / 1000.0, when, ssn, kp, fof2_ratio=ratio)
         fc.update(station=station.get("id"), site=tx[2], when=when, iono_ratio=ratio, iono_used=used)
+        if self.calibration is not None:
+            try:
+                self.calibration.adjust(fc, station.get("id"), when)
+            except Exception as _exc:
+                note_swallowed("propagation.advisor:115", _exc)
         return fc
 
     def rank(self, stations, when=None, now=None):
@@ -187,8 +194,13 @@ class PropagationAdvisor:
 
     # ------------------------------------------------------------------ texte
     def describe(self, fc):
-        return (f"{fc['station']} {fc['verdict']} — MUF {fc['muf']:.1f} MHz, absorption {fc['absorption_db']:.0f} dB "
-                f"({fc['site']} → opérateur, {fc['distance_km']:.0f} km)")
+        txt = (f"{fc['station']} {fc['verdict']} — MUF {fc['muf']:.1f} MHz, absorption {fc['absorption_db']:.0f} dB "
+               f"({fc['site']} → opérateur, {fc['distance_km']:.0f} km)")
+        c = fc.get("calibration")
+        if c:
+            txt += (f", corrigée par vos {c['n']} cartes de {c['slot']} ({c['good']} bonne(s), "
+                    f"{c['mean_pct']:.0f} % en moyenne)")
+        return txt
 
     def summary(self, families, now=None):
         """Lignes de texte : conditions puis, pour chaque famille, fréquence conseillée et changements prévus."""

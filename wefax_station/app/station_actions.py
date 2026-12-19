@@ -11,6 +11,7 @@
 Les questions et messages passent par les services de l'interface (ask_yes_no, notify_*) : INTERFACE.md, §2.
 """
 
+from wefax_station.core.errors import note_swallowed
 import io
 import os
 import subprocess
@@ -268,6 +269,15 @@ class StationActionsMixin:
                 if bool(on) != health.is_enabled(key):
                     health.set_enabled(key, bool(on))
                     self.log_event(f"🗓️ [STATIONS TEXTE] {key} {'activée' if on else 'désactivée'} par l'opérateur.")
+        sectors = None  # 2.29.0 — secteur délimité (weather/sectors.py) : liste, ou fonction qui la lit
+        if "secteurs_saisie" in values or "secteurs" in values:
+            try:
+                raw = values.get("secteurs_saisie", values.get("secteurs"))
+                sectors = list(raw() if callable(raw) else (raw or []))
+                margin = int(float(str(values.get("marge_km", "") or arb.plan.get("marge_km", 50)).replace(",", ".")))
+            except ValueError as exc:
+                self.notify_warning("Secteur à couvrir", str(exc))
+                return False
         progs = [p for p in (1, 2) if p in values.get("programs", ())] or [1]
         upd = {
             "categories": [k for k in CATEGORIES if k in values.get("categories", ())],
@@ -278,6 +288,14 @@ class StationActionsMixin:
             "spectral_watch": bool(values.get("spectral_watch", True)),
             "radius_km": max(50, min(3000, int(radius))),
         }
+        if sectors is not None:
+            upd.update({"secteurs": sectors, "marge_km": max(0, min(500, margin))})
+            if sectors != (arb.plan.get("secteurs") or []):
+                from wefax_station.weather.sectors import build_sector
+
+                s = build_sector(sectors)
+                self.log_event(f"📍 Secteur à couvrir : {s.label(upd['marge_km'])}." if s is not None
+                               else "📍 Secteur à couvrir : cercle autour de la position.")
         if pos is not None:
             loc = str(values.get("locator", "")).strip().upper()
             upd.update({"qth": [pos[0], pos[1]], "qth_set": True, "locator": loc or maidenhead(*pos)})
@@ -330,12 +348,12 @@ class StationActionsMixin:
         """Position modifiée : frise et aperçu du secteur recalculés tout de suite."""
         try:
             self.show_option_states()
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_actions:350", _exc)
         try:
             self.refresh_sector_outlook(force=True)
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.station_actions:354", _exc)
 
     # ------------------------------------------------------------- fichiers
     def open_path(self, path):
@@ -351,6 +369,80 @@ class StationActionsMixin:
         except Exception as exc:
             self.notify_error("Ouverture", str(exc))
             return False
+
+    # ------------------------------------------------------------------ essai A/B du réducteur de bruit (2.29.0)
+    NR_PHASE_S = 20
+    NR_PHASES = 6
+
+    def nr_ab_test(self):
+        """Essai du réducteur de bruit (NR) du poste : 6 périodes de 20 s, NR arrêté puis en marche, SNR mesuré
+        par le démodulateur à chaque période. Seulement entre deux cartes ; interrompu par un START. Le NR est
+        remis à l'arrêt à la fin (réglage du profil WEFAX) : le résultat est un conseil, rien n'est gardé."""
+        from wefax_station.core import self_update
+
+        r = self.radio
+        if not (r.port_open and r.handshake_ok):
+            self.notify_warning("Essai du réducteur de bruit", "Poste non relié (liaison CAT).")
+            return False
+        ok, why = self_update.can_update_now(self)
+        if not ok:
+            self.notify_warning("Essai du réducteur de bruit", f"Essai impossible maintenant : {why}. À refaire entre "
+                                "deux cartes, sur la porteuse de la station.")
+            return False
+        self._nr_test = {"phase": 0, "samples": {False: [], True: []}, "freq": float(r.actual_freq_khz)}
+        self.log_event(f"🔬 Essai A/B du réducteur de bruit sur {r.actual_freq_khz:.1f} kHz : 6 × {self.NR_PHASE_S} s, "
+                       "NR arrêté puis en marche.")
+        self._nr_phase()
+        return True
+
+    def _nr_phase(self):
+        t = getattr(self, "_nr_test", None)
+        if t is None:
+            return
+        if t["phase"] >= self.NR_PHASES or abs(float(self.radio.actual_freq_khz) - t["freq"]) > 0.5 \
+                or int(getattr(self, "rx_current_line", 0) or 0) >= 10:
+            self._nr_done(interrupted=t["phase"] < self.NR_PHASES)
+            return
+        on = bool(t["phase"] % 2)
+        self.radio.set_noise_reduction(on)
+        t["phase"] += 1
+        t["t_end"] = time.monotonic() + self.NR_PHASE_S
+        self.call_later(3000, lambda on=on: self._nr_sample(on))  # 3 s de mise en place
+
+    def _nr_sample(self, on):
+        t = getattr(self, "_nr_test", None)
+        if t is None:
+            return
+        try:
+            t["samples"][on].append(float(getattr(self.dsp.stream, "snr_env_db", 0.0) or 0.0))
+        except Exception as _exc:
+            note_swallowed("app.station_actions:417", _exc)
+        if time.monotonic() < t["t_end"]:
+            self.call_later(1000, lambda: self._nr_sample(on))
+        else:
+            self._nr_phase()
+
+    def _nr_done(self, interrupted=False):
+        t = self.__dict__.pop("_nr_test", None)
+        self.radio.set_noise_reduction(False)
+        if t is None:
+            return
+        off, on = t["samples"][False], t["samples"][True]
+        if interrupted or len(off) < 5 or len(on) < 5:
+            self.log_event("🔬 Essai du réducteur de bruit interrompu (carte commencée ou fréquence changée) : NR remis "
+                           "à l'arrêt.")
+            return
+        m_off, m_on = float(np.median(off)), float(np.median(on))
+        d = m_on - m_off
+        verdict = ("le NR améliore nettement le rapport signal/bruit : à essayer sur une carte de nuit"
+                   if d >= 2.0 else "le NR ne change presque rien : le laisser à l'arrêt (réglage du profil WEFAX)"
+                   if d > -1.0 else "le NR dégrade le signal : le laisser à l'arrêt")
+        msg = (f"🔬 Réducteur de bruit sur {t['freq']:.1f} kHz : SNR médian {m_off:.1f} dB à l'arrêt, {m_on:.1f} dB en "
+               f"marche ({d:+.1f} dB) — {verdict}. NR remis à l'arrêt.")
+        self.log_event(msg)
+        self.notify_info("Essai du réducteur de bruit", msg[2:] + "\n\nMesure faite sur la porteuse entre deux "
+                         "cartes : une carte réelle peut réagir autrement. Le NR du poste agit sur l'audio : sur un "
+                         "signal WEFAX (modulation de fréquence), un niveau fort peut effacer les traits fins.")
 
     # ------------------------------------------------------------------ mise à jour différée (2.28.0)
     UPDATE_POLL_MS = 5000
@@ -673,6 +765,13 @@ class StationActionsMixin:
         L += ["", f"Erreurs de boucle : {len(errs)}"] + [
             f"  {k[0]} : {k[1]} {k[2]} ({v[2]} fois)" for k, v in list(errs.items())[:10]
         ]
+        from wefax_station.core.errors import summary as _err_summary  # 2.30.0
+
+        L += [_err_summary()]
+        if hasattr(self, "aprs_capability"):
+            L += ["", "Veille APRS : " + self.aprs_capability()[1]]
+        if hasattr(self, "second_rx_status"):
+            L += [self.second_rx_status()]
         ws = getattr(self, "portable_ws", None)
         if ws is not None:
             L += ["", f"Archives : {ws.root_dir}", f"Journal  : {getattr(self, 'csv_path', '')}"]

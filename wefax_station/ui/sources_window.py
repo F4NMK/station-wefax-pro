@@ -4,6 +4,7 @@
 interface ; il demande l'affichage par app.show_sources_window() / app.refresh_sources_window().
 """
 
+from wefax_station.core.errors import note_swallowed
 import tkinter as tk
 
 from wefax_station.hybrid import official_sources as OS
@@ -32,8 +33,8 @@ def close_sources_window(app):
     app._sources_window = None
     try:
         win.destroy()
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("ui.sources_window:35", _exc)
 
 def fill_sources_window(app):
     win = getattr(app, "_sources_window", None)

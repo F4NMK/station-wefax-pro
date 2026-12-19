@@ -10,6 +10,7 @@ Principes :
 * l'image est recalculée à chaque redimensionnement du canevas (sans clignotement : 120 ms de délai).
 """
 
+from wefax_station.core.errors import note_swallowed
 import tkinter as tk
 
 from wefax_station.ui.vfo_display import VfoDisplay
@@ -92,8 +93,8 @@ class ResponsiveLayoutMixin:
                 "interface",
                 "Replie le tableau de bord pour agrandir la carte (F9). F11 : plein écran.",
             )
-        except Exception:
-            pass
+        except Exception as _exc:
+            note_swallowed("app.responsive:95", _exc)
         # la barre d'état est réservée en bas AVANT la carte : elle ne peut plus être écrasée
         try:
             status = self.lbl_status.master

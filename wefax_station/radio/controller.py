@@ -1,5 +1,6 @@
 """Contrôleur radio unifié : Icom (CI-V : IC-705, IC-7300, IC-7610, IC-9700…) et Yaesu (CAT texte et CAT 5 octets)."""
 
+from wefax_station.core.errors import note_swallowed
 import threading
 
 from wefax_station.radio import scope as _scope
@@ -263,8 +264,8 @@ class _UnifiedRadioControllerBase:
                 if s is not None:
                     try:
                         s.close()
-                    except Exception:
-                        pass
+                    except Exception as _exc:
+                        note_swallowed("radio.controller:266", _exc)
             self.log(f"CAT_PORT_FREED port={port}")
             return False
         return True
@@ -417,8 +418,8 @@ class _UnifiedRadioControllerBase:
             if self.ser and self.ser.is_open:
                 try:
                     self.ser.close()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("radio.controller:420", _exc)
             self.ser = None
             self.port_open = False
             self.handshake_ok = False
@@ -509,8 +510,8 @@ class _UnifiedRadioControllerBase:
                 self.port_open = False
                 try:
                     self.ser.close()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("radio.controller:512", _exc)
                 self.ser = None
                 return None
 
@@ -733,6 +734,56 @@ class _UnifiedRadioControllerBase:
         self.actual_preamp = level
         return self.actual_preamp
 
+    def set_vhf_fm(self, freq_mhz: float) -> bool:
+        """2.30.0 — veille APRS : poste réglé en FM sur `freq_mhz` (144,800 MHz en Europe). Réception seule :
+        fréquence (05 / FA) et mode (06 / MD), comme pour un QSY WEFAX ; aucune commande d'émission. Le retour en
+        HF se fait par set_wefax_frequency(), qui remet le profil USB-D."""
+        freq_hz = int(round(float(freq_mhz) * 1e6))
+        with self.lock:
+            self.actual_freq_khz = freq_hz / 1000.0
+            self.actual_dial_khz = freq_hz / 1000.0
+            self._dial_offset_khz = 0.0
+            self.active_station_id = "APRS"
+            self.qsy_count = getattr(self, "qsy_count", 0) + 1
+            if not self.port_open:
+                self.log(f"ℹ️ [SIMU] Veille APRS : FM {freq_mhz:.3f} MHz")
+                return True
+            if "ICOM" in self.protocol:
+                s = f"{freq_hz:010d}"
+                bcd = [int(s[8:10], 16), int(s[6:8], 16), int(s[4:6], 16), int(s[2:4], 16), int(s[0:2], 16)]
+                self._civ_transaction([0x05] + bcd)
+                self._civ_transaction([0x06, 0x05, 0x01])  # FM, filtre FIL1
+                got = self._civ_freq_hz(self._civ_transaction([0x03], wait_s=0.12))
+                ok = got is not None and abs(got - freq_hz) <= 100
+            elif "YAESU CAT ASCII" in self.protocol:
+                self._yaesu_ascii_cmd(ascii_freq_cmd(freq_hz), read_reply=False)
+                self._yaesu_ascii_cmd("MD04;", read_reply=False)
+                got = parse_ascii_freq(self._yaesu_ascii_cmd("FA;", read_reply=True))
+                ok = got is not None and abs(got - freq_hz) <= 100
+            elif "YAESU CAT LEGACY" in self.protocol:
+                self._legacy_cmd(legacy_freq_frame(freq_hz))
+                self._legacy_cmd(legacy_mode_frame("FM"))
+                got = parse_legacy_freq(self._legacy_cmd(LEGACY_READ_FREQ, 5))
+                ok = got is not None and abs(got - freq_hz) <= 100
+            else:
+                return False
+        self.log(f"{'✅' if ok else '⚠️'} [{self.rig_name}] Veille APRS : FM {freq_mhz:.3f} MHz (relu {got})")
+        return ok
+
+    def set_noise_reduction(self, on: bool) -> bool:
+        """2.29.0 — réducteur de bruit (NR) du poste, marche / arrêt (niveau inchangé). Pour l'essai A/B de
+        l'opérateur ; le profil WEFAX le remet à l'arrêt. Icom : 0x16 0x40 ; Yaesu : NR0x;."""
+        if not self.port_open:
+            self.log(f"ℹ️ [SIMU] NR {'ON' if on else 'OFF'}")
+            return True
+        if "ICOM" in self.protocol:
+            rep = self._civ_transaction([0x16, 0x40, 0x01 if on else 0x00])
+            return rep == [0xFB] or bool(rep)
+        if "YAESU CAT ASCII" in self.protocol:
+            self._yaesu_ascii_cmd(f"NR0{1 if on else 0};", read_reply=False)
+            return True
+        return False
+
     # ------------------------------------------------------------ veille spectrale (2.8.9)
     def _scope_cmd(self, cmd, timeout=0.35):
         """Commande 27 xx : renvoie la charge de la réponse qui lui correspond (27 xx …), ou FB / FA.
@@ -835,8 +886,8 @@ class _UnifiedRadioControllerBase:
                     if "on" in saved:
                         self._scope_cmd([0x27, 0x10] + list(saved["on"])[:1])
                     self.ser.reset_input_buffer()
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("radio.controller:888", _exc)
             return result
 
     def set_attenuator(self, enable: bool) -> bool:
@@ -901,8 +952,8 @@ class _UnifiedRadioControllerBase:
                         hz += hi * mult; mult *= 10
                     if hz > 0:
                         self._follow_external_dial(round(hz / 1000.0, 3))
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    note_swallowed("radio.controller:954", _exc)
 
             # Priorité 2 : mode (0x04) — lu à chaque cycle
             rep_m = self._civ_transaction([0x04])

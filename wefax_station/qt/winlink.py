@@ -316,6 +316,11 @@ class RequestDialog(QDialog):
         self.k_waves.setChecked(True)
         self.k_waves.toggled.connect(lambda _v: self.update_text())
         row.addWidget(self.k_waves)
+        self.k_land = QCheckBox("terre (rafales, pluie, orages)")
+        self.k_land.setToolTip("Ajoute GUST, RAIN, AIRTMP et CAPE : utile au bulletin ADRASEC, fichier ≈ 2 fois plus lourd.")
+        self.k_land.setChecked(bool(getattr(station, "is_adrasec", lambda: False)()))
+        self.k_land.toggled.connect(lambda _v: self.update_text())
+        row.addWidget(self.k_land)
         row.addStretch(1)
         lay.addLayout(row)
         self.txt = readonly_text(14)
@@ -329,7 +334,7 @@ class RequestDialog(QDialog):
         c = self.combos
         self.line, kb, minutes = self.station.saildocs_request(
             c["zone"].currentText(), c["step"].currentText(), c["hours"].currentText(), c["every"].currentText(),
-            self.k_waves.isChecked(),
+            self.k_waves.isChecked(), self.k_land.isChecked(),
         )
         self.station._wl_req_line = self.line
         if not self.line:  # 2.22.1 — pas de zone GRIB sans position
@@ -354,3 +359,92 @@ class RequestDialog(QDialog):
         QGuiApplication.clipboard().setText(self.line)
         self.station.log_event("📋 Demande Saildocs copiée dans le presse-papiers.")
         self.b_copy.setText("✅ Copiée — collez-la dans le message Winlink")
+
+
+class WinlinkMessageDialog(QDialog):
+    """2.29.0 — message Winlink du bulletin ADRASEC : texte court et carte réduite, prêts à joindre.
+
+    Rien n'est envoyé par Station WEFAX PRO : l'opérateur crée le message dans Winlink Express (ou Pat), y colle
+    le texte, joint la carte, puis se connecte (VARA HF, ou paquet VHF par une passerelle proche)."""
+
+    def __init__(self, station, parent=None):
+        super().__init__(parent)
+        self.station = station
+        self.arb = station.hybrid_arbiter
+        self.setWindowTitle("Message Winlink du bulletin")
+        self.resize(860, 640)
+        lay = QVBoxLayout(self)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Destinataire(s)"))
+        self.e_to = QLineEdit(str(self.arb.plan.get("winlink_destinataires", "")))
+        self.e_to.setPlaceholderText("indicatifs ou adresses, séparés par des virgules (ex. F1ABC, cellule@exemple.fr)")
+        row.addWidget(self.e_to, 1)
+        row.addWidget(button("Enregistrer", self._save_to))
+        lay.addLayout(row)
+        self.l_head = note("")
+        lay.addWidget(self.l_head)
+        self.txt = readonly_text(18)
+        lay.addWidget(self.txt, 1)
+        bar = QHBoxLayout()
+        bar.addWidget(button("🔄 Refaire le bulletin", self.rebuild, "#1d4ed8"))
+        bar.addWidget(button("📋 Copier l'objet", self.copy_subject))
+        bar.addWidget(button("📋 Copier le texte", self.copy_body))
+        bar.addWidget(button("📂 Dossier des pièces jointes", self.open_dir))
+        bar.addStretch(1)
+        bar.addWidget(button("Fermer", self.close))
+        lay.addLayout(bar)
+        lay.addWidget(note(
+            "Winlink Express : Message › New Message, coller l'objet et le texte, « Attachments » : joindre la carte "
+            "_hf.png (liaison HF VARA) ou _vhf.png (passerelle VHF en paquet 1200 bauds, plus lente), « Post to "
+            "Outbox », puis connexion par l'assistant Winlink. Pat : nouveau message dans son interface web, même "
+            "contenu. Station WEFAX PRO n'émet jamais : c'est votre logiciel Winlink qui transmet."))
+        self.msg = getattr(self.arb, "last_winlink_message", None)
+        if not self.msg:
+            self.rebuild()
+        else:
+            self.fill()
+
+    def rebuild(self):
+        try:
+            self.arb.generate_adrasec_orsec_report_1click()
+        except Exception as exc:
+            self.station.notify_warning("Message Winlink", f"Bulletin non généré : {exc!r}")
+            return
+        self.msg = getattr(self.arb, "last_winlink_message", None)
+        self.fill()
+
+    def fill(self):
+        m = self.msg
+        if not m:
+            self.l_head.setText("Message non préparé : le profil n'est pas « Membre ADRASEC » (Réglages › Opérateur), "
+                                "ou le bulletin n'a pas pu être écrit (voir le journal).")
+            self.txt.setPlainText("")
+            return
+        att = m.get("attach_bytes") or {}
+        parts = [f"Objet : {m['subject']}", f"texte {m['bytes'] / 1024:.1f} ko"]
+        if att.get("HF"):
+            parts.append(f"carte HF {att['HF'] / 1024:.0f} ko (≈ {m['minutes_hf']:.0f} min en VARA HF gratuit)")
+        if att.get("VHF"):
+            parts.append(f"carte VHF {att['VHF'] / 1024:.0f} ko (≈ {m['minutes_vhf']:.0f} min en paquet 1200 bauds)")
+        if not att:
+            parts.append("aucune carte jointe (pas de carte archivée)")
+        self.l_head.setText(" · ".join(parts))
+        self.txt.setPlainText(m["body"])
+
+    def _save_to(self):
+        self.arb.save_plan({"winlink_destinataires": self.e_to.text().strip()})
+
+    def copy_subject(self):
+        if self.msg:
+            QGuiApplication.clipboard().setText(self.msg["subject"])
+
+    def copy_body(self):
+        if self.msg:
+            QGuiApplication.clipboard().setText(self.msg["body"])
+            self.station.log_event("📋 Texte du message Winlink copié dans le presse-papiers.")
+
+    def open_dir(self):
+        if self.msg:
+            from pathlib import Path
+
+            self.station.open_path(Path(self.msg["text_file"]).parent)

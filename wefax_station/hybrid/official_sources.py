@@ -14,6 +14,7 @@ Le registre des sources est un fichier JSON modifiable (configuration/sources_of
 qui change peut être corrigée sans nouvelle version du logiciel.
 """
 
+from wefax_station.core.errors import note_swallowed
 import hashlib
 import json
 import re
@@ -92,8 +93,8 @@ def _read_json(path, default):
     try:
         if path.is_file():
             return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("hybrid.official_sources:95", _exc)
     return default
 
 
@@ -238,8 +239,8 @@ def extract_pdf_text(data: bytes) -> str:
         txt = "\n".join((p.extract_text() or "") for p in reader.pages)
         if txt.strip():
             return txt
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("hybrid.official_sources:241", _exc)
     return _minimal_pdf_text(data)
 
 
@@ -516,13 +517,13 @@ def process_source(root_dir, source, data: bytes, current_schedules, now=None):
     fname = f"{source['id']}{ext}"
     try:
         (d / fname).write_bytes(data)
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("hybrid.official_sources:519", _exc)
     text = extract_pdf_text(data)
     try:
         (d / f"{source['id']}_texte.txt").write_text(text, encoding="utf-8")
-    except Exception:
-        pass
+    except Exception as _exc:
+        note_swallowed("hybrid.official_sources:524", _exc)
     whole = source["id"].startswith("DWD") and len(source.get("families") or []) == 1
     if looks_html(data):
         # page HTML au lieu du document : on ne compare rien (le fil de téléchargement suit déjà le lien PDF)

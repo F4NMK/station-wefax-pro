@@ -5,6 +5,7 @@ les services de l'interface (cat_settings / show_cat_settings, audio_device_sele
 slant_value / set_slant_value, show_image_settings…), les boutons d'options par show_option_states().
 """
 
+from wefax_station.core.errors import note_swallowed
 from wefax_station.core.schedules import SCHEDULE_REV
 import json
 import re
@@ -25,8 +26,8 @@ class OperatorProfileMixin:
             try:
                 data = json.loads(self.global_state_path.read_text(encoding="utf-8"))
                 last_op = data.get("last_operator", "").strip().upper()
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.operator_profile:28", _exc)
         if last_op:
             self.operator_callsign_var.set(last_op)
         self._switch_operator_workspace25(self.operator_callsign_var.get(), load_prefs=True)
@@ -200,8 +201,8 @@ class OperatorProfileMixin:
 
             try:
                 return drafts_dir(op) / "bulletin_brouillon.txt"
-            except Exception:
-                pass
+            except Exception as _exc:
+                note_swallowed("app.operator_profile:203", _exc)
         return Path(self.archive_dir) / "bulletin_brouillon.txt"
 
     def _load_preferences(self):
