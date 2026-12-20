@@ -13,7 +13,9 @@ from datetime import datetime, timezone
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QGridLayout, QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import QGridLayout, QSizePolicy, QWidget
+
+from wefax_station.qt.textfit import ElidedLabel
 
 # ------------------------------------------------------------------ palette de la façade
 AMBER = QColor("#ffb238")  # segments allumés
@@ -713,9 +715,9 @@ class HamFacePanel(QWidget):
         lay.setVerticalSpacing(3)
         self.lcd = LcdPanel()
         lay.addWidget(self.lcd, 0, 0)
-        self.lbl_now = QLabel("")
+        self.lbl_now = ElidedLabel("")
         self.lbl_now.setStyleSheet("color:#ffd28a; font-size:9pt; font-weight:bold; background:transparent;")
-        self.lbl_next = QLabel("")
+        self.lbl_next = ElidedLabel("")
         self.lbl_next.setStyleSheet("color:#aab3ba; font-size:8pt; background:transparent;")
         for row, w in ((1, self.lbl_now), (2, self.lbl_next)):
             w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)

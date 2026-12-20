@@ -1,3 +1,13 @@
+# Version 2.33.3 (20/12/2026) — textes coupés : fiabilité de la frise des 12 heures, bandeau, téléscripteur
+
+- **Fenêtre Bulletin météo, « Les 12 prochaines heures »** (signalé par F4NMK le 20/12) : sous chaque colonne, « fiabilité D · mesurée 33 % (12) » était plus large que la colonne et coupé des deux côtés (« abilité D · mesurée 33 % (12 »). Les textes dessinés de la frise tiennent désormais dans leur case : police un peu réduite (d'un quart au plus), puis formulation plus courte (« fiabilité D · 33 % (12) », puis « D · 33 % (12) »), et en dernier recours « … ». Même traitement pour l'échéance, la direction et la force.
+- **Effets de bord recherchés ailleurs**, avec des captures à 1366 × 768 et à 1920 × 1036, dans les deux présentations :
+  - Vue propagation : l'étiquette « maintenant … » (2.33.1) pouvait dépasser du graphique dans une fenêtre étroite. Elle prend une forme courte si besoin ; la légende du bas est traitée de la même façon.
+  - Bandeau principal (lignes « ▶ en cours » et « Ensuite / Puis ») et état du téléscripteur : sur un écran étroit, le texte était coupé net au milieu d'un mot. Il se termine maintenant par « … », et le texte complet reste en infobulle.
+  - Rien d'autre de coupé : la façade radioamateur abrégeait déjà ses textes.
+- La classe `ElidedLabel` passe dans `qt/textfit.py` (avec `fit_text`) ; `qt/widgets.py` la réexporte.
+- Essai Qt : 24 fonctions sur 24 (nouvelle : « texte dans sa case »).
+
 # Version 2.33.2 (20/12/2026, audit de jour n°1) — Athènes inaudible : retour au DWD
 
 Audit des journaux de F4NMK, de 08:35 à 10:00 UTC (2.33.0, puis 2.33.1 installée seule à 09:38).

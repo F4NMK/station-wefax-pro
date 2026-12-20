@@ -328,6 +328,39 @@ def exercise_all(st, win, app):
 
     run("prévision de propagation", propagation)
 
+    def text_fit():
+        # 2.33.3 — texte dessiné qui tient dans sa case (le 20/12, « abilité D · mesurée 33 % (12 » dans la frise
+        # des 12 prochaines heures) et libellés du bandeau raccourcis par « … »
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QFont, QFontMetricsF, QImage, QPainter
+
+        from wefax_station.qt.textfit import ElidedLabel, fit_text
+
+        img = QImage(400, 100, QImage.Format_ARGB32)
+        p = QPainter(img)
+        f = QFont(p.font())
+        f.setPointSizeF(10)
+        p.setFont(f)
+        full = "fiabilité D · mesurée 33 % (12)"
+        alts = [full, "fiabilité D · 33 % (12)", "D · 33 % (12)"]
+        wide = fit_text(p, QRectF(0, 0, QFontMetricsF(f).horizontalAdvance(full) + 10, 20), full)
+        narrow = fit_text(p, QRectF(0, 0, QFontMetricsF(f).horizontalAdvance(alts[1]) + 4, 20), alts)
+        tiny = fit_text(p, QRectF(0, 0, 30, 20), alts)
+        kept = p.font().pointSizeF() == 10
+        p.end()
+        expect(wide == "plein" and narrow in ("plein", "réduit") and tiny == "abrégé" and kept,
+               f"case : {wide} / {narrow} / {tiny} / police rendue {kept}")
+        lab = ElidedLabel("Ensuite : 11:11 carte altitude 850 hPa [DDK3] · 11:15 Bulletin Méditerranée orientale")
+        lab.resize(160, 20)
+        lab.show()
+        app.processEvents()
+        lab.hide()
+        expect(lab.text().endswith("…") and lab.toolTip().startswith("Ensuite"), f"libellé : {lab.text()!r}")
+        for w in win.findChildren(ElidedLabel):
+            expect(w.sizeHint().width() == 0, "un libellé raccourci n'impose pas sa largeur")
+
+    run("texte dans sa case", text_fit)
+
     def text_layout():
         # 2.27.4 — bulletin texte en cours : le téléscripteur s'agrandit, puis reprend sa hauteur
         arb = st.hybrid_arbiter

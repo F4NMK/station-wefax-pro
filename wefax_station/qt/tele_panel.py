@@ -13,6 +13,8 @@ import re
 from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+from wefax_station.qt.textfit import ElidedLabel
+
 TELE_THEMES = {
     "standard": dict(bg="#0b1220", fg="#e2e8f0", frame="#1e293b", head="#0f172a", dim="#64748b", mark="#fbbf24",
                      alert="#f87171"),
@@ -75,7 +77,7 @@ class TeleprinterPanel(QWidget):
         self.lbl_state = QLabel("Veille cartes WEFAX")
         self.lbl_state.setStyleSheet("font-weight:bold;")
         self.lbl_station = QLabel("")
-        self.lbl_info = QLabel("")
+        self.lbl_info = ElidedLabel("")
         self.lbl_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         for w in (self.led, self.lbl_state, self.lbl_station):
             hl.addWidget(w)

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from wefax_station.qt.textfit import ElidedLabel  # noqa: F401 — 2.33.3 : déplacée, réexportée
 from wefax_station.qt.ham_panel import HamFacePanel
 
 # 2.23.0 — thème « standard » refait : toute l'interface est couverte (menus, listes, tableaux, onglets, champs,
@@ -308,9 +309,9 @@ class VfoHeader(QFrame):
         name_row.addWidget(self.lbl_name, 1, Qt.AlignBottom)
         mid.addLayout(name_row)
         # 2.18.0 — programme dans le bandeau : ce qui est en cours et ce qui vient (cartes et bulletins)
-        self.lbl_now = QLabel("")
+        self.lbl_now = ElidedLabel("")  # 2.33.3 — « … » au lieu d'un texte coupé net (écran de 1366 px)
         self.lbl_now.setStyleSheet("color:#a7f3d0; font-size:10pt; font-weight:bold;")
-        self.lbl_next = QLabel("")
+        self.lbl_next = ElidedLabel("")
         self.lbl_next.setStyleSheet("color:#94a3b8; font-size:9pt;")
         for w in (self.lbl_now, self.lbl_next):
             w.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -621,49 +622,6 @@ class ChartView(QWidget):
                 p.setFont(QFont("Segoe UI", 8))
                 p.drawText(QRect(6, 4, 220, 16), Qt.AlignLeft, f"Zoom ×{self.zoom:.1f} · double-clic : carte entière")
         p.end()
-
-
-class ElidedLabel(QLabel):
-    """Titre sur une ligne raccourci par « … » quand la place manque, texte complet en infobulle.
-
-    2.24.1 — chez F4NMK, le titre du spectre (avec le nom Windows de l'entrée audio, « 1: Microphone (…) »)
-    imposait sa largeur à toute la colonne de droite en affichage standard (lettres espacées) : la colonne
-    débordait de son cadre et les boutons du bord droit (ATT −20, Stations, Contraste, Réglages) étaient
-    coupés. Un titre ne doit jamais élargir la colonne qui le contient."""
-
-    def __init__(self, text="", parent=None):
-        super().__init__(parent)
-        self._full = ""
-        self.setText(text)
-
-    def setText(self, text):
-        self._full = str(text)
-        self.setToolTip(self._full)
-        self._elide()
-
-    def full_text(self):
-        return self._full
-
-    def minimumSizeHint(self):
-        return QSize(0, super().minimumSizeHint().height())
-
-    def sizeHint(self):
-        return QSize(0, super().sizeHint().height())
-
-    def _elide(self):
-        m = self.contentsMargins()
-        width = max(0, self.width() - m.left() - m.right() - 2)
-        shown = QFontMetrics(self.font()).elidedText(self._full, Qt.ElideRight, width) if width else self._full
-        QLabel.setText(self, shown)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._elide()
-
-    def changeEvent(self, event):
-        super().changeEvent(event)
-        if event.type() in (event.Type.FontChange, event.Type.StyleChange):
-            self._elide()
 
 
 class SpectrumWidget(QWidget):

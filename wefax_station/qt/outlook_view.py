@@ -12,6 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from wefax_station.qt.textfit import fit_text
 from wefax_station.weather.outlook import _num, dir_words, grade
 
 FORCE_COLORS = {1: "#22c55e", 2: "#eab308", 3: "#f97316", 4: "#ef4444"}
@@ -94,8 +95,8 @@ class OutlookStrip(QWidget):
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor(th["accent"] if c["h"] == 0 else th["text"]))
-        p.drawText(QRectF(r.left(), r.top(), r.width(), r.height() * 0.1), Qt.AlignHCenter | Qt.AlignVCenter,
-                   "Maintenant" if c["h"] == 0 else f"+{c['h']} h")
+        fit_text(p, QRectF(r.left(), r.top(), r.width(), r.height() * 0.1), "Maintenant" if c["h"] == 0 else f"+{c['h']} h",
+                 Qt.AlignHCenter | Qt.AlignVCenter)
         f.setBold(False)
         f.setPointSizeF(max(8.0, r.height() * 0.042))
         p.setFont(f)
@@ -119,8 +120,8 @@ class OutlookStrip(QWidget):
             p.setPen(QColor(th["muted"]))
             p.drawText(QRectF(cx - rad, cy - rad, 2 * rad, 2 * rad), Qt.AlignCenter, "var.")
         p.setPen(QColor(th["muted"]))
-        p.drawText(QRectF(r.left(), cy + rad + 2, r.width(), r.height() * 0.07), Qt.AlignHCenter | Qt.AlignVCenter,
-                   dir_words(cell["deg"]))
+        fit_text(p, QRectF(r.left(), cy + rad + 2, r.width(), r.height() * 0.07), dir_words(cell["deg"]),
+                 Qt.AlignHCenter | Qt.AlignVCenter)
         # force sur fond de couleur
         lvl = force_level(cell["bft_hi"])
         fy = cy + rad + 4 + r.height() * 0.08
@@ -134,7 +135,7 @@ class OutlookStrip(QWidget):
         p.setFont(f2)
         p.setPen(QColor("#0b1120"))
         lo, hi = cell["bft_lo"], cell["bft_hi"]
-        p.drawText(box, Qt.AlignCenter, f"force {lo}" if lo == hi else f"force {lo}-{hi}")
+        fit_text(p, box, f"force {lo}" if lo == hi else f"force {lo}-{hi}", Qt.AlignCenter)
         # détails : rafales, mer, phénomènes, au large
         f.setPointSizeF(max(8.0, r.height() * 0.042))
         p.setFont(f)
@@ -166,10 +167,15 @@ class OutlookStrip(QWidget):
         p.drawRoundedRect(fill, 3, 3)
         p.setPen(QColor(th["muted"]))
         m = c.get("measured")
-        txt = (f"fiabilité {grade(c['conf'])} · mesurée {m['pct']:.0f} % ({m['n']})" if c["conf_kind"] == "mesurée"
-               else f"fiabilité {grade(c['conf'])} · estimée")
-        p.drawText(QRectF(r.left(), bar.bottom() + 2, r.width(), r.bottom() - bar.bottom() - 2),
-                   Qt.AlignHCenter | Qt.AlignTop, txt)
+        g = grade(c["conf"])
+        if c["conf_kind"] == "mesurée":
+            txt = [f"fiabilité {g} · mesurée {m['pct']:.0f} % ({m['n']})", f"fiabilité {g} · {m['pct']:.0f} % ({m['n']})",
+                   f"{g} · {m['pct']:.0f} % ({m['n']})"]
+        else:
+            txt = [f"fiabilité {g} · estimée", f"fiabilité {g}", g]
+        # 2.33.3 — « fiabilité D · mesurée 33 % (12) » coupée des deux côtés dans une colonne étroite (20/12)
+        fit_text(p, QRectF(r.left(), bar.bottom() + 2, r.width(), r.bottom() - bar.bottom() - 2), txt,
+                 Qt.AlignHCenter | Qt.AlignTop)
 
     @staticmethod
     def _arrow(p, cx, cy, rad, to_deg, color):

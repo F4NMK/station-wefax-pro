@@ -14,6 +14,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget
 
+from wefax_station.qt.textfit import fit_text
+
 COLORS = ["#38bdf8", "#f472b6", "#a3e635", "#fbbf24", "#c084fc", "#2dd4bf"]
 
 
@@ -150,18 +152,19 @@ class PropagationChart(QWidget):
         label = (f"maintenant {now:%H:%M} UTC · MUF {muf_n:.1f} · FOT {fot_n:.1f} MHz · conseillée {best_now['id']}"
                  + (f" · écoutée {self.tuned_id}" if self.tuned_id else ""))
         fm = p.fontMetrics()
-        lw = fm.horizontalAdvance(label) + 12
+        lw = min(w, fm.horizontalAdvance(label) + 12)  # 2.33.3 — jamais plus large que le graphique
         lx = min(max(left, xn - lw / 2), left + w - lw)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(8, 47, 73, 230))
         p.drawRoundedRect(QRectF(lx, top + 2, lw, 18), 4, 4)
         p.setBrush(Qt.NoBrush)
         p.setPen(QColor("#a5f3fc"))
-        p.drawText(QRectF(lx, top + 2, lw, 18), Qt.AlignCenter, label)
+        short = f"{now:%H:%M} UTC · MUF {muf_n:.1f} · FOT {fot_n:.1f} · {best_now['id']}"
+        fit_text(p, QRectF(lx, top + 2, lw, 18), [label, short], Qt.AlignCenter)
         p.setFont(small)
         p.setPen(QColor("#94a3b8"))
-        p.drawText(QRectF(left, self.height() - 16, w, 14), Qt.AlignLeft,
-                   "— MUF   - - FOT   rouge : fermée   brun : absorbée   épais : conseillée   ▮ cartes   (UTC)")
+        fit_text(p, QRectF(left, self.height() - 16, w, 14),
+                 "— MUF   - - FOT   rouge : fermée   brun : absorbée   épais : conseillée   ▮ cartes   (UTC)", Qt.AlignLeft)
         p.end()
 
 
