@@ -6521,6 +6521,13 @@ def test_2280(app, root):
         app.__dict__["spectral_hist"] = {"DDK3": [(now_s - 1200, 38.0), (now_s - 60, 9.0)]}
         out["DWD rien, départ DDK3 faible"] = run(dwd, 7880.0, lambda ids: ("DDH3", "prévision : DDH3 ouverte"))
         app.__dict__.pop("spectral_hist", None)
+        # 2.33.2 — contrôle d'Athènes sans rien entendre (20/12, 09:16 et 09:34) : Athènes déclarée non identifiée
+        arb.ath_unconfirmed_until_mono = 0.0
+        ath = [(inf, st["SVJ4"]), (inf, st["SVJ4B"])]
+        run(ath, 8105.0, lambda ids: ("SVJ4", "ne change rien"))
+        out["ATH rien"] = (next((x for x in LOG if "Athènes non identifiée" in x), ""),
+                           arb.ath_unconfirmed_until_mono > _t.monotonic() + 1700)
+        arb.ath_unconfirmed_until_mono = 0.0
     finally:
         app.scan_results, app._scan_signal_ranks, app.scan_origin = saved
         for obj, name in [(app.radio, "set_wefax_frequency")] + [(app, n) for n in names_app] + [(arb, n) for n in names_arb]:
@@ -6539,11 +6546,17 @@ def test_2280(app, root):
     check("Fréquence de départ qui porte (porteuse « fort » sur le spectre dans les 15 min) : gardée malgré une "
           "prévision contraire (DDK3 le 13/12 à 20:50) ; pic trop ancien : choix habituel",
           "target_khz=7880.0" in c[0] and "gardé" in c[1] and "target_khz=3855.0" in d[0], f"{c[:2]} | {d[:2]}")
+    e = out.get("ATH rien", ("", False))
+    check("Contrôle d'Athènes sans aucune émission reconnue (rang 0 partout) : Athènes déclarée non identifiée, "
+          "retour aux cartes DWD pour 30 min (20/12, 09:08-09:40 sur SVJ4)", bool(e[0]) and e[1], str(e)[:300])
     # pic de bruit sur le spectre : ignoré sur une fréquence prévue fermée
     saved_sb = app.__dict__.get("spectral_best")
     try:
         app.spectral_best = lambda ids, **k: ("DDK6", {"label": "net", "contrast": 14, "ts": _t.time()})
         arb._forecast_closed = lambda sid, now=None: sid == "DDK6"
+        # 2.33.2 — indépendant de l'heure réelle : de jour, la fréquence « adaptée à l'heure » est DDK6 elle-même
+        arb.suited_family_station = lambda ids, now_ts=None: "DDH3"
+        arb.prop.best = lambda ids, max_age_s=1800: None
         pick_closed = arb.best_family_station("DWD")
         arb._forecast_closed = lambda sid, now=None: False
         pick_open = arb.best_family_station("DWD")
@@ -6553,6 +6566,8 @@ def test_2280(app, root):
         else:
             app.spectral_best = saved_sb
         arb.__dict__.pop("_forecast_closed", None)
+        arb.__dict__.pop("suited_family_station", None)
+        arb.prop.__dict__.pop("best", None)
     check("Retour aux cartes : DDK6 « vu net » sur le spectre est ignoré s'il est prévu fermé (13/12 à 18:05), "
           "suivi s'il est prévu ouvert",
           pick_closed is not None and pick_closed["id"] != "DDK6" and pick_open is not None and pick_open["id"] == "DDK6",

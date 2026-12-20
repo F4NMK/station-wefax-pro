@@ -1,3 +1,14 @@
+# Version 2.33.2 (20/12/2026, audit de jour n°1) — Athènes inaudible : retour au DWD
+
+Audit des journaux de F4NMK, de 08:35 à 10:00 UTC (2.33.0, puis 2.33.1 installée seule à 09:38).
+
+- **Athènes jamais déclarée « non identifiée ».** Le 20/12, le poste est resté sur SVJ4 (8105 kHz) de 09:08 à 09:40 sans rien entendre. Les contrôles de 09:16 et 09:34 n'avaient reconnu aucune émission (rang 0 sur SVJ4 et SVJ4B), alors que DDK3 portait : cartes DWD perdues. La règle de la 2.9.3 (Athènes non identifiée : retour aux cartes DWD pendant 30 min) ne s'appliquait plus quand rien n'était reconnu du tout, depuis que ces mesures valent −∞ (2.27.11). Elle s'applique de nouveau.
+- Constaté sans être une anomalie du logiciel :
+  - deux mises à jour automatiques (09:07 et 09:38), chacune entre deux cartes, suivies d'un scan complet (≈ 70 s) ;
+  - première comparaison avant la carte, à 09:40 : DDK3 +14,3 dB sans creux, DDK6 +2,5 dB avec 71 % de creux, DDH3 fermé → DDK3 gardé, carte de 09:45 reçue sur DDK3 ;
+  - bulletin DDK9 de 09:30 archivé ; ni gel ni perte audio ; mémoire privée ≈ 0,9-1 Go, remise à zéro à chaque redémarrage ; fenêtre sans débordement.
+- Autotest : une vérification de test_2280 dépendait de l'heure réelle (de jour, la fréquence « adaptée à l'heure » est DDK6 elle-même). Elle ne s'en sert plus ; nouvelle vérification d'Athènes inaudible. test_2280, test_290, test_293, test_v2330 : 40 vérifications conformes.
+
 # Version 2.33.1 (20/12/2026) — comparaison des fréquences sœurs avant chaque carte DWD, repère « maintenant » dans la vue propagation
 
 - **Comparaison avant la carte**, demandée par F4NMK le 20/12 (« à 8h49 UTC le signal est bien plus stable à 13882,5 qu'en 8000 kHz ») : 2 à 4 min 30 avant chaque carte DWD, quand aucune carte n'est en cours, le poste écoute 12 s chacune des fréquences sœurs (DDH3, DDK3, DDK6) et compare leur stabilité : SNR médian, moins 20 points × la part des mesures sous 5 dB. Un signal fort mais haché perd donc face à un signal un peu plus faible mais régulier. Le poste ne part sur une sœur que si elle gagne au moins 3 points ; une seule comparaison par carte ; jamais en choix manuel de station, en mode MANUEL ou pendant une veille APRS ou une session Winlink. Le journal l'indique (🎯 Avant la carte de HH:MM UTC…). Coût : environ 40 s d'écoute entre deux cartes.

@@ -759,7 +759,10 @@ class ScannerMixin:
             )
             best = sister
         # 2.9.3 — contrôle limité à une famille (Athènes) : l'arbitre en tient compte
-        fams = {r[1].get("family") for r in eligible}
+        # 2.33.2 — rang 0 partout : `eligible` est vide (mesures à −∞, voir 2.27.11) et Athènes n'était jamais
+        # déclarée « non identifiée ». Le 20/12 chez F4NMK, poste resté sur SVJ4 de 09:08 à 09:40 sans rien entendre
+        # (contrôles de 09:16 et 09:34), cartes DWD perdues alors que DDK3 portait
+        fams = {r[1].get("family") for r in (eligible or self.scan_results or [])}
         if arb is not None and len(fams) == 1 and hasattr(arb, "note_family_scan"):
             try:
                 arb.note_family_scan(fams.pop(), ranks.get(best[1]["id"], 0) if best else 0)
