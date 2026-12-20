@@ -45,6 +45,14 @@ RELIEF_COOLDOWN_S = 240.0
 RELIEF_MAX_PER_CHART = 2
 RELIEF_MIN_P_OPEN = 0.2  # 2.27.6 — sœur prévue fermée : pas essayée (sauf entendue depuis 15 min)
 RELIEF_MAX_SCORE_GAP_DB = 15.0  # 2.27.6 — ni une sœur prévue 15 dB sous la fréquence d'origine
+# 2.33.0 — relève sur fading profond (essai demandé par F4NMK le 20/12) : le 20/12 à 08:04, carte DDK3 rayée par un
+# fading rapide (SNR de 0 à 29 dB plusieurs fois par minute) sans jamais « s'effondrer » au sens ci-dessus
+RELIEF_FADE_WINDOW_S = 120.0
+RELIEF_FADE_LOW_DB = 5.0  # une mesure sous 5 dB = ligne dans un creux
+RELIEF_FADE_FRACTION = 1.0 / 3.0  # plus d'un tiers des mesures dans un creux
+RELIEF_FADE_PROBE_S = 16.0  # mesure plus longue sur la sœur : le fading se juge sur une durée
+RELIEF_FADE_COOLDOWN_S = 600.0  # au plus un essai toutes les 10 min…
+RELIEF_FADE_MAX_PER_CHART = 1  # … et un par carte
 from wefax_station.dsp.wefax_signature import wefax_signature
 
 
@@ -539,11 +547,12 @@ class ScannerMixin:
         if getattr(self, "_relief_gen", None) != gen:  # nouvelle carte : compteurs remis à zéro
             self._relief_gen, self._relief_count, self._relief_snr = gen, 0, []
             self._relief_failed, self._relief_none_logged = set(), False
+            self._relief_fade_count, self._relief_fade_hist = 0, []
         snr = float(getattr(self, "current_snr_db", 0.0) or 0.0)
         if probe is not None:
             if probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S:
                 probe["samples"].append(snr)
-            if probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S + RELIEF_PROBE_S:
+            if probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S + probe.get("dur", RELIEF_PROBE_S):
                 self._relief_decide(probe)
             elif now - probe["t0"] > 30.0:  # QSY sans réponse : abandon, retour à l'origine
                 self._relief_probe = None
@@ -551,9 +560,14 @@ class ScannerMixin:
             return None
         ok, st = self._relief_conditions()
         hist = self.__dict__.setdefault("_relief_snr", [])
+        fhist = self.__dict__.setdefault("_relief_fade_hist", [])
         if not ok:
             hist.clear()
+            fhist.clear()
             return None
+        fhist.append((now, snr))
+        while fhist and now - fhist[0][0] > RELIEF_FADE_WINDOW_S:
+            fhist.pop(0)
         hist.append((now, snr))
         while hist and now - hist[0][0] > RELIEF_WINDOW_S:
             hist.pop(0)
@@ -561,7 +575,7 @@ class ScannerMixin:
             return None
         vals = np.array([v for _t, v in hist])
         if not (np.median(vals) < RELIEF_BAD_MEDIAN_DB and np.percentile(vals, 80) < RELIEF_BAD_P80_DB):
-            return None
+            return self._fading_relief(now, st, fhist)
         if getattr(self, "_relief_count", 0) >= RELIEF_MAX_PER_CHART:
             return None
         if now - getattr(self, "_relief_last", -1e9) < RELIEF_COOLDOWN_S:
@@ -588,6 +602,45 @@ class ScannerMixin:
         )
         self._relief_qsy(sister, self._relief_probe)
         hist.clear()
+        return sister["id"]
+
+    def _fading_relief(self, now, st, fhist):
+        """2.33.0 — fading profond sans effondrement : plus d'un tiers des mesures des 2 dernières minutes sous 5 dB.
+        Une seule sœur essayée 16 s, au plus une fois par carte et toutes les 10 min ; gardée seulement si ses creux
+        sont au moins deux fois moins fréquents et son SNR médian au moins égal."""
+        need = RELIEF_FADE_WINDOW_S / (RELIEF_TICK_MS / 1000.0) * 0.8
+        if len(fhist) < need or now - fhist[0][0] < RELIEF_FADE_WINDOW_S - 3:
+            return None
+        vals = np.array([v for _t, v in fhist])
+        low = float(np.mean(vals < RELIEF_FADE_LOW_DB))
+        if low <= RELIEF_FADE_FRACTION:
+            return None
+        if getattr(self, "_relief_fade_count", 0) >= RELIEF_FADE_MAX_PER_CHART:
+            return None
+        if getattr(self, "_relief_count", 0) >= RELIEF_MAX_PER_CHART:
+            return None
+        if now - getattr(self, "_relief_fade_last", -1e9) < RELIEF_FADE_COOLDOWN_S:
+            return None
+        if now - getattr(self, "_relief_last", -1e9) < RELIEF_COOLDOWN_S:
+            return None
+        cands = self._relief_candidates(st)
+        if not cands:
+            return None
+        sister = cands[0]
+        self._relief_last = self._relief_fade_last = now
+        self._relief_count = getattr(self, "_relief_count", 0) + 1
+        self._relief_fade_count = getattr(self, "_relief_fade_count", 0) + 1
+        self._relief_probe = {"t0": now, "origin": st, "sister": sister, "baseline": float(np.median(vals)),
+                              "baseline_low": low, "samples": [], "qsy_done": False, "kind": "fading",
+                              "dur": RELIEF_FADE_PROBE_S}
+        self.log_event(
+            f"🛟 Fading profond sur {st['id']} (L.{int(self.rx_current_line)}) : {low * 100:.0f} % des mesures des "
+            f"2 dernières minutes sous {RELIEF_FADE_LOW_DB:.0f} dB (SNR médian {float(np.median(vals)):+.1f} dB) → "
+            f"essai de {sister['id']} ({sister['freq']:.1f} kHz) pendant {RELIEF_FADE_PROBE_S:.0f} s, même carte au "
+            "même instant ; le tracé continue."
+        )
+        self._relief_qsy(sister, self._relief_probe)
+        fhist.clear()
         return sister["id"]
 
     def _relief_qsy(self, station, probe):
@@ -617,6 +670,27 @@ class ScannerMixin:
         vals = probe["samples"] or [0.0]
         got = float(np.median(vals))
         sister, origin = probe["sister"], probe["origin"]
+        if probe.get("kind") == "fading":
+            low = float(np.mean(np.asarray(vals) < RELIEF_FADE_LOW_DB))
+            base_low = float(probe.get("baseline_low", 1.0))
+            if low <= base_low * 0.5 and got >= probe["baseline"]:
+                arb = getattr(self, "hybrid_arbiter", None)
+                if arb is not None:
+                    arb.wefax_return_freq_khz, arb.wefax_return_station = float(sister["freq"]), sister["id"]
+                self.log_event(
+                    f"🛟 Relève sur fading réussie : {sister['id']} {low * 100:.0f} % de creux (SNR médian {got:+.1f} dB) "
+                    f"contre {base_low * 100:.0f} % ({probe['baseline']:+.1f} dB) sur {origin['id']} — la carte continue "
+                    f"sur {sister['id']} ({sister['freq']:.1f} kHz)."
+                )
+                return True
+            self.__dict__.setdefault("_relief_failed", set()).add(sister["id"])
+            self.log_event(
+                f"🛟 Relève sur fading sans gain : {sister['id']} {low * 100:.0f} % de creux (SNR médian {got:+.1f} dB) "
+                f"contre {base_low * 100:.0f} % ({probe['baseline']:+.1f} dB) — retour sur {origin['id']} "
+                f"({origin['freq']:.1f} kHz)."
+            )
+            self._relief_qsy(origin, None)
+            return False
         if got >= RELIEF_MIN_DB and got >= probe["baseline"] + RELIEF_GAIN_DB:
             arb = getattr(self, "hybrid_arbiter", None)
             if arb is not None:

@@ -1,3 +1,10 @@
+# Version 2.33.0 (20/12/2026) — relève sur fading profond (à l'essai)
+
+- Le 20/12 à 08:04, la carte DDK3 (prévision H+108) était rayée par un fading rapide et profond : le SNR passait de 0 à 29 dB plusieurs fois par minute, et un bon tiers des mesures se trouvait sous 5 dB. La relève par une fréquence sœur ne se déclenchait pas, parce que le niveau moyen restait correct : elle n'agissait que sur un effondrement de 60 s.
+- Nouveau déclencheur : quand plus d'un tiers des mesures des 2 dernières minutes tombent sous 5 dB, la sœur la plus prometteuse (DDH3 / DDK3 / DDK6) est essayée pendant 16 s sans couper la carte. Elle est gardée si ses creux sont au moins deux fois moins fréquents et son SNR médian au moins égal ; sinon, retour sur la fréquence de départ. Au plus un essai par carte et toutes les 10 min, et toujours dans la limite de 2 relèves par carte. Le journal l'indique (🛟 Fading profond…).
+- Essai demandé par F4NMK (« on peut tester ») : à juger sur les prochaines cartes. Un essai sans gain coûte environ 18 s de carte reçue sur la sœur.
+- Autotest : test_v2330 (3 vérifications) et relève par effondrement (test_2172) conformes ; aide F1 « Relève par une fréquence sœur » complétée.
+
 # Version 2.32.5 (20/12/2026, audit de nuit n°1) — P.AMP auto : plus d'essai à la baisse pendant une carte ou un bulletin
 
 Audit des journaux de F4NMK, de 21:45 à 23:30 UTC (2.32.2 toujours en service : la 2.32.4 n'était pas encore installée).

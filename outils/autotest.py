@@ -7290,6 +7290,75 @@ def test_v2312(app, root):
           and (later[0] or "seconde passe" in later[1]), f"{soon} {later}")
 
 
+def test_v2330(app, root):
+    print("2.33.0 — relève sur fading profond (sans effondrement)")
+    import wefax_station.propagation.advisor as _adv
+
+    arb, r = app.hybrid_arbiter, app.radio
+    saved = dict(port=r.port_open, hs=r.handshake_ok, freq=r.actual_freq_khz, pipe=arb.active_pipeline,
+                 mode=arb.requested_mode, choice=getattr(arb, "operator_choice", None), hold=arb.manual_hold,
+                 dec=app.rx_decoding_active, line=app.rx_current_line, wait=getattr(app, "waiting_after_stop", False),
+                 snr=app.current_snr_db, busy=(app.carrier_scan_active, app.connection_busy),
+                 ret=(arb.wefax_return_freq_khz, arb.wefax_return_station), adv=_adv._CURRENT)
+    qsy = []
+
+    def fake_qsy(f, off=True):
+        qsy.append(float(f))
+        r.actual_freq_khz = float(f)
+        return True
+
+    def run(origin_pattern, sister_pattern, secs=130):
+        qsy.clear()
+        LOG.clear()
+        app._relief_probe, app._relief_last, app._relief_gen, app._relief_fade_last = None, -1e9, None, -1e9
+        r.actual_freq_khz = 7880.0
+        t, started, k = 1000.0, None, 0
+        while t < 1000.0 + secs and not started:
+            app.current_snr_db = origin_pattern[k % len(origin_pattern)]
+            started = app._sister_relief_tick(t) or started
+            t += 2.0
+            k += 1
+        pump(root, 0.6)
+        if app._relief_probe is not None:
+            app._relief_probe["t0"] = t
+        for i in range(12):
+            app.current_snr_db = sister_pattern[i % len(sister_pattern)]
+            t += 2.0
+            app._sister_relief_tick(t)
+        pump(root, 0.6)
+        return started, list(qsy), " | ".join(x for x in LOG if "🛟" in x)
+
+    try:
+        _adv._CURRENT = None
+        arb.prop.get = lambda sid: None
+        r.set_wefax_frequency = fake_qsy
+        r.port_open = r.handshake_ok = True
+        arb.active_pipeline, arb.requested_mode, arb.operator_choice, arb.manual_hold = "WEFAX", "HYBRIDE", None, False
+        app.rx_decoding_active, app.rx_current_line, app.waiting_after_stop = True, 300, False
+        app.carrier_scan_active = app.connection_busy = False
+        fading = [0.5, 24.0, 2.0, 28.0, 1.0, 20.0]  # creux une mesure sur deux, médiane correcte
+        steady = [18.0, 20.0, 22.0]
+        good = run(fading, steady)
+        bad = run(fading, fading)
+        calm = run([18.0, 24.0, 4.0, 22.0], steady)  # creux rares : rien
+    finally:
+        _adv._CURRENT = saved["adv"]
+        arb.prop.__dict__.pop("get", None)
+        r.__dict__.pop("set_wefax_frequency", None)
+        r.port_open, r.handshake_ok, r.actual_freq_khz = saved["port"], saved["hs"], saved["freq"]
+        arb.active_pipeline, arb.requested_mode, arb.operator_choice, arb.manual_hold = (
+            saved["pipe"], saved["mode"], saved["choice"], saved["hold"])
+        app.rx_decoding_active, app.rx_current_line, app.waiting_after_stop = saved["dec"], saved["line"], saved["wait"]
+        app.current_snr_db = saved["snr"]
+        app.carrier_scan_active, app.connection_busy = saved["busy"]
+        arb.wefax_return_freq_khz, arb.wefax_return_station = saved["ret"]
+        app._relief_probe = None
+    check("Fading profond (la moitié des mesures sous 5 dB) : sœur essayée 16 s, gardée si ses creux sont rares",
+          good[0] is not None and len(good[1]) == 1 and "fading réussie" in good[2], str(good))
+    check("Sœur aussi fadée : retour sur la fréquence d'origine", bad[0] is not None and len(bad[1]) == 2
+          and bad[1][-1] == 7880.0 and "fading sans gain" in bad[2], str(bad))
+    check("Creux rares (un quart des mesures) : aucune relève", calm[0] is None and not calm[1], str(calm))
+
 def test_v2310(app, root):
     """2.31.0 — vigilance recopiée limitée à sa validité, dernière carte archivée dans le bulletin, synthèse par
     échéance cohérente avec « EN BREF »."""
@@ -7464,7 +7533,7 @@ def main():
             test_v2280,
             test_v2290,
             test_v2300,
-            test_v2310, test_v2312,
+            test_v2310, test_v2312, test_v2330,
             test_scan,
             test_ui,
         )
