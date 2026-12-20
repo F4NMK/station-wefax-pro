@@ -1665,6 +1665,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             athens_unconfirmed=mono < float(getattr(self, "ath_unconfirmed_until_mono", 0.0) or 0.0),
             chart_from_start=bool(getattr(self.app, "rx_sheet_had_start", True)),
             chart_reliable_pct=self._chart_reliable_pct(),
+            chart_signal_recent=self.active_pipeline == "WEFAX"
+            and mono - float(getattr(self, "chart_signal_seen_mono", -1e9) or -1e9) < 180.0,
         )
         if self.requested_mode == "WEFAX":
             self.scheduler.rtty_enabled = False

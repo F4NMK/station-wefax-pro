@@ -1784,6 +1784,22 @@ def test_290(app, root):
         g.action == "STAY" and h_.action == "STAY" and "cartes prioritaires" in h_.reason and k.action == "GO_RTTY",
         f"21:57:30 {g.action} · 21:55 {h_.action} · 14:59 {k.action}",
     )
+    # 2.33.4 — heure d'une carte passée de 2 min (phasage en cours, 20/12 à 10:30:23) : bulletin non pris ; 4 min : pris
+    def wst2(t, extra):
+        s_ = wst(t)
+        s_.chart_slots = tuple(slots) + (extra,)
+        s_.chart_signal_recent = True  # le scan vient de reconnaître le phasage
+        return s_
+
+    sch.last_veille = sch.last_wefax_recheck = 1e12
+    k2 = sch.decide(wst2(d0.replace(hour=14, minute=59, second=0), (14, 57, "T", "carte essai")), mono_now=1e12)
+    sch.last_veille = sch.last_wefax_recheck = 1e12
+    k4 = sch.decide(wst2(d0.replace(hour=14, minute=59, second=0), (14, 55, "T", "carte essai")), mono_now=1e12)
+    check(
+        "Phasage reconnu par le scan : bulletin non pris dans les 3 min qui suivent l'heure de la carte, pris ensuite",
+        k2.action == "STAY" and "cartes prioritaires" in k2.reason and k4.action == "GO_RTTY",
+        f"carte 2 min avant : {k2.action} ({k2.reason[:80]}) · 4 min avant : {k4.action}",
+    )
     sch2 = ReceptionScheduler(programs=(1,), categories=("AVIS",), rtty_enabled=False)
     M = _t.monotonic() + 10000
     sch2.last_veille = M

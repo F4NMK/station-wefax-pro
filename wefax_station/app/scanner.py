@@ -829,6 +829,9 @@ class ScannerMixin:
         self.connection_busy = True
         self.carrier_scan_active = True
         self.set_busy_state(True, "QSY final : verification RF")
+        # 2.33.4 — carte reconnue sur la fréquence retenue : un bulletin ne passe pas devant (voir bulletin_blocked_by_chart)
+        if best is not None and ranks.get(best[1]["id"], 0) >= 3 and getattr(self, "hybrid_arbiter", None) is not None:
+            self.hybrid_arbiter.chart_signal_seen_mono = time.monotonic()
         self.log_event(
             f"SCAN_SELECTION target_khz={target} tier={ranks.get(best[1]['id'],0) if best else 0} "
             "(3=structure WEFAX reconnue, 2=modulation compatible, 1=1900 persistant, 0=retour)"

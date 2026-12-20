@@ -397,6 +397,8 @@ class ScheduleState:
     chart_from_start: bool = True
     # 2.11.0 — part des lignes fiables de la carte en cours (0-100), None si moins de 2 min tracées
     chart_reliable_pct: object = None
+    # 2.33.4 — structure WEFAX (phasage, START…) reconnue par un scan sur la fréquence écoutée il y a moins de 3 min
+    chart_signal_recent: bool = False
 
 
 @dataclass
@@ -516,6 +518,7 @@ class ReceptionScheduler:
     # 2.14.1 — durée probable de réception d'un bulletin (28/11 : avis DWD de 12:00 reçu de 11:59:26 au NNNN
     # de 12:03:44) ; un créneau NAVTEX dure 10 min et le message peut commencer n'importe où dedans
     BULLETIN_EST_S = 300
+    BULLETIN_AFTER_CHART_S = 180  # 2.33.4 — pas de départ vers un bulletin dans les 3 min qui suivent l'heure d'une carte
     NAVTEX_EST_S = 600
     BULLETIN_MARGIN_S = 30
 
@@ -555,7 +558,11 @@ class ReceptionScheduler:
         if it is None or it.program == "OPERATEUR":
             return None
         est = self.NAVTEX_EST_S if it.is_navtex else self.BULLETIN_EST_S
-        return self.next_chart(st, before_s=est + self.BULLETIN_MARGIN_S, after_s=self.PRIORITY_LATE_S)
+        # 2.33.4 — 3 min après l'heure d'une carte (et non 1) quand un scan vient d'y reconnaître une carte : le 20/12 à 10:30:23, après un redémarrage, départ vers
+        # le bulletin DWD de 10:15 (déjà entamé) 83 s après l'heure de la carte de 10:29, alors que le scan venait de
+        # reconnaître son phasage sur DDK3 ; la carte n'a été reprise qu'à 10:32:57, sans son haut
+        after = self.BULLETIN_AFTER_CHART_S if st.chart_signal_recent else self.PRIORITY_LATE_S
+        return self.next_chart(st, before_s=est + self.BULLETIN_MARGIN_S, after_s=after)
 
     def decide(self, st: ScheduleState, mono_now=None) -> Decision:
         if st.pipeline == "WEFAX":

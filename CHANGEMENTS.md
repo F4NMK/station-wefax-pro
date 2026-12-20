@@ -1,3 +1,9 @@
+# Version 2.33.5 (20/12/2026, suite de l'audit n°2) — pas de bulletin devant une carte dont le phasage vient d'être reconnu
+
+- Le 20/12 à 10:30:23, juste après le redémarrage de la mise à jour, le scan avait reconnu le phasage de la carte de 10:29 sur DDK3. La station est pourtant partie vers le bulletin DWD de 10:15, déjà entamé : l'heure de la carte était passée de 83 s, et la règle « cartes prioritaires » ne regardait que la minute qui suit l'heure d'une carte. La carte n'a été reprise qu'à 10:32:57, sans son haut.
+- Désormais, quand un scan vient de reconnaître une carte (structure WEFAX) sur la fréquence retenue, aucun bulletin ne passe devant pendant les 3 min qui suivent l'heure de la carte. Sans signal reconnu, la règle reste d'une minute : un START reçu sans aucune ligne tracée 2 min après laisse le bulletin se faire (2.9.8).
+- Autotest : 136 vérifications (programme, Athènes, scans, bulletins) conformes.
+
 # Version 2.33.4 (20/12/2026, audit de jour n°2) — pas de mise à jour juste après l'heure d'une carte
 
 Audit des journaux de F4NMK, de 09:38 à 13:00 UTC (2.33.1 → 2.33.3, installées seules).
