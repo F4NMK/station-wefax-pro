@@ -2419,6 +2419,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         is_day = self._is_day()
         max_age = ReceptionScheduler.VEILLE_DAY_S if is_day else ReceptionScheduler.VEILLE_NIGHT_S
         self.scheduler.last_veille = time.monotonic()
+        pre = None  # 2.33.6 — (station de départ, heure de la carte) si une carte de sa famille est imminente
         if station_ids is None:
             cur = get_wefax_station_by_freq(float(getattr(self.app.radio, "actual_freq_khz", 0.0)))
             fam = cur["family"] if cur else "DWD"
@@ -2429,7 +2430,13 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             ]
             rtty = self.program_station_ids(is_day=is_day) if self.plan["rtty_enabled"] else []
             station_ids = self.prop.stale(wefax_alts + rtty, max_age)
+            pre = self._veille_before_chart(cur, wefax_alts)
+            if pre is not None:
+                # les sœurs d'abord (même si leur mesure est récente), puis la fréquence de départ elle-même
+                station_ids = [i for i in wefax_alts] + [i for i in station_ids if i not in wefax_alts]
         station_ids = list(station_ids)[:max_stations]
+        if pre is not None and pre[0]["id"] not in station_ids:
+            station_ids.append(pre[0]["id"])
         if not station_ids or getattr(self.app, "carrier_scan_active", False):
             return
         origin_freq = float(getattr(self.app.radio, "actual_freq_khz", 0.0))
@@ -2449,8 +2456,13 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             self.measure_quick(todo.pop(0), step, label="VEILLE")
 
         def finish():
+            back_freq, moved = origin_freq, None
+            if pre is not None:
+                moved = self._veille_pick_before_chart(pre, station_ids)
+                if moved is not None:
+                    back_freq = moved["freq"]
             try:
-                self.app.radio.set_wefax_frequency(origin_freq, apply_usb_offset=True)
+                self.app.radio.set_wefax_frequency(back_freq, apply_usb_offset=True)
                 self.app.sync_radio_view()
             except Exception as _exc:
                 note_swallowed("hybrid.arbiter:2600", _exc)
@@ -2468,13 +2480,69 @@ class HybridModeArbiter(FrequencyChoiceMixin):
                 e = self.prop.get(sid)
                 if e is not None:
                     summary.append(f"{sid} {e.quality} %{' ✓' if e.active else ''}")
-            self.app.log_event(
-                "🛰️ Veille terminée : " + " · ".join(summary) + " — retour sur la fréquence de départ."
-            )
+            if moved is not None:
+                self.app.log_event(
+                    "🛰️ Veille terminée : " + " · ".join(summary) + f" — carte de {pre[1]:%H:%M} UTC attendue : "
+                    f"{pre[0]['id']} muet, {moved['id']} retenu ({moved['freq']:.1f} kHz)."
+                )
+                try:
+                    self.wefax_return_freq_khz = float(moved["freq"])
+                except Exception as _exc:
+                    note_swallowed("hybrid.arbiter:veille_pre", _exc)
+            else:
+                self.app.log_event(
+                    "🛰️ Veille terminée : " + " · ".join(summary) + " — retour sur la fréquence de départ."
+                )
             if hasattr(self.app, "refresh_propagation_views"):
                 self.app.refresh_propagation_views()
 
         step()
+
+    VEILLE_PRE_LEAD_S = 270  # 2.33.6 — carte de la famille dans moins de 4 min 30
+    VEILLE_PRE_MIN_Q = 50
+
+    def _veille_before_chart(self, cur, sisters):
+        """2.33.6 — (station de départ, heure de la carte) si une carte de sa famille commence dans moins de
+        4 min 30 et qu'au moins une sœur peut être mesurée ; None sinon (aucun choix opérateur, mode auto)."""
+        if (
+            cur is None
+            or not sisters
+            or self.active_pipeline != "WEFAX"
+            or self.requested_mode in ("MANUEL", "RELECTURE")
+            or getattr(self, "operator_choice", None) is not None
+            or getattr(self, "manual_hold", False)
+        ):
+            return None
+        now = datetime.now(timezone.utc)
+        nxt = self._next_family_slot(cur.get("family"), now)
+        if nxt is None or not 0 <= (nxt - now).total_seconds() <= self.VEILLE_PRE_LEAD_S:
+            return None
+        return cur, nxt
+
+    def _veille_pick_before_chart(self, pre, measured):
+        """2.33.6 — fin de veille juste avant une carte : la fréquence de départ ne porte rien (aucune modulation)
+        alors qu'une sœur mesurée à l'instant est active : on attend la carte sur la sœur. Le 20/12 à 13:55,
+        DDK6 était muet depuis 4 min, DDK3 actif (62 %) ; retour sur DDK6 et carte de 13:56 manquée."""
+        cur, when = pre
+        e0 = self.prop.get(cur["id"])
+        if e0 is None or e0.active:
+            return None
+        now = datetime.now(timezone.utc)
+        best = None
+        for s in WEFAX_STATIONS:
+            if s["family"] != cur["family"] or s["id"] == cur["id"] or s["id"] not in measured:
+                continue
+            e = self.prop.get(s["id"])
+            if e is None or not e.active or e.quality < max(self.VEILLE_PRE_MIN_Q, e0.quality + 20):
+                continue
+            try:
+                if self._forecast_closed(s["id"], now):
+                    continue
+            except Exception as _exc:
+                note_swallowed("hybrid.arbiter:veille_pick", _exc)
+            if best is None or e.quality > best[0]:
+                best = (e.quality, s)
+        return best[1] if best else None
 
     def save_current_rtty_bulletin(
         self, trigger_reason: str = "Fin de bulletin", manual: bool = False, text: str = None

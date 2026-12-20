@@ -1,3 +1,16 @@
+# Version 2.33.6 (20/12/2026, audit de jour n°3) — veille juste avant une carte : pas de retour sur une fréquence muette
+
+Audit des journaux de F4NMK, de 13:00 à 16:00 UTC (2.33.4 installée à 13:09, 2.33.5 à 13:59, entre deux cartes).
+
+- **Carte de 13:56 manquée.** DDK6 est devenu muet pendant la carte de 13:44 : signal perdu à 13:51, fin de carte à 13:54:47. La veille de propagation de 13:55 a trouvé DDK3 actif (62 %) puis, comme toujours, est revenue sur la fréquence de départ DDK6, 50 s avant la rediffusion de l'analyse de 13:56. Cette carte n'a été rattrapée qu'en cours de route, sur DDK3, après le redémarrage de la mise à jour (rangée dans « partielles »). La comparaison avant la carte (2.33.1) n'avait pas pu se faire : la carte précédente traçait encore quand elle aurait dû commencer.
+- Désormais, quand une carte de la famille commence dans moins de 4 min 30, la veille mesure les fréquences sœurs et aussi la fréquence de départ. Si celle-ci ne porte rien alors qu'une sœur ouverte est active (au moins 50 %, et 20 points de mieux), le poste attend la carte sur la sœur. Le journal l'indique : « carte de HH:MM UTC attendue : DDK6 muet, DDK3 retenu ». Jamais en choix manuel de station ni en mode MANUEL.
+- Constaté sans être une anomalie du logiciel :
+  - comparaison avant la carte : DDK6 retenu à 13:16 (carte de 13:20 prise depuis son START), DDK3 gardé à 15:05 ;
+  - relève sur fading essayée 4 fois, sans gain : retour aussitôt, carte jamais coupée ;
+  - cartes de 13:31, 13:43, 13:54, 14:44, 15:04, 15:19, 15:40 et 15:55 archivées ; bulletins DDK9 de 14:13 (interrompu à 14:24 pour la carte de 14:25, gardé) et DDH7 de 15:57 archivés ;
+  - ni gel ni perte audio ; mémoire privée de 984 Mo à 1059 Mo en 2 h, à surveiller.
+- Autotest : nouvelle vérification dans test_v2330 ; veille, programme et propagation : 41 vérifications conformes.
+
 # Version 2.33.5 (20/12/2026, suite de l'audit n°2) — pas de bulletin devant une carte dont le phasage vient d'être reconnu
 
 - Le 20/12 à 10:30:23, juste après le redémarrage de la mise à jour, le scan avait reconnu le phasage de la carte de 10:29 sur DDK3. La station est pourtant partie vers le bulletin DWD de 10:15, déjà entamé : l'heure de la carte était passée de 83 s, et la règle « cartes prioritaires » ne regardait que la minute qui suit l'heure d'une carte. La carte n'a été reprise qu'à 10:32:57, sans son haut.

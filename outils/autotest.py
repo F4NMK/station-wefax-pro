@@ -7475,6 +7475,40 @@ def test_v2330(app, root):
     check("Avant une carte DWD : DDK3 fadé, DDK6 stable → DDK6 retenu ; une fois par carte ; rien à 15 min de la carte",
           launched and not again and abs(final - 13882.5) < 0.1 and "DDK6 retenu" in line and far and not too_early,
           line[:220])
+    # 2.33.6 — veille juste avant une carte : départ muet, sœur active → on attend la carte sur la sœur (20/12, 13:55)
+    import copy as _copy
+    from datetime import datetime as _dt, timezone as _tz
+
+    from wefax_station.core.stations import WEFAX_STATIONS as _WS
+
+    by = {s["id"]: s for s in _WS}
+    saved_entries = _copy.deepcopy(arb.prop.entries)
+    saved_mode, saved_choice = arb.requested_mode, getattr(arb, "operator_choice", None)
+    saved_pipe, saved_hold = arb.active_pipeline, getattr(arb, "manual_hold", False)
+    try:
+        arb.requested_mode, arb.operator_choice = "AUTO", None
+        arb.active_pipeline, arb.manual_hold = "WEFAX", False
+        arb._forecast_closed = lambda sid, now=None: sid == "DDH3"
+        arb._next_family_slot = lambda fam, now: _dt.now(_tz.utc) + _td(seconds=50)
+        pre = arb._veille_before_chart(by["DDK6"], ["DDK3", "DDH3"])
+        arb.prop.update("DDK6", 13882.5, "WEFAX", 12, False, "test", source="veille")
+        arb.prop.update("DDK3", 7880.0, "WEFAX", 62, True, "test", source="veille")
+        arb.prop.update("DDH3", 3855.0, "WEFAX", 80, True, "test", source="veille")
+        pick = arb._veille_pick_before_chart(pre, ["DDK3", "DDH3", "DDK6"]) if pre else None
+        arb.prop.update("DDK6", 13882.5, "WEFAX", 55, True, "test", source="veille")
+        keep = arb._veille_pick_before_chart(pre, ["DDK3", "DDH3", "DDK6"]) if pre else "?"
+        arb._next_family_slot = lambda fam, now: _dt.now(_tz.utc) + _td(minutes=20)
+        far = arb._veille_before_chart(by["DDK6"], ["DDK3", "DDH3"])
+    finally:
+        arb.prop.entries = saved_entries
+        arb.requested_mode, arb.operator_choice = saved_mode, saved_choice
+        arb.active_pipeline, arb.manual_hold = saved_pipe, saved_hold
+        arb.__dict__.pop("_forecast_closed", None)
+        arb.__dict__.pop("_next_family_slot", None)
+    check("Veille juste avant une carte : départ muet → sœur active retenue (fermée par la prévision exclue) ; départ "
+          "actif → retour au départ ; carte lointaine → veille ordinaire",
+          pre is not None and pick is not None and pick["id"] == "DDK3" and keep is None and far is None,
+          f"pre={pre is not None} pick={pick and pick['id']} keep={keep} far={far}")
 
 def test_v2310(app, root):
     """2.31.0 — vigilance recopiée limitée à sa validité, dernière carte archivée dans le bulletin, synthèse par
