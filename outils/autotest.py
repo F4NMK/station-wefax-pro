@@ -6946,7 +6946,11 @@ def test_v2290(app, root):
         snr["v"] = 13.0 if on else 10.0
         return True
 
+    from wefax_station.core import self_update as _SU
+
+    _m2n = _SU.minutes_to_next_chart
     try:
+        _SU.minutes_to_next_chart = lambda s: None  # 2.33.0 — indépendant de l'heure réelle du programme DWD
         app.NR_PHASE_S = 6
         app.radio.set_noise_reduction = fake_nr
         app.radio.port_open, app.radio.handshake_ok, app.rx_current_line = True, True, 0
@@ -6967,6 +6971,7 @@ def test_v2290(app, root):
         while _t.time() < t_end and "_nr_test" in app.__dict__:
             pump(root, 0.3)
     finally:
+        _SU.minutes_to_next_chart = _m2n
         app.NR_PHASE_S = saved[0]
         app.radio.__dict__.pop("set_noise_reduction", None)
         app.radio.port_open, app.radio.handshake_ok, app.rx_current_line = saved[2], saved[3], saved[4]
@@ -7400,7 +7405,10 @@ def test_v2310(app, root):
 
     # dernière carte archivée, meilleure version (fusion > seconde passe > carte)
     arb = app.hybrid_arbiter
-    day = Path(app.archive_dir)
+    from wefax_station.weather import dossier as _dossier
+
+    day = Path(_dossier.day_dirs_for(arb.workspace, now)[0]) / "cartes"  # 2.33.0 — dossier du jour de « now »
+    day.mkdir(parents=True, exist_ok=True)
     names = ["20261219_130000_000001_DDK3_carte.png", "20261219_133128_000002_DDK3_carte.png",
              "20261219_133128_000002_DDK3_2e_passe_carte.png", "20261219_134328_000003_DDK3_carte.png",
              "20261219_134328_000003_DDK3_fusion_carte.png"]

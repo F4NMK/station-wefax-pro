@@ -4,6 +4,7 @@
 - Nouveau déclencheur : quand plus d'un tiers des mesures des 2 dernières minutes tombent sous 5 dB, la sœur la plus prometteuse (DDH3 / DDK3 / DDK6) est essayée pendant 16 s sans couper la carte. Elle est gardée si ses creux sont au moins deux fois moins fréquents et son SNR médian au moins égal ; sinon, retour sur la fréquence de départ. Au plus un essai par carte et toutes les 10 min, et toujours dans la limite de 2 relèves par carte. Le journal l'indique (🛟 Fading profond…).
 - Essai demandé par F4NMK (« on peut tester ») : à juger sur les prochaines cartes. Un essai sans gain coûte environ 18 s de carte reçue sur la sœur.
 - Autotest : test_v2330 (3 vérifications) et relève par effondrement (test_2172) conformes ; aide F1 « Relève par une fréquence sœur » complétée.
+- Deux vérifications de l'autotest dépendaient de l'heure réelle : l'essai A/B du NR, refusé si une carte DWD était prévue dans les 4 min (règle de la 2.32.3), et la dernière carte du bulletin, cherchée dans le dossier du jour réel. Elles ne s'en servent plus ; le logiciel livré n'est pas en cause.
 
 # Version 2.32.5 (20/12/2026, audit de nuit n°1) — P.AMP auto : plus d'essai à la baisse pendant une carte ou un bulletin
 
