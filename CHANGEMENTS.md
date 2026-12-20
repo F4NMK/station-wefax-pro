@@ -1,3 +1,15 @@
+# Version 2.33.4 (20/12/2026, audit de jour n°2) — pas de mise à jour juste après l'heure d'une carte
+
+Audit des journaux de F4NMK, de 09:38 à 13:00 UTC (2.33.1 → 2.33.3, installées seules).
+
+- **Mises à jour à contretemps.** La 2.33.2 s'est installée à 10:29:01 et la 2.33.3 à 11:35:01, chaque fois une seconde après l'heure d'une carte DWD (10:29 et 11:35). Le START et le phasage arrivent dans la première minute, avant toute ligne tracée : la station redémarrée les a manqués, et les deux cartes ont été rangées dans « partielles » (haut de carte manquant). Désormais, en plus des 4 min avant chaque carte, rien n'est installé pendant les 3 min qui suivent son heure ; ensuite, une carte qui trace bloque déjà la mise à jour.
+- Constaté sans être une anomalie du logiciel :
+  - relève sur fading (2.33.0) déclenchée 8 fois : 2 réussies (10:37 et 10:53 vers DDK6, SNR médian ≈ +21 dB contre ≈ +7 dB), 6 sans gain avec retour aussitôt ; relève sur effondrement réussie à 10:41 ;
+  - comparaison avant la carte (2.33.1) faite 5 fois, la fréquence écoutée gardée chaque fois (écarts trop faibles) ;
+  - 12:34 : fermeture de la session Windows (arrêt ou redémarrage du PC), station fermée proprement puis relancée à 12:37 ; la carte de 12:36 n'a été prise qu'en cours de route ;
+  - bulletin DDK9 de 12:00 archivé (fiabilité 100 % [A]) ; ni gel ni perte audio ; mémoire privée ≈ 0,9-1 Go et stable dans chaque session.
+- Autotest : test_v2312 (nouvelle vérification) et test_v2330 conformes.
+
 # Version 2.33.3 (20/12/2026) — textes coupés : fiabilité de la frise des 12 heures, bandeau, téléscripteur
 
 - **Fenêtre Bulletin météo, « Les 12 prochaines heures »** (signalé par F4NMK le 20/12) : sous chaque colonne, « fiabilité D · mesurée 33 % (12) » était plus large que la colonne et coupé des deux côtés (« abilité D · mesurée 33 % (12 »). Les textes dessinés de la frise tiennent désormais dans leur case : police un peu réduite (d'un quart au plus), puis formulation plus courte (« fiabilité D · 33 % (12) », puis « D · 33 % (12) »), et en dernier recours « … ». Même traitement pour l'échéance, la direction et la force.

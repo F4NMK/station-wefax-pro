@@ -7267,8 +7267,38 @@ def test_v2312(app, root):
         soon = SU.can_update_now(S2())
         SU.minutes_to_next_chart = lambda st: 30.0
         later = SU.can_update_now(S2())
+        SU.minutes_to_next_chart = lambda st: -1.0
+        just_started = SU.can_update_now(S2())
     finally:
         SU.minutes_to_next_chart = f0
+    # 2.33.4 — heure d'une carte passée de 2 min, START pas encore vu : la carte compte encore
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    class _A:
+        def __init__(self, delta_min):
+            t = _dt.now(_tz.utc) + _td(minutes=delta_min)
+            self.slots = [(t.hour, t.minute, "X", "carte essai")]
+
+        def preferred_family(self):
+            return "DWD"
+
+        def upcoming_wefax_family(self):
+            return "DWD"
+
+        def effective_slots(self, fam):
+            return self.slots
+
+    class S3(S2):
+        pass
+
+    S3.hybrid_arbiter = _A(-2)
+    past2 = SU.minutes_to_next_chart(S3())
+    S3.hybrid_arbiter = _A(-10)
+    past10 = SU.minutes_to_next_chart(S3())
+    check("Mise à jour : pas de redémarrage dans les 3 min qui suivent l'heure d'une carte (20/12, 10:29:01 et "
+          "11:35:01 : START manqué, cartes partielles)",
+          not just_started[0] and "commencée" in just_started[1] and past2 is not None and -3.1 < past2 < -1.0
+          and (past10 is None or past10 > 0), f"{just_started} {past2} {past10}")
     from wefax_station.hybrid.scheduler import strip_service as _ss, has_bulletin_content as _hb
     glued = ("SU 20. 06Z: W 5 6-7 2.5 M // SU 20. 12Z: W 5 6-7 2 M // MO 21. 00Z: NW 4-5 3 M // MO 21. 06Z: W 4 2 M "
              "CQ CQ CQ DE DDK2 DDH7 DDK9 FREQUENCIES 4583 KHZ RYRYRYRYRY")

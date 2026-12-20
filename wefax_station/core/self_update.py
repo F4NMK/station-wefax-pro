@@ -162,9 +162,14 @@ def can_update_now(station) -> tuple:
         return False, "seconde passe de la dernière carte en cours"
     # 2.32.3 — pas de redémarrage juste avant une carte : il faut ≈ 75 s pour relancer, relier le poste et trouver
     # la fréquence ; le 19/12, la carte DDH3 de 21:36 a été manquée après le redémarrage de 21:35:20
+    # 2.33.4 — ni juste après l'heure d'une carte : le START et le phasage arrivent dans la première minute, avant
+    # toute ligne tracée. Le 20/12, mises à jour appliquées à 10:29:01 et 11:35:01, une seconde après l'heure des
+    # cartes de 10:29 et 11:35 : START manqué, les deux cartes rangées dans « partielles »
     nxt = minutes_to_next_chart(s)
     if nxt is not None and nxt < UPDATE_CHART_MARGIN_MIN:
-        return False, f"carte prévue dans {max(0.0, nxt):.0f} min"
+        if nxt < 0:
+            return False, f"carte commencée il y a {-nxt:.0f} min (début de carte attendu)"
+        return False, f"carte prévue dans {nxt:.0f} min"
     rec = getattr(s, "audio_recorder", None)
     if rec is not None and getattr(rec, "active", False):
         return False, "enregistrement audio en cours"
@@ -172,10 +177,12 @@ def can_update_now(station) -> tuple:
 
 
 UPDATE_CHART_MARGIN_MIN = 4
+UPDATE_AFTER_CHART_MIN = 3  # 2.33.4 — minutes après l'heure d'une carte pendant lesquelles on n'installe rien
 
 
 def minutes_to_next_chart(station):
-    """Minutes avant la prochaine carte du programme suivi (familles écoutée et de référence), ou None."""
+    """Minutes avant la prochaine carte du programme suivi (familles écoutée et de référence), ou None.
+    Négatif si l'heure d'une carte est passée depuis moins de UPDATE_AFTER_CHART_MIN minutes (2.33.4)."""
     from datetime import datetime, timezone
 
     arb = getattr(station, "hybrid_arbiter", None)
@@ -184,12 +191,15 @@ def minutes_to_next_chart(station):
     try:
         from wefax_station.core.schedules import upcoming_charts
 
+        from datetime import timedelta
+
         now = datetime.now(timezone.utc)
+        since = now - timedelta(minutes=UPDATE_AFTER_CHART_MIN)
         best = None
         for fam in {arb.preferred_family(), arb.upcoming_wefax_family()}:
             if not fam:
                 continue
-            ev = upcoming_charts(arb.effective_slots(fam), now, horizon_min=60, n=1)
+            ev = upcoming_charts(arb.effective_slots(fam), since, horizon_min=60 + UPDATE_AFTER_CHART_MIN, n=1)
             if ev:
                 m = (ev[0][0] - now).total_seconds() / 60.0
                 best = m if best is None else min(best, m)
