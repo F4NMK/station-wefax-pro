@@ -7307,7 +7307,7 @@ def test_v2330(app, root):
                  ret=(arb.wefax_return_freq_khz, arb.wefax_return_station), adv=_adv._CURRENT)
     qsy = []
 
-    def fake_qsy(f, off=True):
+    def fake_qsy(f, off=True, **_kw):
         qsy.append(float(f))
         r.actual_freq_khz = float(f)
         return True
@@ -7363,6 +7363,57 @@ def test_v2330(app, root):
     check("Sœur aussi fadée : retour sur la fréquence d'origine", bad[0] is not None and len(bad[1]) == 2
           and bad[1][-1] == 7880.0 and "fading sans gain" in bad[2], str(bad))
     check("Creux rares (un quart des mesures) : aucune relève", calm[0] is None and not calm[1], str(calm))
+
+    # comparaison avant carte : la plus stable est retenue
+    import wefax_station.dsp.scan_diagnostics as _sd
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    fades = {7880.0: [0.5, 26.0, 1.0, 24.0], 13882.5: [21.0, 23.0, 22.0], 3855.0: [6.0, 4.0, 7.0]}
+    k = {"i": 0}
+
+    def fake_assess(ring, fs):
+        f = min(fades, key=lambda x: abs(x - float(r.actual_freq_khz)))
+        k["i"] += 1
+        return {"proxy_db": fades[f][k["i"] % len(fades[f])], "candidate": True}
+
+    saved2 = (_sd.assess_scan_audio, arb.PRECHART_LISTEN_S, arb.__dict__.get("_next_family_slot"),
+              app.audio_live_connected, r.port_open, r.handshake_ok, r.actual_freq_khz, arb.active_pipeline,
+              arb.requested_mode, arb.operator_choice, arb.manual_hold, _adv._CURRENT)
+    LOG.clear()
+    try:
+        _adv._CURRENT = None
+        _sd.assess_scan_audio = fake_assess
+        arb.PRECHART_LISTEN_S = 2.0
+        now = _dt.now(_tz.utc)
+        arb._next_family_slot = lambda fam, n: now + _td(seconds=200)
+        app.audio_live_connected = True
+        r.port_open = r.handshake_ok = True
+        r.set_wefax_frequency = fake_qsy
+        r.actual_freq_khz = 7880.0
+        arb.active_pipeline, arb.requested_mode, arb.operator_choice, arb.manual_hold = "WEFAX", "HYBRIDE", None, False
+        arb._prechart_key = None
+        launched = arb.maybe_prechart(now)
+        again = arb.maybe_prechart(now)  # une seule fois par carte
+        t_end = time.time() + 40
+        while arb.veille_active and time.time() < t_end:
+            pump(root, 0.3)
+        final = float(r.actual_freq_khz)
+        far = arb.__dict__.pop("_prechart_key", None)
+        arb._next_family_slot = lambda fam, n: now + _td(seconds=900)
+        too_early = arb.maybe_prechart(now)
+    finally:
+        (_sd.assess_scan_audio, arb.PRECHART_LISTEN_S) = saved2[0], saved2[1]
+        arb.__dict__.pop("_next_family_slot", None)
+        r.__dict__.pop("set_wefax_frequency", None)
+        (app.audio_live_connected, r.port_open, r.handshake_ok, r.actual_freq_khz, arb.active_pipeline,
+         arb.requested_mode, arb.operator_choice, arb.manual_hold, _adv._CURRENT) = saved2[3:]
+        arb.veille_active = False
+        app.carrier_scan_active = False
+        arb.wefax_return_freq_khz, arb.wefax_return_station = saved["ret"]
+    line = next((x for x in LOG if "🎯" in x and "→" in x), "")
+    check("Avant une carte DWD : DDK3 fadé, DDK6 stable → DDK6 retenu ; une fois par carte ; rien à 15 min de la carte",
+          launched and not again and abs(final - 13882.5) < 0.1 and "DDK6 retenu" in line and far and not too_early,
+          line[:220])
 
 def test_v2310(app, root):
     """2.31.0 — vigilance recopiée limitée à sa validité, dernière carte archivée dans le bulletin, synthèse par

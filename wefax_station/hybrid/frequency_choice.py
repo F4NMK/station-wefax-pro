@@ -214,3 +214,144 @@ class FrequencyChoiceMixin:
         return None, ""
 
     # ------------------------------------------------------------------ 2.15.6 : mesure rapide d'une fréquence
+
+    # ------------------------------------------------------------------ comparaison avant carte (2.33.0)
+    # Demande de F4NMK du 20/12 : « un contrôle davantage dynamique pour optimiser la fréquence ». À 08:49 UTC,
+    # DDK6 (13 882,5 kHz) était nettement plus stable que DDK3 (7 880 kHz), rayé par le fading. Avant chaque carte
+    # d'une famille à diffusion simultanée (DWD), les fréquences plausibles sont écoutées 12 s chacune et la plus
+    # stable est retenue : SNR médian, pénalisé par la part des mesures dans un creux (< 5 dB).
+    PRECHART_FAMILIES = ("DWD",)
+    PRECHART_LEAD_MIN_S = 120.0  # comparaison commencée entre 4 min 30 et 2 min avant la carte…
+    PRECHART_LEAD_MAX_S = 270.0  # … (≈ 40 s pour trois fréquences : finie bien avant le START)
+    PRECHART_LISTEN_S = 12.0
+    PRECHART_LOW_DB = 5.0
+    PRECHART_FADE_PENALTY = 20.0  # un tiers des mesures dans un creux coûte ≈ 7 dB
+    PRECHART_MIN_GAIN = 3.0  # on ne change que pour mieux d'au moins 3 points
+
+    @staticmethod
+    def prechart_score(values, low_db=5.0, penalty=20.0):
+        import numpy as np
+
+        v = np.asarray([float(x) for x in values] or [0.0])
+        return float(np.median(v)) - penalty * float(np.mean(v < low_db)), float(np.median(v)), float(np.mean(v < low_db))
+
+    def maybe_prechart(self, now, chart_drawing=False):
+        """À appeler à chaque tour de l'automatisme (STAY, cartes) : lance la comparaison si une carte de la famille
+        est prévue dans 2 min à 4 min 30 et que rien ne s'y oppose. Rend True si elle est lancée."""
+        app = self.app
+        if (
+            chart_drawing
+            or self.active_pipeline != "WEFAX"
+            or self.requested_mode in ("MANUEL", "RELECTURE")
+            or getattr(self, "operator_choice", None) is not None
+            or getattr(self, "manual_hold", False)
+            or self.veille_active
+            or getattr(app, "carrier_scan_active", False)
+            or getattr(app, "connection_busy", False)
+            or getattr(app, "aprs_session_active", False)
+            or getattr(app, "winlink_session_active", False)
+            or getattr(app, "replay_active", False)
+            or not getattr(app.radio, "handshake_ok", False)
+            or not getattr(app, "audio_live_connected", False)
+        ):
+            return False
+        cur = next((s for s in WEFAX_STATIONS if abs(s["freq"] - float(app.radio.actual_freq_khz)) < 0.8), None)
+        if cur is None or cur.get("family") not in self.PRECHART_FAMILIES:
+            return False
+        nxt = self._next_family_slot(cur["family"], now)
+        if nxt is None:
+            return False
+        lead = (nxt - now).total_seconds()
+        if not self.PRECHART_LEAD_MIN_S <= lead <= self.PRECHART_LEAD_MAX_S:
+            return False
+        key = (cur["family"], nxt.strftime("%Y%m%d%H%M"))
+        if getattr(self, "_prechart_key", None) == key:
+            return False
+        self._prechart_key = key
+        ids = [cur["id"]] + [
+            s["id"] for s in WEFAX_STATIONS
+            if s["family"] == cur["family"] and s["id"] != cur["id"] and not self._forecast_closed(s["id"], now)
+        ]
+        if len(ids) < 2:
+            return False
+        self.run_prechart(ids, nxt)
+        return True
+
+    def run_prechart(self, ids, chart_time):
+        from wefax_station.dsp.scan_diagnostics import assess_scan_audio
+
+        app = self.app
+        by_id = {s["id"]: s for s in WEFAX_STATIONS}
+        origin = ids[0]
+        results = {}
+        self.veille_active = True
+        app.carrier_scan_active = True
+        self.scan_started_mono = time.monotonic()
+        app.log_event(f"🎯 Avant la carte de {chart_time:%H:%M} UTC : comparaison de {', '.join(ids)} "
+                      f"({self.PRECHART_LISTEN_S:.0f} s chacune, stabilité comprise).")
+        todo = list(ids)
+
+        def listen(sid, samples, t_end):
+            try:
+                r = assess_scan_audio(app.audio_ring.copy(), app.audio_fs)
+                samples.append(float(r.get("proxy_db") or 0.0))
+            except Exception as _exc:
+                note_swallowed("hybrid.frequency_choice:prechart", _exc)
+            if time.monotonic() < t_end and not getattr(app, "closing", False):
+                app.call_later(2000, lambda: listen(sid, samples, t_end))
+                return
+            results[sid] = self.prechart_score(samples, self.PRECHART_LOW_DB, self.PRECHART_FADE_PENALTY)
+            step()
+
+        def step():
+            if not todo or getattr(app, "closing", False):
+                finish()
+                return
+            sid = todo.pop(0)
+            self.scan_started_mono = time.monotonic()  # le chien de garde du scan (70 s) ne coupe pas la comparaison
+            try:
+                if sid != origin or len(results):
+                    app.radio.set_wefax_frequency(by_id[sid]["freq"], apply_usb_offset=True)
+                    self.flush_audio_backlogs()
+            except Exception as _exc:
+                note_swallowed("hybrid.frequency_choice:prechart_qsy", _exc)
+            app.call_later(1500, lambda: listen(sid, [], time.monotonic() + self.PRECHART_LISTEN_S))
+
+        def finish():
+            best = max(results, key=lambda s: results[s][0]) if results else origin
+            keep = origin
+            if best != origin and origin in results and results[best][0] >= results[origin][0] + self.PRECHART_MIN_GAIN:
+                keep = best
+            elif origin not in results:
+                keep = best
+            try:
+                app.radio.set_wefax_frequency(by_id[keep]["freq"], apply_usb_offset=True)
+                app.radio.update_station_metadata_by_freq(float(by_id[keep]["freq"]))
+                app.sync_radio_view()
+            except Exception as _exc:
+                note_swallowed("hybrid.frequency_choice:prechart_final", _exc)
+            for sid, (score, med, low) in results.items():
+                try:
+                    q = int(max(5, min(90, 40 + 2 * score)))
+                    self.prop.update(sid, by_id[sid]["freq"], "WEFAX", q, med >= 5.0,
+                                     f"avant carte · {med:+.1f} dB · creux {low * 100:.0f} %", source="veille")
+                except Exception as _exc:
+                    note_swallowed("hybrid.frequency_choice:prechart_prop", _exc)
+            if keep != origin:
+                self.wefax_return_freq_khz, self.wefax_return_station = float(by_id[keep]["freq"]), keep
+            self.flush_audio_backlogs()
+            try:
+                app.dsp.reset_filter_states()
+            except Exception as _exc:
+                note_swallowed("hybrid.frequency_choice:prechart_reset", _exc)
+            self.veille_active = False
+            app.carrier_scan_active = False
+            app.set_busy_state(False)
+            detail = " · ".join(f"{s} {results[s][1]:+.1f} dB, creux {results[s][2] * 100:.0f} %" for s in ids
+                                if s in results)
+            app.log_event(f"🎯 Avant la carte de {chart_time:%H:%M} UTC : {detail} → "
+                          + (f"{keep} retenu (plus stable)." if keep != origin else f"{origin} gardé."))
+            if hasattr(app, "refresh_propagation_views"):
+                app.refresh_propagation_views()
+
+        step()

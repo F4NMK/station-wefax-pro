@@ -1122,8 +1122,11 @@ class ReceptionMixin:
             return (f"Avis enregistré ({len(usable)} cartes utilisables sur {AVIS_MIN} nécessaires pour étalonner "
                     "l'indice de lisibilité).")
         k, conc = res
-        self.log_event(f"👁 Indice de lisibilité étalonné sur {len(rows)} avis : coefficient {k:g}, "
-                       f"{conc * 100:.0f} % des cartes rangées comme vous.")
+        # 2.33.1 — journal seulement quand le coefficient change (le 20/12, 24 lignes en 4 min pendant la notation)
+        if getattr(self, "_readability_logged_k", None) != k:
+            self._readability_logged_k = k
+            self.log_event(f"👁 Indice de lisibilité étalonné sur {len(rows)} avis : coefficient {k:g}, "
+                           f"{conc * 100:.0f} % des cartes rangées comme vous.")
         return f"Indice de lisibilité étalonné ({len(rows)} avis, {conc * 100:.0f} % d'accord)."
 
     def _readability_meta(self, img, pixels_pct):

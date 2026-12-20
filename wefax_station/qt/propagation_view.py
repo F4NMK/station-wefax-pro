@@ -23,12 +23,24 @@ class PropagationChart(QWidget):
         self.data = None
         self.stations = []
         self.chart_times = []
+        self.now = None  # 2.33.0 — repère « maintenant » (les courbes commencent 3 h avant)
+        self.tuned_id = None
         self.setMinimumHeight(300)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-    def set_data(self, data, stations, chart_times=()):
+    def set_data(self, data, stations, chart_times=(), now=None, tuned_id=None):
         self.data, self.stations, self.chart_times = data, list(stations), list(chart_times)
+        self.now, self.tuned_id = now, tuned_id
         self.update()
+
+    @staticmethod
+    def _at(times, values, t):
+        """Valeur interpolée à l'instant t."""
+        for (ta, va), (tb, vb) in zip(zip(times, values), zip(times[1:], values[1:])):
+            if ta <= t <= tb:
+                k = (t - ta).total_seconds() / max(1.0, (tb - ta).total_seconds())
+                return va + (vb - va) * k
+        return values[0] if t < times[0] else values[-1]
 
     def paintEvent(self, _ev):
         p = QPainter(self)
@@ -114,9 +126,39 @@ class PropagationChart(QWidget):
         for t in self.chart_times:
             if t0 <= t <= t1:
                 p.drawLine(QPointF(X(t), top + h), QPointF(X(t), top + h - 7))
-        # maintenant
-        p.setPen(QPen(QColor("#22d3ee"), 1, Qt.DashLine))
-        p.drawLine(QPointF(X(t0), top), QPointF(X(t0), top + h))
+        # maintenant (2.33.0 — demande de F4NMK du 20/12 : voir d'un coup d'œil les conditions du moment)
+        now = self.now if (self.now is not None and t0 <= self.now <= t1) else t0
+        xn = X(now)
+        past = QRectF(left, top, max(0.0, xn - left), h)
+        p.fillRect(past, QColor(15, 23, 42, 120))  # passé grisé
+        p.setPen(QPen(QColor("#22d3ee"), 2, Qt.SolidLine))
+        p.drawLine(QPointF(xn, top), QPointF(xn, top + h))
+        muf_n, fot_n = self._at(times, d["muf"], now), self._at(times, d["fot"], now)
+        for v, col in ((muf_n, "#f59e0b"), (fot_n, "#fde68a")):
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(col))
+            p.drawEllipse(QPointF(xn, Y(min(v, fmax))), 4.5, 4.5)
+        p.setBrush(Qt.NoBrush)
+        best_now = max(self.stations, key=lambda s: self._at(times, d["scores"][s["id"]], now))
+        for st in self.stations:  # station écoutée : anneau sur sa fréquence
+            if st["id"] == self.tuned_id:
+                p.setPen(QPen(QColor("#22d3ee"), 2))
+                p.drawEllipse(QPointF(xn, Y(st["freq"] / 1000.0)), 7, 7)
+        bold = QFont(small)
+        bold.setBold(True)
+        p.setFont(bold)
+        label = (f"maintenant {now:%H:%M} UTC · MUF {muf_n:.1f} · FOT {fot_n:.1f} MHz · conseillée {best_now['id']}"
+                 + (f" · écoutée {self.tuned_id}" if self.tuned_id else ""))
+        fm = p.fontMetrics()
+        lw = fm.horizontalAdvance(label) + 12
+        lx = min(max(left, xn - lw / 2), left + w - lw)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(8, 47, 73, 230))
+        p.drawRoundedRect(QRectF(lx, top + 2, lw, 18), 4, 4)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QColor("#a5f3fc"))
+        p.drawText(QRectF(lx, top + 2, lw, 18), Qt.AlignCenter, label)
+        p.setFont(small)
         p.setPen(QColor("#94a3b8"))
         p.drawText(QRectF(left, self.height() - 16, w, 14), Qt.AlignLeft,
                    "— MUF   - - FOT   rouge : fermée   brun : absorbée   épais : conseillée   ▮ cartes   (UTC)")
@@ -154,14 +196,15 @@ class PropagationDialog(QDialog):
         self.refresh()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
-        self._timer.start(5 * 60 * 1000)
+        self._timer.start(60 * 1000)  # 2.33.0 — le repère avance chaque minute
 
     def refresh(self):
         fam = self.combo.currentData()
         stations = self.families.get(fam, [])
         adv = self.station.propagation_advisor()
         now = datetime.now(timezone.utc)
-        data = adv.curves(stations, now, hours=24, step_min=15) if stations else None
+        # 2.33.0 — courbes depuis 3 h avant : le repère « maintenant » n'est plus collé au bord gauche
+        data = adv.curves(stations, now - timedelta(hours=3), hours=27, step_min=15, now=now) if stations else None
         charts = []
         try:
             from wefax_station.core.schedules import upcoming_charts
@@ -170,7 +213,13 @@ class PropagationDialog(QDialog):
             charts = [t for t, _c, _d in upcoming_charts(slots, now, horizon_min=24 * 60, n=80)] if slots else []
         except Exception:
             charts = []
-        self.chart.set_data(data, stations, charts)
+        tuned = None
+        try:
+            f = float(self.station.radio.actual_freq_khz)
+            tuned = next((s["id"] for s in stations if abs(s["freq"] - f) < 0.8), None)
+        except Exception:
+            tuned = None
+        self.chart.set_data(data, stations, charts, now=now, tuned_id=tuned)
         html = ["<p>" + "<br>".join(adv.summary({fam: stations}, now)) + "</p>"]
         segs = adv.plan(stations, now, hours=24) if stations else []
         if segs:

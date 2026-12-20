@@ -174,13 +174,15 @@ class PropagationAdvisor:
                 segs.append([t, t, sid, b[1]])
         return [tuple(s) for s in segs]
 
-    def curves(self, stations, start=None, hours=24, step_min=15):
-        """Courbes pour l'affichage : temps, MUF, FOT (MHz) et score de chaque station."""
+    def curves(self, stations, start=None, hours=24, step_min=15, now=None):
+        """Courbes pour l'affichage : temps, MUF, FOT (MHz) et score de chaque station. 2.33.0 — `now` : instant de
+        la consultation (corrections des ionosondes), distinct du début des courbes (quelques heures avant)."""
         start = start or datetime.now(timezone.utc)
+        now = now or start
         times, muf, fot, luf, scores = [], [], [], [], {s["id"]: [] for s in stations}
         for k in range(int(hours * 60 // step_min) + 1):
             t = start + timedelta(minutes=k * step_min)
-            fcs = [(s, self.forecast(s, t, now=start)) for s in stations]
+            fcs = [(s, self.forecast(s, t, now=now)) for s in stations]
             fcs = [(s, f) for s, f in fcs if f is not None]
             if not fcs:
                 return None

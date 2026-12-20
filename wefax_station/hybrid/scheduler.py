@@ -621,7 +621,11 @@ class ReceptionScheduler:
             if st.preferred_family and st.pref_slots:
                 from wefax_station.core.schedules import chart_slots_around as _around
 
-                pref_soon = _around(st.pref_slots, st.now, before_s=self.FAMILY_LEAD_S + 60, after_s=self.FAMILY_LATE_S)
+                # 2.33.1 — après l'heure d'une carte de la famille de référence, 5 min d'attente (et non 1) : le 20/12 à
+                # 08:43:07, départ vers Athènes 67 s après l'heure de la carte DWD de 08:42, START pas encore vu,
+                # alors que DDK3 portait fort (+54) ; la carte a été perdue
+                pref_soon = _around(st.pref_slots, st.now, before_s=self.FAMILY_LEAD_S + 60,
+                                    after_s=max(self.FAMILY_LATE_S, self.RECHECK_AFTER_START_S))
             if st.athens_enabled and in_win and st.wefax_family != "ATH" and not st.athens_unconfirmed and not pref_soon:
                 return Decision("GO_ATHENS", "Créneau d'Athènes (08:45-10:45 UTC) : cartes de la Méditerranée")
             if st.wefax_family == "ATH" and not in_win:

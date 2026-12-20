@@ -1,3 +1,12 @@
+# Version 2.33.1 (20/12/2026) — comparaison des fréquences sœurs avant chaque carte DWD, repère « maintenant » dans la vue propagation
+
+- **Comparaison avant la carte**, demandée par F4NMK le 20/12 (« à 8h49 UTC le signal est bien plus stable à 13882,5 qu'en 8000 kHz ») : 2 à 4 min 30 avant chaque carte DWD, quand aucune carte n'est en cours, le poste écoute 12 s chacune des fréquences sœurs (DDH3, DDK3, DDK6) et compare leur stabilité : SNR médian, moins 20 points × la part des mesures sous 5 dB. Un signal fort mais haché perd donc face à un signal un peu plus faible mais régulier. Le poste ne part sur une sœur que si elle gagne au moins 3 points ; une seule comparaison par carte ; jamais en choix manuel de station, en mode MANUEL ou pendant une veille APRS ou une session Winlink. Le journal l'indique (🎯 Avant la carte de HH:MM UTC…). Coût : environ 40 s d'écoute entre deux cartes.
+- **Vue propagation** (demande du 20/12) : les courbes commencent 3 h avant l'heure actuelle ; un trait cyan marque « maintenant », avec la MUF et la FOT du moment, la fréquence conseillée et la fréquence écoutée (cerclée). La partie passée est grisée ; la vue se rafraîchit chaque minute.
+- **Créneau d'Athènes** : le 20/12 à 08:43:07, la station est partie vers Athènes 67 s après l'heure de la carte DWD de 08:42, alors que DDK3 portait fort (+54) et que le START n'était pas encore vu. Après l'heure d'une carte de la famille de référence, le départ attend désormais 5 min (comme le contrôle des fréquences) au lieu de 1.
+- **Journal** : l'étalonnage de l'indice de lisibilité n'est plus noté qu'à un changement de coefficient (24 lignes identiques en 4 min pendant la notation des cartes, le 20/12).
+- Testé sur simulateur seulement : à juger sur les prochaines cartes DWD.
+- Autotest : test_v2330 (4 vérifications), Athènes et priorités (120 vérifications) conformes ; aide F1 « Relève par une fréquence sœur » et « Prévision de propagation » complétées.
+
 # Version 2.33.0 (20/12/2026) — relève sur fading profond (à l'essai)
 
 - Le 20/12 à 08:04, la carte DDK3 (prévision H+108) était rayée par un fading rapide et profond : le SNR passait de 0 à 29 dB plusieurs fois par minute, et un bon tiers des mesures se trouvait sous 5 dB. La relève par une fréquence sœur ne se déclenchait pas, parce que le niveau moyen restait correct : elle n'agissait que sur un effondrement de 60 s.

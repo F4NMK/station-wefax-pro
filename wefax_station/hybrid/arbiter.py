@@ -1683,6 +1683,13 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             self._last_logged_decision = key
             self.app.log_event(f"🤖 AUTOMATISME [{self.active_pipeline}] {d.action} — {d.reason}")
         if d.action == "STAY":
+            if self.active_pipeline == "WEFAX" and not hold and not chart_drawing:
+                try:  # 2.33.0 — avant une carte DWD, écoute comparée des fréquences sœurs (stabilité comprise)
+                    if self.maybe_prechart(now, chart_drawing):
+                        self.current_activity = "SCAN"
+                        return
+                except Exception as _exc:
+                    note_swallowed("hybrid.arbiter:prechart", _exc)
             if self.active_pipeline == "WEFAX":
                 self.current_activity = "RECEPTION_WEFAX" if chart_drawing else "SURVEILLANCE"
             else:
