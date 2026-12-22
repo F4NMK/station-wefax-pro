@@ -52,9 +52,12 @@ RELIEF_FADE_LOW_DB = 5.0  # une mesure sous 5 dB = ligne dans un creux
 RELIEF_FADE_FRACTION = 1.0 / 3.0  # plus d'un tiers des mesures dans un creux
 RELIEF_FADE_PROBE_S = 16.0  # mesure plus longue sur la sœur : le fading se juge sur une durée
 RELIEF_FADE_COOLDOWN_S = 300.0  # au plus un essai toutes les 5 min…
+RELIEF_MUTE_DB = 3.0  # 2.36.0 — sœur muette : toutes ses mesures sous ce SNR…
+RELIEF_MUTE_SAMPLES = 3  # … sur 3 mesures (≈ 5 s) : essai abandonné sans attendre la fin
+RELIEF_MUTE_MEMORY_S = 600.0  # une sœur mesurée muette n'est pas réessayée pendant 10 min
 RELIEF_FADE_MAX_PER_CHART = 2  # … et deux par carte (2.34.0 : le tracé n'est pas coupé, l'essai ne coûte rien)
 from wefax_station.dsp.wefax_signature import wefax_signature
-from wefax_station.hybrid.stability import MIN_GAIN_DRAWING, estimate
+from wefax_station.hybrid.stability import MIN_GAIN_DRAWING, SILENT, estimate, useful_share
 
 
 class ScannerMixin:
@@ -506,7 +509,18 @@ class ScannerMixin:
             e = arb.prop.get(s["id"]) if arb is not None else None
             return e is not None and e.active and e.age_s() < 900
 
+        def known_mute(s):
+            # 2.36.0 — sœur mesurée muette dans les 10 min par le test de fading, une comparaison ou une relève. Du 12
+            # au 22/12 chez F4NMK, 30 relèves sans gain sur 40 : 23 vers une sœur muette, dont 8 qu'on venait de
+            # mesurer muette ; chaque essai coûte une quarantaine de lignes à la carte
+            if arb is None:
+                return False
+            rec = arb.stability.recent(s["id"], time.monotonic(), RELIEF_MUTE_MEMORY_S)
+            return len(rec) >= RELIEF_MUTE_SAMPLES and useful_share([v for _t, v in rec]) < SILENT
+
         def plausible(s):
+            if known_mute(s):
+                return False
             if heard_recently(s):
                 return True
             # 2.27.13 — entendue dans l'heure (porteuse forte, scan, carte) : essayée même si la prévision la dit
@@ -557,7 +571,11 @@ class ScannerMixin:
         if probe is not None:
             if probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S:
                 probe["samples"].append(snr)
-            if probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S + probe.get("dur", RELIEF_PROBE_S):
+            vals = probe["samples"]
+            if probe.get("qsy_done") and len(vals) >= RELIEF_MUTE_SAMPLES and max(vals) < RELIEF_MUTE_DB:
+                probe["mute"] = True  # 2.36.0 — rien sur la sœur : retour tout de suite
+                self._relief_decide(probe)
+            elif probe.get("qsy_done") and now - probe["t0"] >= RELIEF_SETTLE_S + probe.get("dur", RELIEF_PROBE_S):
                 self._relief_decide(probe)
             elif now - probe["t0"] > 30.0:  # QSY sans réponse : abandon, retour à l'origine
                 self._relief_probe = None
@@ -677,6 +695,19 @@ class ScannerMixin:
         vals = probe["samples"] or [0.0]
         got = float(np.median(vals))
         sister, origin = probe["sister"], probe["origin"]
+        if probe.get("mute"):
+            self.__dict__.setdefault("_relief_failed", set()).add(sister["id"])
+            arb = getattr(self, "hybrid_arbiter", None)
+            if arb is not None:
+                t_now = time.monotonic()
+                for i, v in enumerate(vals):
+                    arb.stability.add(sister["id"], v, t_now - 2.0 * (len(vals) - 1 - i))
+            self.log_event(
+                f"🛟 Relève sans gain : {sister['id']} muet, essai abandonné après {2 * len(vals)} s — retour sur "
+                f"{origin['id']} ({origin['freq']:.1f} kHz)."
+            )
+            self._relief_qsy(origin, None)
+            return False
         if probe.get("kind") == "fading":
             low = float(np.mean(np.asarray(vals) < RELIEF_FADE_LOW_DB))
             base_low = float(probe.get("baseline_low", 1.0))

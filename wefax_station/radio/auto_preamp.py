@@ -53,6 +53,10 @@ SETTLE_S = 6.0  # AGC + premier bloc audio après commutation
 MEASURE_S = 14.0
 MIN_DWELL_S = 20.0
 FUTILE_COOLDOWN_S = 300.0
+# 2.36.0 — délai allongé à chaque essai inutile de suite sur la même fréquence. Du 12 au 22/12 chez F4NMK : 410
+# changements de cran, ≈ 105 essais de montée, 10 gains confirmés. Un gain confirmé, ou 3 h sans essai, remet à 5 min.
+FUTILE_STEPS_S = (300.0, 900.0, 2700.0, 3600.0)
+FUTILE_FORGET_S = 10800.0
 STEPDOWN_HOLD_S = 600.0
 RECOVER_S = 60.0
 MANUAL_PAUSE_S = 900.0
@@ -113,7 +117,24 @@ class AutoPreamp:
     no_below_until: float = -1e9
     futile_times: deque = field(default_factory=lambda: deque(maxlen=10))  # 2.9.7 : (t, mode) des essais inutiles, gardés au changement de mode
 
+    station: object = None  # 2.36.0 — fréquence écoutée ; (échecs de suite, dernier échec, pas d'essai avant) par fréquence
+    futile_by_station: dict = field(default_factory=dict)
+
     # ------------------------------------------------------------ utilitaires
+    def set_station(self, key):
+        """Nouvelle fréquence : son propre délai d'essai de montée reprend."""
+        self.station = key
+        self.no_up_until = self.futile_by_station.get(key, (0, -1e9, -1e9))[2]
+
+    def _futile(self, now):
+        """Essai de montée inutile : prochain essai repoussé. Renvoie le délai en minutes."""
+        n, last, _until = self.futile_by_station.get(self.station, (0, -1e9, -1e9))
+        n = 1 if now - last > FUTILE_FORGET_S else n + 1
+        wait = FUTILE_STEPS_S[min(n, len(FUTILE_STEPS_S)) - 1]
+        self.no_up_until = now + wait
+        self.futile_by_station[self.station] = (n, now, self.no_up_until)
+        return int(wait // 60)
+
     def set_mode(self, mode: str):
         mode = "RTTY" if str(mode).upper().startswith("RTTY") else "WEFAX"
         if mode != self.mode:
@@ -221,8 +242,9 @@ class AutoPreamp:
                             "signal sera stable (1 min)",
                         )
                         self.last_action_t = now
+                        self._futile(now)
                         return None
-                    self.no_up_until = now + FUTILE_COOLDOWN_S
+                    self._futile(now)
                     self.boosted_by_auto = self.before_level > self.base_level
                     return self._act(
                         now,
@@ -237,14 +259,14 @@ class AutoPreamp:
                         f"P.AMP {level} : SNR {self.before_snr:.1f} → {after:.1f} dB (+{gain:.1f}) → vérification "
                         f"au P.AMP {self.before_level} (le fading peut fausser l'écart)",
                     )
-                self.no_up_until = now + FUTILE_COOLDOWN_S
+                wait_min = self._futile(now)
                 self.futile_times.append((now, self.mode))
                 self.boosted_by_auto = self.before_level > self.base_level
                 return self._act(
                     now,
                     self.before_level,
                     f"P.AMP {level} inutile (SNR {gain:+.1f} dB, bruit de bande dominant) → retour P.AMP "
-                    f"{self.before_level}, nouvel essai dans 5 min",
+                    f"{self.before_level}, nouvel essai dans {wait_min} min",
                 )
             # descente
             if gain <= -KEEP_GAIN_DB:
@@ -361,12 +383,13 @@ class AutoPreamp:
             keep_db = CHART_KEEP_GAIN_DB if self.trial_in_chart else KEEP_GAIN_DB
             if keep_db <= diff <= MAX_PREAMP_GAIN_DB:
                 self.boosted_by_auto = True
+                self.futile_by_station.pop(self.station, None)
                 return self._act(now, tl, f"P.AMP {tl} gardé : {diff:+.1f} dB confirmés ({seen})")
-            self.no_up_until = now + FUTILE_COOLDOWN_S
+            wait_min = self._futile(now)
             self.futile_times.append((now, self.mode))
             self.boosted_by_auto = lv > self.base_level
             self._log(now, f"P.AMP {tl} inutile après vérification ({diff:+.1f} dB ; {seen}) : c'était le fading → "
-                           f"P.AMP {lv} gardé, nouvel essai dans 5 min")
+                           f"P.AMP {lv} gardé, nouvel essai dans {wait_min} min")
             self.last_action_t = now
             return None
         if diff <= -KEEP_GAIN_DB:

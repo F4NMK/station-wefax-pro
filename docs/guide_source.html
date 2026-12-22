@@ -174,7 +174,7 @@
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>Câble CAT (protocole à trames de 5 octets) + interface audio externe (le poste n'a pas de carte son)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
 <p>Le logiciel envoie seulement : fréquence, mode DATA-USB, AGC FAST, réducteur de bruit et notch coupés, préampli / atténuateur, lecture du S-mètre et de l'identifiant du poste. Depuis la 2.21.2, c'est une <b>liste blanche</b> : toute autre commande (émission, VOX, break-in, accord d'antenne, écriture de menu, écriture d'EEPROM sur FT-817) est refusée avant d'atteindre le poste.</p>
-<p><b>Premier contact avec votre poste (2.35.0)</b> : <i>Réglages › Diagnostics et fichiers › Essai du poste</i>. En 30 secondes, réception seule, il vérifie fréquences, mode, filtre, préampli, atténuateur, S-mètre et audio, puis écrit un rapport à envoyer à F4NMK si votre poste n'est pas un IC-705. Vos réglages de départ (fréquence, préampli, atténuateur) sont remis à la fin.</p>
+<p><b>Premier contact avec votre poste (2.35.0)</b> : <i>Réglages › Diagnostics et fichiers › Essai du poste</i>. En 40 secondes, réception seule, il vérifie fréquences, mode, filtre, préampli, atténuateur, S-mètre, bruit de chaque fréquence et audio, puis écrit un rapport à envoyer à F4NMK si votre poste n'est pas un IC-705. Vos réglages de départ (fréquence, préampli, atténuateur) sont remis à la fin.</p>
 <p><b>Sans liaison CAT</b> (autre marque, récepteur SDR) : la réception reste possible en accordant le poste à la main en USB, 1,9 kHz sous la fréquence affichée ; les changements de fréquence automatiques sont alors impossibles.</p>
 
 <h2 id="fr-usage">6. Les fonctions, par ordre d'importance</h2>
@@ -370,7 +370,7 @@
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>CAT cable (5-byte frame protocol) + external audio interface (no built-in sound card)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
 <p>The software only sends: frequency, DATA-USB mode, AGC FAST, noise reduction and notch off, preamp / attenuator, S-meter and radio ID reading. Since 2.21.2 this is an <b>allow-list</b>: any other command (transmit, VOX, break-in, tuner, menu write, FT-817 EEPROM write) is refused before reaching the radio.</p>
-<p><b>First contact with your radio (2.35.0)</b>: <i>Réglages › Diagnostics et fichiers › Essai du poste</i>. In 30 seconds, receive only, it checks frequencies, mode, filter, preamp, attenuator, S-meter and audio, then writes a report to send to F4NMK if your radio is not an IC-705. Your starting frequency, preamp and attenuator are restored at the end.</p>
+<p><b>First contact with your radio (2.35.0)</b>: <i>Réglages › Diagnostics et fichiers › Essai du poste</i>. In 40 seconds, receive only, it checks frequencies, mode, filter, preamp, attenuator, S-meter, noise on each frequency and audio, then writes a report to send to F4NMK if your radio is not an IC-705. Your starting frequency, preamp and attenuator are restored at the end.</p>
 <p><b>Without CAT</b> (other brand, SDR receiver): reception still works by tuning the radio by hand in USB, 1.9 kHz below the displayed frequency; automatic frequency changes are then impossible.</p>
 
 <h2 id="en-usage">6. Features, by order of importance</h2>

@@ -500,6 +500,7 @@ class RadioLinkMixin:
                 self.audio_stream = _open("high")
             self.audio_stream.start()
             self.audio_live_connected = True
+            self.audio_device_name = str(sel)  # 2.36.0 — nommée dans le rapport de l'essai du poste
             self.show_audio_source(f"SPECTRE BF [AUDIO LIVE : {sel[:26]} @ {self.audio_fs} Hz]")
             # 2.9.0 — le message disait « Flux Audio USB » même pour le micro du PC (18/11, 19:32:38 :
             # « Réseau de microphones » annoncé comme flux USB). On nomme l'interface Windows (MME, WASAPI…)
@@ -847,6 +848,7 @@ class RadioLinkMixin:
                     self.radio.set_preamp(ap.base_level)
             ap.set_mode(mode)
             ap.reset()
+            ap.set_station(freq)
             # 2.14.1 — nouvelle station : le gain RF réduit par l'automatisme revient au réglage de l'opérateur
             self._restore_operator_rf_gain("nouvelle station")
             self._auto_rf_gain_obj().reset()

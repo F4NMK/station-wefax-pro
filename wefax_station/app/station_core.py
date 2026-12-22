@@ -25,6 +25,7 @@ import numpy as np
 from wefax_station.core.options import LOGIC_OPTIONS, Option
 from wefax_station.core.schedules import BROADCAST_SCHEDULES_UTC, SCHEDULE_REV, merge_saved_schedules
 from wefax_station.core.stations import WEFAX_STATIONS
+from wefax_station.dsp.noise import noise_verdict
 from wefax_station.dsp.engine import WefaxSignalAndImageEngine
 from wefax_station.dsp.scan_diagnostics import assess_scan_audio
 from wefax_station.radio.controller import UnifiedRadioController
@@ -924,6 +925,20 @@ class StationCoreMixin:
         info = getattr(self, "_candidate_dashboard_info", {}) if fresh else {}
         rf = bool(self.radio.port_open and self.radio.handshake_ok and self.radio.s_meter_valid)
         band = info.get("proxy_db")
+        # 2.36.0 — verdict en clair (« bruit faible / moyen / fort / gênant »), sur la médiane des 15 dernières secondes
+        noise_word, noise_color = "", "#38bdf8"
+        key = (round(float(self.radio.actual_freq_khz), 1), getattr(getattr(self, "hybrid_arbiter", None), "active_pipeline", ""))
+        hist = self.__dict__.setdefault("_noise_hist", [])
+        if key != getattr(self, "_noise_key", None):
+            self._noise_key = key
+            hist.clear()
+        if band is not None and key[1] == "WEFAX":
+            if not hist or hist[-1][0] != self._candidate_dashboard_ts:
+                hist.append((self._candidate_dashboard_ts, float(band)))
+            while now - hist[0][0] > 15.0:
+                hist.pop(0)
+            vals = sorted(v for _t, v in hist)
+            noise_word, noise_color, _effect = noise_verdict(vals[len(vals) // 2], self.radio.s_meter_dbm if rf else None)
         peak = info.get("peak_contrast_db")
         hz = info.get("peak_hz")
         try:
@@ -947,8 +962,8 @@ class StationCoreMixin:
             (
                 "Bande / réf.",
                 min(1, max(0, (band + 5) / 25)) if band is not None else 0,
-                f"{band:+.1f} dB" if band is not None else "n/d",
-                "#38bdf8",
+                (f"{band:+.0f} dB · {noise_word}" if noise_word else f"{band:+.1f} dB") if band is not None else "n/d",
+                noise_color,
                 TEXT_MUTED,
             ),
             (

@@ -582,6 +582,89 @@ def test_yaesu(app, root):
         C.serial.Serial, C.serial.tools.list_ports.comports = saved
 
 
+def test_v2360(app, root):
+    print("2.36.0 — relève : sœur muette écartée ou abandonnée vite ; P.AMP automatique : essais inutiles espacés")
+    from wefax_station.core.stations import WEFAX_STATIONS
+    from wefax_station.radio.auto_preamp import AutoPreamp
+
+    arb, by_id = app.hybrid_arbiter, {s["id"]: s for s in WEFAX_STATIONS}
+    saved = arb.__dict__.get("_stability_book"), getattr(app, "_relief_failed", set()), getattr(app, "_relief_probe", None)
+    qsy, real_qsy = [], app._relief_qsy
+    try:
+        arb.__dict__.pop("_stability_book", None)
+        app._relief_failed, app._relief_gen = set(), app.generation
+        real_plausible = arb.observed_open
+        arb.observed_open = lambda *a, **k: True  # les deux sœurs sont candidates d'après la propagation
+        before = {s["id"] for s in app._relief_candidates(by_id["DDK3"])}
+        now = time.monotonic()
+        for k in range(5):
+            arb.stability.add("DDK6", 0.2, now - 60 + 4 * k)
+        after = {s["id"] for s in app._relief_candidates(by_id["DDK3"])}
+        for k in range(5):  # la sœur porte de nouveau : elle redevient candidate
+            arb.stability.add("DDK6", 22.0, now - 20 + 4 * k)
+        again = {s["id"] for s in app._relief_candidates(by_id["DDK3"])}
+        check("Relève : sœur mesurée muette depuis moins de 10 min écartée (DDK6, 22/12 à 11:40), reprise dès qu'elle porte",
+              before == {"DDH3", "DDK6"} and after == {"DDH3"} and again == before, f"{before} {after} {again}")
+
+        app._relief_qsy = lambda st, probe: qsy.append(st["id"])
+
+        def probe(values):
+            qsy.clear()
+            app._relief_failed = set()
+            t0 = time.monotonic() + 5000.0
+            app._relief_probe = {"t0": t0, "origin": by_id["DDK3"], "sister": by_id["DDH3"], "baseline": 4.0, "samples": [],
+                                 "baseline_low": 0.5, "baseline_est": 0.3, "qsy_done": True, "kind": "fading", "dur": 16.0}
+            for i, v in enumerate(values):
+                app.current_snr_db = v
+                app._sister_relief_tick(t0 + 2.0 * (i + 1))
+                if app._relief_probe is None:
+                    return 2 * (i + 1), list(qsy)
+            return None, list(qsy)
+
+        snr0 = app.current_snr_db
+        LOG.clear()
+        mute, fades = probe([0.0] * 9), probe([0.0, 0.0, 19.0] + [21.0] * 8)
+        app.current_snr_db = snr0
+        check("Relève : sœur muette abandonnée en 6 s au lieu de 18 ; sœur qui sort d'un creux écoutée jusqu'au bout et gardée",
+              mute == (6, ["DDK3"]) and fades == (18, []) and any("muet, essai abandonné" in x for x in LOG),
+              f"{mute} {fades}")
+    finally:
+        app._relief_qsy, arb.observed_open = real_qsy, real_plausible
+        app._relief_failed, app._relief_probe = saved[1], saved[2]
+        if saved[0] is not None:
+            arb._stability_book = saved[0]
+        else:
+            arb.__dict__.pop("_stability_book", None)
+
+    from wefax_station.dsp.noise import noise_verdict
+
+    words = [noise_verdict(v, d)[0] for v, d in ((24, -60), (14, -60), (7, -60), (1, -59), (1, -97), (None, None))]
+    check("Verdict de bruit : faible, moyen, fort, trop de bruit ; S-mètre bas : signal faible, pas le bruit",
+          words == ["bruit faible", "bruit moyen", "bruit fort", "trop de bruit", "signal faible", ""], str(words))
+
+    def simulate(real_gain, hours=6.0):
+        ap, lvl, trials = AutoPreamp(mode="WEFAX", base_level=0), 0, []
+        ap.set_station(3855.0)
+        t = 0.0
+        while t < hours * 3600:
+            got = ap.step(t, 5.0 + (real_gain if lvl else 0.0), lvl, 60, False, chart_active=True)
+            if got is not None:
+                if got > lvl:
+                    trials.append(t)
+                lvl = got
+            t += 6.0
+        return trials, lvl, ap
+
+    useless, lvl0, ap = simulate(0.3)
+    useful, lvl1, _ap = simulate(5.0)
+    ap.set_station(13882.5)
+    other = ap.no_up_until
+    ap.set_station(3855.0)
+    check("P.AMP automatique : sans gain, essais à 5, 15, 45 puis 60 min (67 essais en 6 h avant) ; gain réel gardé ; autre "
+          "fréquence non pénalisée", len(useless) <= 9 and lvl0 == 0 and lvl1 == 1 and useful[0] < 120
+          and other < 0 < ap.no_up_until, f"{len(useless)} {lvl0} {lvl1} {useful[:3]} {other}")
+
+
 def test_v2350(app, root):
     print("2.35.0 — postes Icom et Yaesu : chaque modèle simulé avec ses refus (NG, « ?; »), lignes DTR / RTS")
     import wefax_station.radio.controller as C
@@ -672,6 +755,9 @@ def test_v2350(app, root):
         from types import SimpleNamespace
         from wefax_station.radio.rig_check import RigCheck
 
+        check("Entrée audio nommée pour le rapport de l'essai du poste",
+              "self.audio_device_name = str(sel)" in open(os.path.join(
+                  os.path.dirname(C.__file__), "..", "app", "radio_link.py"), encoding="utf-8").read())
         reports = []
         rng = np.random.default_rng(5)
         for rig, info in ((FR.FakeIcom("IC-7300"), FR.FakePortInfo("COM4", cp, 0x10C4)),
@@ -7981,6 +8067,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2360,
             test_plain_language,
             test_georef,
             test_dwd_english_bulletin,

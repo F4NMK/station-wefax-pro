@@ -1,3 +1,13 @@
+# Version 2.36.0 (22/12/2026) — moins de lignes perdues, préampli automatique plus calme
+
+Journaux de F4NMK relus du 12 au 22/12.
+
+- **Relève en cours de carte.** 40 essais d'une autre fréquence : 10 réussis, 30 sans gain, dont 23 vers une fréquence muette ; 8 fois elle venait d'être mesurée muette. Chaque essai raté coûte une quarantaine de lignes. Désormais une fréquence mesurée muette depuis moins de 10 min n'est pas essayée, et un essai où rien n'arrive est abandonné après 6 s au lieu de 18 (10 s pour un effondrement). Une fréquence qui sort d'un creux est écoutée jusqu'au bout.
+- **P.AMP automatique.** 410 changements de cran, environ 105 essais de montée, 10 gains confirmés (3 855 et 10 100 kHz). Les essais inutiles de suite sur une même fréquence s'espacent : 5, 15, 45 puis 60 min. Un gain confirmé, ou 3 h sans essai, remet le délai à 5 min ; chaque fréquence a son propre délai.
+- **Le bruit gêne-t-il la réception ?** (question de F4NMK) La ligne S/N porte un verdict en clair : bruit faible (20 dB et plus), moyen (10 à 20), fort (5 à 10), trop de bruit (moins de 5) ; « signal faible » si le S-mètre est sous S7. Repères tirés de 86 cartes. L'essai du poste mesure aussi le bruit de chaque fréquence (S-mètre et S/N en P.AMP 1), pour comparer avant et après un choke.
+- **Essai du poste** passé sur l'IC-705 de F4NMK (2.35.0, 16:57 UTC) : tout conforme, fréquence et préampli remis. Rapport corrigé : la carte son y est nommée (« périphérique non nommé ») et le temps de changement de fréquence donné en millisecondes (« 0.0 s »).
+- Autotest : test_v2360 (4 vérifications). Vérifié sur simulateur seulement.
+
 # Version 2.35.0 (22/12/2026) — postes Icom et Yaesu : compatibilité revue, essai du poste
 
 Demande de F4NMK (« s'assurer qu'elle fonctionnera correctement avec du matériel ICOM et YAESU »). Code relu commande par commande face aux manuels CAT FT-991A et FTDX10 et aux tables de Hamlib ; simulateurs rendus stricts : chaque modèle refuse désormais ce que le vrai refuse. **Aucun de ces postes n'a été essayé en vrai**, sauf l'IC-705.

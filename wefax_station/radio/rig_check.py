@@ -12,7 +12,9 @@ from datetime import datetime, timezone
 import numpy as np
 
 from wefax_station.core.errors import note_swallowed
+from wefax_station.dsp.noise import noise_verdict
 from wefax_station.dsp.passband import measure_passband
+from wefax_station.dsp.scan_diagnostics import assess_scan_audio
 from wefax_station.version import SOFTWARE_VERSION
 
 TEST_KHZ = (3855.0, 7880.0, 10100.8, 13882.5)
@@ -43,7 +45,7 @@ class RigCheck:
         if why:
             self.message = f"Essai non commencé : {why}."
             return False
-        self.running, self.message = True, "Essai en cours (≈ 30 s)…"
+        self.running, self.message = True, "Essai en cours (≈ 40 s)…"
         st, arb = self.st, getattr(self.st, "hybrid_arbiter", None)
         if arb is not None:
             arb.veille_active = True
@@ -90,6 +92,7 @@ class RigCheck:
             self._profile()
             self._preamp_att()
             self._meter()
+            self._noise()
             self._audio()
         finally:
             try:
@@ -126,7 +129,7 @@ class RigCheck:
             self.pause(0.2)
         bad = [f"{k:.1f}" for k, ok, _t in res if not ok]
         self._row("Changement de fréquence", not bad, (f"refusé ou relu différent : {', '.join(bad)} kHz" if bad else
-                  "4 fréquences relues justes") + f" · {max(t for *_x, t in res):.1f} s au plus")
+                  "4 fréquences relues justes") + f" · {1000 * max(t for *_x, t in res):.0f} ms au plus")
 
     def _profile(self):
         r = self.r
@@ -179,6 +182,29 @@ class RigCheck:
         ok = all(v is not None for v in vals)
         self._row("S-mètre", ok, f"{self.r.s_meter_label} (valeurs {vals})" if ok else f"lecture incomplète {vals}")
 
+    def _noise(self):
+        """2.36.0 — S-mètre et S/N de chaque fréquence, en P.AMP 1 : de quoi comparer avant / après un choke."""
+        st, res = self.st, []
+        if not getattr(st, "audio_live_connected", False):
+            return
+        self.r.set_preamp(1)
+        for khz in TEST_KHZ:
+            self.r.set_wefax_frequency(khz, True)
+            self.pause(1.5)
+            meters, snrs = [], []
+            for _ in range(3):
+                if self.r.poll_hardware_state() and self.r.s_meter_valid:
+                    meters.append((self.r.s_meter_dbm, self.r.s_meter_label))
+                snrs.append(assess_scan_audio(np.asarray(st.audio_ring).copy(), st.audio_fs).get("proxy_db"))
+                self.pause(0.6)
+            snrs = sorted(x for x in snrs if x is not None)
+            dbm, label = sorted(meters)[len(meters) // 2] if meters else (None, "—")
+            snr = snrs[len(snrs) // 2] if snrs else None
+            word = noise_verdict(snr, dbm)[0] or "non mesuré"
+            res.append(f"{khz:.1f} : {label}, S/N {snr:+.0f} dB, {word}" if snr is not None
+                       else f"{khz:.1f} : non mesuré")
+        self._row("Bruit par fréquence (P.AMP 1)", None, " | ".join(res))
+
     def _audio(self):
         st, best = self.st, None
         if not getattr(st, "audio_live_connected", False):
@@ -204,7 +230,7 @@ class RigCheck:
     def text(self):
         mark = {True: "OK ", False: "À VOIR", None: "—  "}
         lines = [f"ESSAI DU POSTE — Station WEFAX PRO {SOFTWARE_VERSION}", "Réception seule : aucune commande d'émission.", "",
-                 self.message or "Prêt. Appuyez sur « Lancer l'essai » : ≈ 30 s, entre deux cartes.", ""]
+                 self.message or "Prêt. Appuyez sur « Lancer l'essai » : ≈ 40 s, entre deux cartes.", ""]
         lines += [f"{mark[ok]:<7} {name:<36} {detail}" for name, ok, detail in list(self.rows)]
         if self.path is not None:
             lines += ["", f"Rapport enregistré : {self.path}", "",

@@ -841,7 +841,7 @@ class StationWindow(QMainWindow):
         m.addSeparator()
         files = m.addMenu("Diagnostics et fichiers")
         act(files, "diag", "Diagnostics", self.open_diagnostics)
-        act(files, "rig_check", "Essai du poste (30 s, réception seule)…", self.open_rig_check)
+        act(files, "rig_check", "Essai du poste (40 s, réception seule)…", self.open_rig_check)
         act(files, "csv", "Ouvrir le journal (CSV)", lambda: st.open_path(st.csv_path))
         act(files, "archive_dir", "Ouvrir le dossier des archives", lambda: st.open_path(st.portable_ws.root_dir))
 
