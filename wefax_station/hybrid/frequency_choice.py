@@ -230,7 +230,10 @@ class FrequencyChoiceMixin:
     FADING_CHECK_MIN_S = 150.0  # durée de mesure exigée
     FADING_CHECK_EVERY_S = 480.0
     FADING_CHECK_AFTER_S = 180.0  # ni dans les 3 min qui suivent l'heure d'une carte (2.34.1)
-    FADING_CHECK_CLEAR_S = 300.0  # jamais à moins de 5 min d'une carte (la comparaison avant carte s'en charge)
+    FADING_CHECK_CLEAR_S = 300.0  # jamais à moins de 5 min d'une carte (la comparaison avant carte s'en charge)…
+    MUTE_CHECK_S = 48.0  # … sauf fréquence muette depuis ce temps : rien à perdre (2.34.2)
+    MUTE_CHECK_MAX = 2  # essais par carte
+    MUTE_CHECK_EVERY_S = 75.0
 
     @property
     def stability(self):
@@ -330,10 +333,12 @@ class FrequencyChoiceMixin:
         mono = time.monotonic() if mono is None else float(mono)
         if not self._comparison_allowed(chart_drawing):
             return False
-        if mono - float(self.__dict__.get("_fading_check_mono", -1e9)) < self.FADING_CHECK_EVERY_S:
-            return False
         ids = self._comparison_ids(now)
         if not ids:
+            return False
+        if self._mute_check(ids, now, mono):
+            return True
+        if mono - float(self.__dict__.get("_fading_check_mono", -1e9)) < self.FADING_CHECK_EVERY_S:
             return False
         s = self.stability.summary(ids[0], mono, 300.0)
         if s is None or s["seconds"] < self.FADING_CHECK_MIN_S or s["share"] >= self.FADING_CHECK_SHARE:
@@ -355,7 +360,34 @@ class FrequencyChoiceMixin:
         self.run_prechart(ids, nxt, rounds=2)
         return True
 
-    def pick_steadiest(self, ids, origin, now=None):
+    def _mute_check(self, ids, now, mono):
+        """2.34.2 — fréquence devenue muette autour de l'heure d'une carte (5 min avant à 3 min après) : le START n'y
+        sera pas entendu, les sœurs sont essayées tout de suite. Le 22/12, DDK6 (67 % utile à 11:31) muet à partir de
+        11:33 ; la carte de 11:35 n'a été reprise sur DDK3 qu'à 11:36:46, sans son haut. Le DWD émet sa porteuse
+        blanche entre deux cartes : un silence y est bien une perte de propagation."""
+        from wefax_station.hybrid.stability import SILENT
+
+        s = self.stability.summary(ids[0], mono, self.MUTE_CHECK_S + 8.0)
+        if s is None or s["seconds"] < self.MUTE_CHECK_S - 8.0 or s["share"] >= SILENT:
+            return False
+        fam = next(x["family"] for x in WEFAX_STATIONS if x["id"] == ids[0])
+        slot = self._next_family_slot(fam, now - timedelta(seconds=self.FADING_CHECK_AFTER_S))
+        if slot is None or (slot - now).total_seconds() > self.FADING_CHECK_CLEAR_S:
+            return False
+        key = (fam, slot.strftime("%Y%m%d%H%M"))
+        last, n, at = self.__dict__.get("_mute_check_state", (None, 0, -1e9))
+        n = n if last == key else 0
+        if n >= self.MUTE_CHECK_MAX or mono - at < self.MUTE_CHECK_EVERY_S:
+            return False
+        self._mute_check_state = (key, n + 1, mono)
+        self.app.log_event(
+            f"🌊 {ids[0]} muet depuis {s['seconds']:.0f} s à l'approche de la carte de {slot:%H:%M} UTC : essai immédiat "
+            f"des fréquences sœurs ({n + 1}/{self.MUTE_CHECK_MAX})."
+        )
+        self.run_prechart(ids, slot, rounds=1, window_s=45.0)
+        return True
+
+    def pick_steadiest(self, ids, origin, now=None, window_s=180.0):
         """(station retenue, {id: part utile estimée}) d'après les mesures récentes. On ne quitte `origin` que pour
         4 points de mieux, et jamais vers une fréquence où rien n'est exploitable."""
         from wefax_station.hybrid.stability import MIN_GAIN, SILENT, useful_share
@@ -363,7 +395,7 @@ class FrequencyChoiceMixin:
         now = time.monotonic() if now is None else float(now)
         est = {}
         for sid in ids:
-            rec = self.stability.recent(sid, now, 180.0)
+            rec = self.stability.recent(sid, now, window_s)
             if not rec:
                 continue
             est[sid] = self.stability.estimate(sid, now)[0]
@@ -376,7 +408,7 @@ class FrequencyChoiceMixin:
             return best, est
         return origin, est
 
-    def run_prechart(self, ids, chart_time, rounds=None):
+    def run_prechart(self, ids, chart_time, rounds=None, window_s=180.0):
         from wefax_station.dsp.scan_diagnostics import assess_scan_audio
         from wefax_station.hybrid.stability import LOW_DB, expected_reliable_pct, low_share
 
@@ -389,7 +421,8 @@ class FrequencyChoiceMixin:
         app.carrier_scan_active = True
         self.scan_started_mono = time.monotonic()
         app.log_event(f"🎯 Avant la carte de {chart_time:%H:%M} UTC : test de fading sur {', '.join(ids)} "
-                      f"({rounds} passages alternés de {self.PRECHART_LISTEN_S:.0f} s).")
+                      + (f"({rounds} passages alternés de {self.PRECHART_LISTEN_S:.0f} s)." if rounds > 1
+                         else f"(un passage de {self.PRECHART_LISTEN_S:.0f} s)."))
         todo = list(ids) * rounds
 
         def listen(sid, t_end):
@@ -419,7 +452,7 @@ class FrequencyChoiceMixin:
             app.call_later(1500, lambda: listen(sid, time.monotonic() + self.PRECHART_LISTEN_S))
 
         def finish():
-            keep, est = self.pick_steadiest(ids, origin)
+            keep, est = self.pick_steadiest(ids, origin, window_s=window_s)
             try:
                 if abs(float(app.radio.actual_freq_khz) - float(by_id[keep]["freq"])) > 0.5:
                     app.radio.set_wefax_frequency(by_id[keep]["freq"], apply_usb_offset=True)

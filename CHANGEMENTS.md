@@ -1,3 +1,10 @@
+# Version 2.34.2 (22/12/2026) — fréquence muette à l'heure d'une carte : essai immédiat des sœurs
+
+- **Carte de 11:35 chez F4NMK (2.34.0).** À 11:31, DDK6 (13 882 kHz) portait bien (67 % utile). Il est devenu muet vers 11:33, à la limite de la MUF. La carte de 11:35 a commencé sans être entendue ; le test de fading de 11:36:00 est passé seul sur DDK3 (60 % utile) et la carte a été reprise à 11:36:46 : 1 159 lignes sur ≈ 1 250, sans son haut, rangée dans « partielles ».
+- Désormais, de 5 min avant à 3 min après l'heure d'une carte DWD, une fréquence muette depuis 45 s environ fait essayer les sœurs tout de suite (un passage de 5 s chacune), deux fois au plus par carte. Le même cas aurait été traité avant le START. Jamais contre un choix opérateur, jamais pendant un tracé.
+- La règle de la 2.34.1 (rien dans les 3 min après l'heure d'une carte) reste valable tant que la fréquence écoutée porte.
+- Autotest : nouvelle vérification dans test_v2340. Vérifié sur simulateur seulement.
+
 # Version 2.34.1 (22/12/2026) — pas de test de fading juste après l'heure d'une carte
 
 Première demi-heure de la 2.34.0 chez F4NMK (installée seule à 11:02 UTC, entre deux cartes).

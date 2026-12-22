@@ -7281,6 +7281,13 @@ def test_v2312(app, root):
         hybrid_arbiter = None
         audio_recorder = None
 
+    # 2.34.2 — seconde passe d'un essai précédent encore en cours sur une machine lente : elle bloque (à raison) la mise à jour
+    import threading as _th
+
+    t_end = time.time() + 120
+    while time.time() < t_end and any(x.name in ("seconde_passe", "fusion_rediffusions") and x.is_alive()
+                                      for x in _th.enumerate()):
+        pump(root, 0.2)
     f0 = SU.minutes_to_next_chart
     try:
         SU.minutes_to_next_chart = lambda st: 2.0
@@ -7442,6 +7449,25 @@ def test_v2340(app, root):
               and "DDK3 retenu" in line and any("🌊" in x for x in LOG), f"{launched} {r.actual_freq_khz} {line[:200]}")
         check("Test de fading : jamais à moins de 5 min d'une carte ni dans les 3 min après son heure, jamais contre un "
               "choix opérateur", not too_close and not just_begun and not by_hand)
+        # --- 2.34.2 : fréquence bonne puis muette autour de l'heure d'une carte (DDK6, 22/12 à 11:33 ; carte de 11:35)
+        level[13882.5], level[7880.0] = [0.0, 0.5], [12.0, 14.0]
+        for sid in ("_stability_book", "_mute_check_state"):
+            arb.__dict__.pop(sid, None)
+        r.actual_freq_khz = 13882.5
+        mono = time.monotonic()
+        for i in range(60):
+            arb.stability.add("DDK6", 24.0 if i < 45 else 0.3, mono - 240 + 4 * i)
+        arb._fading_check_mono = mono - 10  # le délai de 8 min ne s'applique pas à une fréquence muette
+        slot = now + _td(seconds=70)
+        arb._next_family_slot = lambda fam, n: slot + _td(minutes=30)
+        far = arb.maybe_fading_check(now, mono=mono)
+        arb._next_family_slot = lambda fam, n: slot
+        LOG.clear()
+        mute = arb.maybe_fading_check(now, mono=mono)
+        wait(lambda: arb.veille_active)
+        line = " | ".join(x for x in LOG if "🌊" in x or "→" in x)
+        check("Fréquence muette juste avant une carte : sœurs essayées aussitôt, passage sur celle qui porte",
+              not far and mute and abs(r.actual_freq_khz - 7880.0) < 0.1 and "DDK3 retenu" in line, line[:330])
         # --- toutes les fréquences muettes : on ne bouge pas
         arb.__dict__.pop("_stability_book", None)
         for sid, v in (("DDH3", 0.5), ("DDK3", 1.5), ("DDK6", 0.0)):
