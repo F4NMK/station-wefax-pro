@@ -42,7 +42,7 @@ RELIEF_PROBE_S = 8.0  # mesure sur la sœur
 RELIEF_GAIN_DB = 6.0  # la sœur doit être meilleure d'au moins 6 dB…
 RELIEF_MIN_DB = 8.0  # … et dépasser 8 dB
 RELIEF_COOLDOWN_S = 240.0
-RELIEF_MAX_PER_CHART = 2
+RELIEF_MAX_PER_CHART = 3
 RELIEF_MIN_P_OPEN = 0.2  # 2.27.6 — sœur prévue fermée : pas essayée (sauf entendue depuis 15 min)
 RELIEF_MAX_SCORE_GAP_DB = 15.0  # 2.27.6 — ni une sœur prévue 15 dB sous la fréquence d'origine
 # 2.33.0 — relève sur fading profond (essai demandé par F4NMK le 20/12) : le 20/12 à 08:04, carte DDK3 rayée par un
@@ -51,9 +51,10 @@ RELIEF_FADE_WINDOW_S = 120.0
 RELIEF_FADE_LOW_DB = 5.0  # une mesure sous 5 dB = ligne dans un creux
 RELIEF_FADE_FRACTION = 1.0 / 3.0  # plus d'un tiers des mesures dans un creux
 RELIEF_FADE_PROBE_S = 16.0  # mesure plus longue sur la sœur : le fading se juge sur une durée
-RELIEF_FADE_COOLDOWN_S = 600.0  # au plus un essai toutes les 10 min…
-RELIEF_FADE_MAX_PER_CHART = 1  # … et un par carte
+RELIEF_FADE_COOLDOWN_S = 300.0  # au plus un essai toutes les 5 min…
+RELIEF_FADE_MAX_PER_CHART = 2  # … et deux par carte (2.34.0 : le tracé n'est pas coupé, l'essai ne coûte rien)
 from wefax_station.dsp.wefax_signature import wefax_signature
+from wefax_station.hybrid.stability import MIN_GAIN_DRAWING, estimate
 
 
 class ScannerMixin:
@@ -535,6 +536,10 @@ class ScannerMixin:
         try:
             if not getattr(self, "closing", False):
                 self._sister_relief_tick()
+                self._stability_turn = not getattr(self, "_stability_turn", False)
+                arb = getattr(self, "hybrid_arbiter", None)
+                if self._stability_turn and arb is not None:  # 2.34.0 — test de fading : une mesure toutes les 4 s
+                    arb.note_stability()
         except Exception as exc:
             self.report_loop_error("relève par une fréquence sœur", exc)
         if not getattr(self, "closing", False):
@@ -556,6 +561,7 @@ class ScannerMixin:
                 self._relief_decide(probe)
             elif now - probe["t0"] > 30.0:  # QSY sans réponse : abandon, retour à l'origine
                 self._relief_probe = None
+                self.log_event(f"🛟 Relève abandonnée : pas de réponse du poste en 30 s — retour sur {probe['origin']['id']}.")
                 self._relief_qsy(probe["origin"], None)
             return None
         ok, st = self._relief_conditions()
@@ -606,8 +612,8 @@ class ScannerMixin:
 
     def _fading_relief(self, now, st, fhist):
         """2.33.0 — fading profond sans effondrement : plus d'un tiers des mesures des 2 dernières minutes sous 5 dB.
-        Une seule sœur essayée 16 s, au plus une fois par carte et toutes les 10 min ; gardée seulement si ses creux
-        sont au moins deux fois moins fréquents et son SNR médian au moins égal."""
+        Une seule sœur essayée 16 s, au plus deux fois par carte et toutes les 5 min ; gardée seulement si sa part
+        utile estimée dépasse d'au moins 8 points celle de la fréquence quittée (2.34.0)."""
         need = RELIEF_FADE_WINDOW_S / (RELIEF_TICK_MS / 1000.0) * 0.8
         if len(fhist) < need or now - fhist[0][0] < RELIEF_FADE_WINDOW_S - 3:
             return None
@@ -632,6 +638,7 @@ class ScannerMixin:
         self._relief_fade_count = getattr(self, "_relief_fade_count", 0) + 1
         self._relief_probe = {"t0": now, "origin": st, "sister": sister, "baseline": float(np.median(vals)),
                               "baseline_low": low, "samples": [], "qsy_done": False, "kind": "fading",
+                              "baseline_est": estimate(fhist, now)[0],
                               "dur": RELIEF_FADE_PROBE_S}
         self.log_event(
             f"🛟 Fading profond sur {st['id']} (L.{int(self.rx_current_line)}) : {low * 100:.0f} % des mesures des "
@@ -673,7 +680,11 @@ class ScannerMixin:
         if probe.get("kind") == "fading":
             low = float(np.mean(np.asarray(vals) < RELIEF_FADE_LOW_DB))
             base_low = float(probe.get("baseline_low", 1.0))
-            if low <= base_low * 0.5 and got >= probe["baseline"]:
+            # 2.34.0 — comparaison des parts utiles estimées (hybrid/stability). Avant, il fallait deux fois moins de
+            # creux ET une médiane au moins égale : le 21/12 à 11:44, DDK3 (+17,9 dB, 22 % de creux) refusé au profit
+            # de DDK6 (+10,6 dB, 35 % de creux)
+            est = estimate([(2.0 * i, v) for i, v in enumerate(vals)], 2.0 * len(vals))[0]
+            if est >= float(probe.get("baseline_est", 0.5)) + MIN_GAIN_DRAWING:
                 arb = getattr(self, "hybrid_arbiter", None)
                 if arb is not None:
                     arb.wefax_return_freq_khz, arb.wefax_return_station = float(sister["freq"]), sister["id"]

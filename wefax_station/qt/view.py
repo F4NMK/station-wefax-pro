@@ -189,7 +189,17 @@ class QtViewMixin:
         if w is not None and getattr(w, "condensed", False) and buf[-1][1]:
             return
         if w is not None:
+            # 2.34.0 — le journal suit de nouveau les dernières lignes 5 min après avoir été remonté : le 22/12 chez
+            # F4NMK, il montrait encore les lignes de 01:17 à 07:30
+            sb = w.txt_log.verticalScrollBar()
+            away = sb.value() < sb.maximum() - 3
+            now = datetime.now(timezone.utc).timestamp()
+            since = self.__dict__.get("_log_away_since")
+            self._log_away_since = (since or now) if away else None
             w.txt_log.appendPlainText(buf[-1][0])
+            if away and since is not None and now - since > 300.0:
+                sb.setValue(sb.maximum())
+                self._log_away_since = None
 
     def refresh_log_view(self):
         """2.32.0 — journal affiché refait après un changement d'affichage (condensé : sans les lignes techniques)."""
@@ -423,11 +433,9 @@ class QtViewMixin:
         snr = float(getattr(self, "current_snr_db", 0.0) or 0.0)
         w.lbl_snr.setText(f"SNR {snr:+.1f} dB")
         try:
-            # 2.19.0 — la copie du mode inactif est grisée (RTTY pendant une carte, WEFAX pendant un bulletin)
             arb = getattr(self, "hybrid_arbiter", None)
             rtty = bool(arb is not None and arb.active_pipeline == "RTTY")
-            w.bargraphs.dimmed = ("Qualité WEFAX",) if rtty else ("Qualité RTTY",)
-            condensed = bool(getattr(w, "condensed", False))
+            w.bargraphs.dimmed = ()  # 2.34.0 — la copie du mode inactif n'est plus affichée (quality_rows)
             if hasattr(w, "teleprinter_auto"):  # 2.32.0 — condensé : téléscripteur seulement pendant un bulletin
                 import time as _time
 
@@ -438,8 +446,6 @@ class QtViewMixin:
                 self._text_layout_on = rtty
                 w.text_mode_layout(rtty)
             rows = self.quality_rows()
-            if condensed:  # 2.32.0 — une seule qualité : celle du mode en cours
-                rows = [r for r in rows if r[0] not in w.bargraphs.dimmed]
             w.bargraphs.set_rows(rows)
             st = self.spectrum_state()
             w.spectrum.set_state(st)
@@ -449,7 +455,7 @@ class QtViewMixin:
                 ren = getattr(w.bargraphs, "rename", {}) or {}
                 # 2.32.1 — bargraphes de la façade : S/N bande, porteuse, copie du mode en cours
                 lcd.measures = [(ren.get(r[0], r[0]), r[1], r[2]) for r in rows
-                                if r[0] in ("Bande / réf.", "Pic / réf.")
+                                if r[0] in ("Bande / réf.", "Pic / réf.", "Stabilité")
                                 or (r[0].startswith("Qualité") and r[0] not in w.bargraphs.dimmed)]
                 lcd.update()
             if getattr(w, "presentation", "") == "radioamateur":  # panneau ou afficheur de la façade

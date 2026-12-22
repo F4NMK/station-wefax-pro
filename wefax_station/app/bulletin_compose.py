@@ -207,11 +207,22 @@ class BulletinComposeMixin:
     def doc_info(self, d):
         """Résumé d'une réception pour la liste : produit, ou points de prévision lus dans un bulletin texte."""
         info = d["product"] or ""
+        if d["kind"] == "Carte WEFAX" and not info:
+            info = self.chart_title_at(d["station"], d["start"])  # 2.34.0 — colonne « Contenu » vide pour les cartes
         if d["kind"] != "Carte WEFAX":
             pts = parse_point_forecasts(self.doc_text(d))
             if pts:
                 info = f"{len(pts)} point(s) de prévision : " + ", ".join(p["point"] for p in pts[:4])
         return info
+
+    def chart_title_at(self, station, start):
+        """Titre de la carte du programme qui commence à cette heure (± 4 min), ou ""."""
+        from wefax_station.core.schedules import programme_of_chart
+        from wefax_station.core.stations import WEFAX_STATIONS
+
+        fam = next((s["family"] for s in WEFAX_STATIONS if s["id"] == station), None)
+        prog = programme_of_chart(fam, start) if fam else None
+        return str(prog[1]) if prog else ""
 
     @staticmethod
     def default_included(docs):

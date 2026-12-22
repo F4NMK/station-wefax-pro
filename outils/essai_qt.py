@@ -212,7 +212,7 @@ def exercise_all(st, win, app):
         return True
 
     menus = [a.text() for a in win.menuBar().actions()]
-    run("menus", lambda: expect(menus == ["Réception", "Cartes", "Affichage", "Bulletins", "Winlink", "Réglages", "Aide"]
+    run("menus", lambda: expect(menus == ["Réception", "Cartes", "Affichage", "Bulletins", "Réglages", "Aide"]
                                 and len(win.actions) >= 40, f"{menus} {len(win.actions)}"))
     run("mode de réception", lambda: (st.set_reception_mode("WEFAX"), expect(st.reception_mode() == "WEFAX", "WEFAX"),
                                       st.set_reception_mode("HYBRIDE"), expect(st.reception_mode() == "HYBRIDE", "HYBRIDE")))
@@ -360,6 +360,48 @@ def exercise_all(st, win, app):
             expect(w.sizeHint().width() == 0, "un libellé raccourci n'impose pas sa largeur")
 
     run("texte dans sa case", text_fit)
+
+    def lighter_menus():
+        # 2.34.0 — menus et réglages allégés : rien ne disparaît, tout reste accessible
+        titles = [a.text() for a in win.menuBar().actions()]
+        expect("Winlink" not in titles and len(titles) == 6, f"menus : {titles}")
+        for key in ("winlink", "wl_message", "nr_ab", "aprs_test", "diag", "csv", "archive_dir", "help_ind", "desk", "last"):
+            expect(key in win.actions, f"commande de menu absente : {key}")
+        keys = [a.shortcut().toString() for a in win.actions.values() if a.shortcut().toString()]
+        expect(len(keys) == len(set(keys)) and {"Ctrl+B", "Ctrl+L"} <= set(keys), f"raccourcis : {keys}")
+        win.open_settings("PLAN")
+        app.processEvents()
+        d = win.dialogs["settings"]
+        folds = d.folds
+        expect({"Veille APRS", "Stations texte", "Second récepteur"} <= set(folds), f"sections : {list(folds)}")
+        f = folds["Stations texte"]
+        before = f.is_open
+        f.head.click()
+        expect(f.is_open != before and f.box.isHidden() == before, "section repliable")
+        f.head.click()
+        d.close()
+        titles = [r[0] for r in st.quality_rows()]
+        expect("Stabilité" in titles and len(titles) == 5, f"mesures : {titles}")
+
+    run("menus et réglages allégés", lighter_menus)
+
+    def tables():
+        # 2.34.0 — colonnes assez larges à 125 % (« compl… », « 1388… » chez F4NMK) ; l'historique s'ouvre
+        from wefax_station.qt.history import HistoryDialog
+        from wefax_station.qt.textfit import RoomyDelegate
+
+        h = HistoryDialog(st, win)
+        h.show()
+        app.processEvents()
+        expect(isinstance(h.table.itemDelegate(), RoomyDelegate), "historique : colonnes élargies")
+        h.close()
+        win.open_bulletin_desk()
+        app.processEvents()
+        d = next(x for x in win.dialogs.values() if hasattr(x, "table") and hasattr(x, "included"))
+        expect(isinstance(d.table.itemDelegate(), RoomyDelegate), "réceptions : colonnes élargies")
+        d.close()
+
+    run("tableaux : colonnes assez larges", tables)
 
     def text_layout():
         # 2.27.4 — bulletin texte en cours : le téléscripteur s'agrandit, puis reprend sa hauteur
@@ -720,7 +762,7 @@ def exercise_all(st, win, app):
         expect(not win.btn_history.isVisibleTo(win) and win.btn_cards.isVisibleTo(win)
                and win.btn_cards.menu() is not None and len(win.btn_cards.menu().actions()) == 3, "bouton Cartes")
         expect("CAT_PROBE essai condensé" not in win.txt_log.toPlainText(), "journal sans lignes techniques")
-        expect(len(win.bargraphs.rows) == 4, "une seule qualité (mode en cours)")
+        expect(len(win.bargraphs.rows) == 5, "une seule qualité (mode en cours)")
         expect(not win.dock_teleprinter.isVisible() or win.dock_teleprinter.isFloating(), "téléscripteur replié")
         win.set_presentation("radioamateur", save=False)
         app.processEvents()

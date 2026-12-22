@@ -11,6 +11,8 @@ Le voyant TX reste toujours éteint : l'application ne fait que recevoir (garde-
 
 from datetime import datetime, timezone
 
+from pathlib import Path
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QGridLayout, QSizePolicy, QWidget
@@ -56,6 +58,12 @@ QLabel#sidetitle { color: #ffb238; font-weight: bold; font-size: 8pt; }
 QDockWidget { color: #c3cacf; font-weight: bold; }
 QDockWidget::title { background: #15181a; padding: 4px; border-bottom: 1px solid #3a4146; }
 QStatusBar { background: #121416; color: #c3cacf; }
+QCheckBox::indicator, QRadioButton::indicator { width: 15px; height: 15px; border: 1px solid #8a949b; background: #0b0d0e; }
+QCheckBox::indicator { border-radius: 3px; }
+QRadioButton::indicator { border-radius: 8px; }
+QCheckBox::indicator:checked { background: #1f7a3a; border-color: #35d15b; image: url(@COCHE@); }
+QRadioButton::indicator:checked { background: #35d15b; }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: #ffb238; }
 QGroupBox#panel { border: 1px solid #3a4146; border-radius: 6px; margin-top: 14px; padding: 6px 4px 4px 4px;
     font-size: 8pt; font-weight: bold; color: #c3cacf; background: #22272a; }
 QGroupBox#panel::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #ffb238; }
@@ -84,7 +92,7 @@ QScrollBar:horizontal { background: #15181a; height: 10px; margin: 2px; }
 QScrollBar::handle:horizontal { background: #3a4146; border-radius: 4px; min-width: 28px; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
-"""
+""".replace("@COCHE@", (Path(__file__).resolve().parent.parent / "assets" / "coche.svg").as_posix())
 
 # ------------------------------------------------------------------ afficheur à 7 segments (dessiné)
 SEGMENTS = {

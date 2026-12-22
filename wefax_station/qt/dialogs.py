@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from wefax_station.qt.textfit import RoomyDelegate
 from wefax_station.version import SOFTWARE_BRAND, SOFTWARE_VERSION
 
 TAG_COLORS = {"good": "#86efac", "mid": "#fde68a", "bad": "#fca5a5", "none": "#94a3b8"}
@@ -177,6 +178,7 @@ class StationTable(QTableWidget):
         super().__init__(0, len(STATION_COLUMNS), parent)
         self.station = station
         self.setHorizontalHeaderLabels([c[1] for c in STATION_COLUMNS])
+        self.setItemDelegate(RoomyDelegate(self))
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)

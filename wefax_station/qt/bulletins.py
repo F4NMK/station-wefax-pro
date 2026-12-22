@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from wefax_station.qt.textfit import roomy
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS
 from wefax_station.qt.dialogs import button, note
 from wefax_station.qt.outlook_view import OutlookStrip
@@ -602,7 +603,7 @@ class BulletinDeskDialog(QDialog):
         pl.setContentsMargins(0, 0, 0, 0)
         pl.addWidget(note("Réceptions des dernières 24 h. Cochez ce qui entre dans le bulletin, puis « Recompiler ». "
                           "Double-clic : ouvrir la carte ou le bulletin."))
-        self.table = QTableWidget(0, len(DESK_COLUMNS))
+        self.table = roomy(QTableWidget(0, len(DESK_COLUMNS)))
         self.table.setHorizontalHeaderLabels(DESK_COLUMNS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -620,6 +621,9 @@ class BulletinDeskDialog(QDialog):
         bar.addStretch(1)
         pl.addLayout(bar)
         self.tabs.addTab(page, "Réceptions (24 h)")
+        # 2.34.0 — largeurs recalculées une fois l'onglet affiché : avant, la police du thème n'était pas encore
+        # appliquée et « Type », « État », « kHz » étaient coupés (« Carte … », « COMP… »)
+        self.tabs.currentChanged.connect(lambda _i: QTimer.singleShot(0, self.table.resizeColumnsToContents))
         # 4. statistiques
         self.stats = QPlainTextEdit()
         self.stats.setReadOnly(True)
@@ -704,9 +708,10 @@ class BulletinDeskDialog(QDialog):
         self.table.setRowCount(len(docs))
         for r, d in enumerate(docs):
             vals = (
-                "", d["start"].strftime("%d/%m %H:%M"), d["kind"], d["station"],
+                "", d["start"].strftime("%d/%m %H:%M"), {"Carte WEFAX": "Carte", "Bulletin RTTY": "RTTY"}.get(d["kind"], d["kind"]),
+                d["station"],
                 f"{d['freq']:.1f}" if d["freq"] else "", f"{d['rel']} % {d['grade']}" if d["rel"] is not None else "—",
-                d["status"], s.doc_info(d),
+                str(d["status"]).capitalize(), s.doc_info(d),
             )
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(str(v))

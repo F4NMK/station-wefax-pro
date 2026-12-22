@@ -42,6 +42,7 @@ class QuickPanel(QWidget):
         self.g_radio.setObjectName("panel")
         g = QGridLayout(self.g_radio)
         g.setSpacing(3)
+        g.setContentsMargins(4, 2, 4, 2)  # 2.34.0 — panneau resserré : tout tient sans défiler
         self.preamp = QButtonGroup(self)
         for i, (v, label) in enumerate(((0, "P.AMP 0"), (1, "P.AMP 1"), (2, "P.AMP 2"))):
             b = quick(label, f"Préamplificateur {v} (le P.AMP automatique peut ensuite le changer)", checkable=True)
@@ -63,6 +64,7 @@ class QuickPanel(QWidget):
         self.g_image.setObjectName("panel")
         g = QGridLayout(self.g_image)
         g.setSpacing(3)
+        g.setContentsMargins(4, 2, 4, 2)  # 2.34.0 — panneau resserré : tout tient sans défiler
         self.display = QButtonGroup(self)
         for i, (v, label, tip) in enumerate((("PROCESSED", "Restaurée", "Carte restaurée (fond, traits, bruit)"),
                                              ("RAW", "Brute", "Carte telle que décodée, sans restauration"))):
@@ -88,6 +90,7 @@ class QuickPanel(QWidget):
         self.g_station.setObjectName("panel")
         g = QGridLayout(self.g_station)
         g.setSpacing(3)
+        g.setContentsMargins(4, 2, 4, 2)  # 2.34.0 — panneau resserré : tout tient sans défiler
         self.c_mode = QComboBox()
         self.c_mode.setObjectName("quick")
         for value, label in RECEPTION_MODES:

@@ -66,6 +66,35 @@ def scrolled(widget):
     return area
 
 
+class Fold(QWidget):
+    """2.34.0 — section repliable : titre cliquable, contenu caché tant qu'on n'en a pas besoin."""
+
+    opened = {}  # état gardé pendant la séance : {titre: ouvert}
+
+    def __init__(self, box, title, is_open):
+        super().__init__()
+        self.title, self.box = title, box
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        self.head = QPushButton()
+        self.head.setStyleSheet("QPushButton { text-align:left; padding:6px 8px; font-weight:bold; }")
+        self.head.clicked.connect(self.toggle)
+        box.setTitle("")
+        lay.addWidget(self.head)
+        lay.addWidget(box)
+        self.set_open(self.opened.get(title, is_open))
+
+    def set_open(self, on):
+        self.is_open = bool(on)
+        self.box.setVisible(self.is_open)
+        self.head.setText(("▾  " if self.is_open else "▸  ") + self.title)
+
+    def toggle(self):
+        self.set_open(not self.is_open)
+        self.opened[self.title] = self.is_open
+
+
 class SettingsDialog(QDialog):
     TABS = ("RADIO", "IMAGE", "METEO", "PLAN")
 
@@ -80,6 +109,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(scrolled(self._tab_image()), "2 · Image")
         self.tabs.addTab(scrolled(self._tab_operator()), "3 · Opérateur && observations")
         self.tabs.addTab(scrolled(self._tab_plan()), "4 · Plan de réception")
+        self._fold_sections()
         lay.addWidget(self.tabs, 1)
         bar = QHBoxLayout()
         bar.addStretch(1)
@@ -89,6 +119,42 @@ class SettingsDialog(QDialog):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.sync)
         self._timer.start(2000)
+
+    def _fold_sections(self):
+        """2.34.0 — réglages allégés : les sections facultatives ou automatiques sont repliées, sauf si elles servent.
+        Aucun réglage n'est supprimé."""
+        plan = getattr(getattr(self.station, "hybrid_arbiter", None), "plan", None) or {}
+        rules = (
+            ("Second récepteur", self.k_rx2.isChecked()),
+            ("📡 Décodage 120 lpm", False),
+            ("Vigilance ou alerte", self.c_vig.currentIndex() > 0),
+            ("Station météo de l'opérateur", self.k_ws.isChecked()),
+            ("Secteur à couvrir", False),
+            ("Veille APRS", False),
+            ("Stations texte", False),
+            ("Stations, fréquences et dernière mesure", False),
+            ("Prochains bulletins planifiés", True),
+        )
+        self.folds = {}
+        for box in self.tabs.findChildren(QGroupBox):
+            title = box.title()
+            rule = next((r for r in rules if title.startswith(r[0])), None)
+            parent = box.parentWidget()
+            lay = parent.layout() if parent is not None else None
+            i = lay.indexOf(box) if lay is not None else -1
+            if rule is None or i < 0:
+                continue
+            lay.takeAt(i)
+            note_ = ""
+            if rule[0] == "Veille APRS":
+                note_ = " — active" if plan.get("aprs_veille") else " — désactivée"
+            elif rule[0] == "Secteur à couvrir":
+                note_ = " — défini" if plan.get("secteurs") else " — cercle autour de la position"
+            elif rule[0] == "📡 Décodage 120 lpm":
+                note_ = " — automatique"
+            fold = Fold(box, title + note_, rule[1])
+            lay.insertWidget(i, fold)
+            self.folds[rule[0]] = fold
 
     def select(self, tab):
         self.tabs.setCurrentIndex(self.TABS.index(tab) if tab in self.TABS else 0)
@@ -729,8 +795,7 @@ class SettingsDialog(QDialog):
             bv.addWidget(note(
                 f"Position retenue : {float(qth[0]):.2f} / {float(qth[1]):.2f} — locator "
                 f"{plan.get('locator') or maidenhead(float(qth[0]), float(qth[1]))}. Les prévisions « chez vous », la "
-                "frise des 12 prochaines heures et le message de secours sont calculés pour ce point et ce rayon. "
-                "Une case placée sur une carte repérée (Réception › Repérer la carte) prend le relais."))
+                "frise des 12 prochaines heures et le message de secours sont calculés pour ce point et ce rayon."))
         else:
             z = s.analysis_zone() if hasattr(s, "analysis_zone") else {}
             if z.get("from_winlink"):

@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from wefax_station.qt.textfit import roomy
+
 COLUMNS = ("Heure UTC", "Station", "Lignes", "Fiables", "Lisibilité", "Avis", "Fin", "État", "Fichier")
 AVIS_LABEL = {"lisible": "👍 lisible", "moyenne": "≈ moyenne", "illisible": "👎 illisible"}
 
@@ -85,7 +87,7 @@ class HistoryDialog(QDialog):
         self.resize(980, 620)
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel(f"Dossier : {station.archive_dir}"))
-        self.table = QTableWidget(0, len(COLUMNS))
+        self.table = roomy(QTableWidget(0, len(COLUMNS)))
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)

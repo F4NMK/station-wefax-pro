@@ -1,3 +1,37 @@
+# Version 2.34.0 (22/12/2026) — test de fading, bulletins RTTY relevés par une fréquence sœur, écrans et réglages allégés
+
+Audit complet demandé par F4NMK le 22/12 (« vois si possibilité de simplifier… », « peut-être rajouter un test de fading pour déterminer la meilleure fréquence »), sur ses journaux du 19 au 22/12.
+
+**Choix de la fréquence : test de fading**
+- Constat du 22/12 : à 06:26 et 06:42, contrôle évité parce que DDH3 (3 855 kHz) était bon à l'instant même (79 %), entre deux creux ; à 06:46, deux écoutes de 12 s ont gardé DDH3 contre DDK3 ; à 06:52, F4NMK est passé à la main sur DDK3 (7 880 kHz), à +31 dB trois minutes plus tard.
+- Mesuré sur 86 cartes : deux mesures à 30 s d'écart sont déjà indépendantes ; une seule écoute, même de 12 s, se trompe de ± 31 points sur la qualité de la carte entière, trois mesures espacées de ± 20.
+- Nouvelle mesure, la « part utile » (SNR / 20 dB, borné entre 0 et 1, en moyenne) : elle suit les pixels fiables des cartes (corrélation de rang 0,88 ; pixels fiables ≈ 45 + 0,43 × part utile, ± 5 points). Module `hybrid/stability.py`.
+- Avant chaque carte DWD : trois passages alternés de 5 s par fréquence au lieu d'une écoute de 12 s, plus la mémoire des dernières minutes. Sur des séries simulées à partir des SNR réels, bonne fréquence choisie 88 % du temps au lieu de 81 %.
+- En attente de carte : part utile sous 60 % depuis 5 min → même test sans attendre (au plus toutes les 8 min, jamais à moins de 5 min d'une carte ni contre un choix opérateur). « Qualité déjà optimale — scan évité » exige désormais 5 min stables.
+- Pendant une carte : la relève sur fading compare les parts utiles (le 21/12 à 11:44, DDK3 à +17,9 dB et 22 % de creux avait été refusé au profit de DDK6 à +10,6 dB et 35 %) ; deux essais par carte au lieu d'un, à 5 min d'écart.
+- Porteuse blanche du DWD entre deux cartes reconnue comme preuve que la fréquence passe (DDK3 à +30 dB était classé « 30 %, inactif »).
+
+**Bulletins RTTY**
+- Nuit du 21 au 22/12 : dix bulletins sur dix abandonnés après 1 à 2 min de silence sur une seule fréquence, sans carte à venir. Désormais les fréquences du même programme (DDK2, DDH7, DDK9) sont mesurées et le bulletin continue sur celle qui porte ; trois essais au plus, jamais si une carte commence dans les 2 min 30. Le texte déjà reçu est gardé.
+- Mesures toutes au niveau du bruit (moins de 15 %) : la prévision ou l'heure choisit la fréquence, plus le hasard (DDK9, 10 100 kHz, retenu la nuit avec 5 ou 6 %).
+
+**Solidité**
+- Une erreur pendant une mesure (veille, test de fading) laissait l'automatisme arrêté pour de bon : il est libéré au bout de 2 min.
+- Relève abandonnée faute de réponse du poste en 30 s : c'est désormais écrit dans le journal (le retour se faisait sans un mot).
+- Journal : une seule ligne quand seule la durée change dans la décision (« Aucune carte depuis 57 min », 58, 59…).
+
+**Écrans et réglages allégés (rien n'est supprimé)**
+- Menus : 6 au lieu de 7 (Winlink rejoint Bulletins), entrées en double retirées, essais et fichiers de diagnostic regroupés.
+- Réglages : sections facultatives ou automatiques repliées (second récepteur, APRS, stations texte, secteur, vigilance, station météo, décodage) ; l'onglet Plan de réception passe de 2 100 à 1 000 pixels de haut.
+- Mesures : une seule ligne de qualité (mode en cours) et une ligne « Stabilité » (part utile et creux des 5 dernières minutes).
+- Panneau de droite resserré : tout tient sans défiler à 1920 × 1080.
+- Corrigé : cases à cocher presque invisibles en présentation radioamateur ; journal resté sur d'anciennes lignes après un défilement (il revient aux dernières au bout de 5 min).
+- Corrigé : tableaux aux colonnes trop courtes sur un écran à 125 % (« compl… », « 1388… », « Carte … ») dans l'historique, les stations, les réceptions et Winlink ; colonne « Contenu » des réceptions vide pour les cartes, elle donne maintenant le titre du programme.
+
+Constaté sans être une anomalie : le 22/12, les cartes de vagues DWD de 08:30, 08:42 et 08:54 n'ont eu aucun START alors que DDK3 portait à +26 / +38 dB ; le 21/12, celles de 08:42, 08:54 et 09:06 étaient déjà muettes.
+
+Autotest : test_v2340 (8 vérifications). Essai Qt : 26 fonctions. Test de fading et relève RTTY vérifiés sur simulateur seulement : à juger sur les prochaines réceptions. Autotest complet : 485 vérifications, dont une corrigée ensuite (horloge du test de relève). Un premier passage s'était arrêté sur un plantage natif de Python, non expliqué et non reproduit ensuite ; l'autotest en garde désormais la trace.
+
 # Version 2.33.6 (20/12/2026, audit de jour n°3) — veille juste avant une carte : pas de retour sur une fréquence muette
 
 Audit des journaux de F4NMK, de 13:00 à 16:00 UTC (2.33.4 installée à 13:09, 2.33.5 à 13:59, entre deux cartes).

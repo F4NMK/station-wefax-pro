@@ -83,7 +83,7 @@ QComboBox#quick { font-size: 8pt; padding: 2px 6px; }
 QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button { width: 16px; border: 0; }
 
 QCheckBox, QRadioButton { spacing: 8px; background: transparent; }
-QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; border: 1px solid %(line_hi)s;
+QCheckBox::indicator, QRadioButton::indicator { width: 16px; height: 16px; border: 1px solid #6b82ab;
                                                 background: #070d1a; }
 QCheckBox::indicator { border-radius: 4px; }
 QRadioButton::indicator { border-radius: 9px; }

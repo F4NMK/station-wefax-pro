@@ -22,6 +22,7 @@ Usage : python outils/autotest.py                    (durée ≈ 4 à 6 minutes,
 Code retour 0 si tout est conforme.
 """
 
+import faulthandler
 import os
 import re
 import sys
@@ -34,6 +35,8 @@ sys.path.insert(0, str(ROOT))
 TMP = Path(tempfile.mkdtemp(prefix="wefax_autotest_"))
 os.environ["LOCALAPPDATA"] = str(TMP)
 os.environ["WEFAX_NO_UPDATE_WATCH"] = "1"  # 2.31.2 — pas d'interrogation de GitHub pendant les essais
+
+faulthandler.enable()  # 2.34.0 — un plantage natif laisse sa trace (un, non expliqué, le 22/12 au 72e test)
 
 import numpy as np  # noqa: E402
 import tkinter as tk  # noqa: E402
@@ -5662,7 +5665,8 @@ def test_2250(app, root):
         listed = [p.name for p, _ in app.archive_chart_list()]
         ok_files = ok_files and Path(p2).name in listed
     check("Seconde passe : carte redémodulée archivée à côté (…_2e_passe_carte.png, historique), même taille, "
-          "au moins aussi fidèle", ok_files and "Seconde passe terminée" in text, detail)
+          "au moins aussi fidèle", ok_files and "Seconde passe terminée" in text,
+          detail or " | ".join(x[:110] for x in LOG[-14:]))
 
 
 def test_2251(app, root):
@@ -7356,6 +7360,155 @@ def test_v2312(app, root):
           and (later[0] or "seconde passe" in later[1]), f"{soon} {later}")
 
 
+def test_v2340(app, root):
+    print("2.34.0 — test de fading, relève d'un bulletin RTTY, garde-fous de la veille")
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+    import wefax_station.dsp.scan_diagnostics as _sd
+    import wefax_station.propagation.advisor as _adv
+    from wefax_station.hybrid import stability as S
+    from wefax_station.hybrid.scheduler import RttyItem
+
+    check("Part utile : 0 dB → 0, 20 dB et plus → 1, un creux sur deux → la moitié",
+          S.useful_share([0, 0]) == 0 and S.useful_share([20, 45]) == 1 and abs(S.useful_share([0, 30]) - 0.5) < 1e-9)
+    one = S.estimate([(k, 30.0) for k in range(12)], 12)[0]  # une écoute de 12 s, même parfaite, n'est qu'une mesure
+    many = S.estimate([(t + k, 30.0) for t in range(0, 180, 30) for k in range(5)], 180)[0]
+    check("Une écoute isolée ne vaut qu'une mesure ; des passages espacés donnent une estimation plus franche",
+          0.65 < one < 0.80 and many > one + 0.08, f"{one:.2f} / {many:.2f}")
+
+    arb, r = app.hybrid_arbiter, app.radio
+    names = ("active_pipeline", "requested_mode", "operator_choice", "manual_hold", "wefax_return_freq_khz",
+             "wefax_return_station", "current_item", "active_rtty_station", "rtty_nosig_since", "rtty_end_marker",
+             "veille_active", "scan_started_mono")
+    saved = {k: getattr(arb, k, None) for k in names}
+    sr = (r.port_open, r.handshake_ok, r.actual_freq_khz, app.audio_live_connected, app.carrier_scan_active,
+          app.connection_busy, app.current_snr_db, _sd.assess_scan_audio, _adv._CURRENT)
+    entries = dict(arb.prop.entries)
+    qsy = []
+
+    def fake_qsy(f, off=True, **_kw):
+        qsy.append(float(f))
+        r.actual_freq_khz = float(f)
+        return True
+
+    def wait(cond, secs=40):
+        t_end = time.time() + secs
+        while cond() and time.time() < t_end:
+            pump(root, 0.2)
+
+    try:
+        _adv._CURRENT = None
+        r.set_wefax_frequency = fake_qsy
+        r.port_open = r.handshake_ok = app.audio_live_connected = True
+        app.carrier_scan_active = app.connection_busy = arb.veille_active = False
+        arb.active_pipeline, arb.requested_mode, arb.operator_choice, arb.manual_hold = "WEFAX", "HYBRIDE", None, False
+        # --- contrôle de fading en attente de carte (22/12, 06:26 et 06:42 : « qualité déjà optimale », scan évité)
+        level = {3855.0: [1.0, 24.0, 0.0, 6.0], 7880.0: [24.0, 26.0], 13882.5: [0.5, 0.0]}
+        k = {"i": 0}
+
+        def assess(_ring, _fs):
+            k["i"] += 1
+            v = level[min(level, key=lambda x: abs(x - float(r.actual_freq_khz)))]
+            return {"proxy_db": v[k["i"] % len(v)], "candidate": True}
+
+        _sd.assess_scan_audio = assess
+        now, mono = _dt.now(_tz.utc), time.monotonic()
+        r.actual_freq_khz = 3855.0
+        arb.__dict__.pop("_stability_book", None)
+        arb.__dict__.pop("_fading_check_mono", None)
+        arb._next_family_slot = lambda fam, n: now + _td(minutes=20)
+        nothing = arb.maybe_fading_check(now, mono=mono)
+        for i in range(60):
+            arb.stability.add("DDH3", level[3855.0][i % 4], mono - 240 + 4 * i)
+        steady = arb._steady_here("DDH3")
+        arb._next_family_slot = lambda fam, n: now + _td(minutes=2)
+        too_close = arb.maybe_fading_check(now, mono=mono)
+        arb._next_family_slot = lambda fam, n: now + _td(minutes=20)
+        arb.operator_choice = {"station": "DDH3"}
+        by_hand = arb.maybe_fading_check(now, mono=mono)
+        arb.operator_choice = None
+        LOG.clear()
+        arb.PRECHART_LISTEN_S = 1.0
+        launched = arb.maybe_fading_check(now, mono=mono)
+        wait(lambda: arb.veille_active)
+        again = arb.maybe_fading_check(now, mono=mono + 60)
+        line = next((x for x in LOG if "→" in x and "🎯" in x), "")
+        check("Fréquence rayée par le fading en attente de carte : test des sœurs, passage sur la plus stable",
+              not nothing and not steady and launched and not again and abs(r.actual_freq_khz - 7880.0) < 0.1
+              and "DDK3 retenu" in line and any("🌊" in x for x in LOG), f"{launched} {r.actual_freq_khz} {line[:200]}")
+        check("Test de fading : jamais à moins de 5 min d'une carte, jamais contre un choix opérateur",
+              not too_close and not by_hand)
+        # --- toutes les fréquences muettes : on ne bouge pas
+        arb.__dict__.pop("_stability_book", None)
+        for sid, v in (("DDH3", 0.5), ("DDK3", 1.5), ("DDK6", 0.0)):
+            for i in range(20):
+                arb.stability.add(sid, v, mono - 60 + 3 * i)
+        check("Toutes les fréquences muettes : la fréquence d'origine est gardée",
+              arb.pick_steadiest(["DDH3", "DDK3", "DDK6"], "DDH3", mono)[0] == "DDH3")
+        # --- relève d'un bulletin RTTY (nuit du 21 au 22/12 : dix bulletins abandonnés sur une seule fréquence)
+        item = RttyItem(now - _td(minutes=2), now + _td(minutes=8), 1, "MED", "Bulletin Méditerranée occidentale")
+        arb.active_pipeline, arb.current_item = "RTTY", item
+        arb.active_rtty_station = arb._rtty_station("DDK2")
+        r.actual_freq_khz = 4583.0
+        arb.rtty_segment = "WESTERN MEDITERRANEAN SEA FORECAST " * 3
+        text = arb.rtty_segment
+
+        def quick(sid, done, label=""):
+            st_ = arb._rtty_station(sid)
+            fake_qsy(st_["freq"])
+            arb.prop.update(sid, st_["freq"], "RTTY", 100 if sid == "DDH7" else 5, sid == "DDH7", "test", source="veille")
+            app.call_later(20, done)
+
+        arb.measure_quick = quick
+
+        class _St:
+            current_item = item
+            rtty_end_marker = False
+
+        why = "Plus de signal RTTY valide depuis 60 s : retour aux cartes"
+        LOG.clear()
+        arb.__dict__.pop("_rtty_relief", None)
+        arb._next_family_slot = lambda fam, n: now + _td(seconds=100)
+        near = arb.maybe_rtty_relief(_St, why, now, mono)
+        arb._next_family_slot = lambda fam, n: None
+        ended = arb.maybe_rtty_relief(_St, "Bulletin terminé (NNNN) : retour aux cartes", now, mono)
+        go = arb.maybe_rtty_relief(_St, why, now, mono)
+        wait(lambda: arb.veille_active, 10)
+        moved = float(r.actual_freq_khz)
+        tries = 1
+        while arb.maybe_rtty_relief(_St, why, now, mono) and tries < 9:
+            tries += 1
+            wait(lambda: arb.veille_active, 10)
+        check("Silence pendant un bulletin : sœurs mesurées, passage sur celle qui porte, texte déjà reçu gardé",
+              go and abs(moved - 7646.0) < 0.1 and arb.active_rtty_station["id"] == "DDH7" and arb.rtty_segment == text
+              and any("DDH7 porte" in x for x in LOG), f"{go} {moved} {LOG[-1][:160] if LOG else ''}")
+        check("Relève RTTY : trois essais au plus, rien si une carte arrive ou si le bulletin est terminé",
+              tries == 3 and not near and not ended, f"{tries} {near} {ended}")
+        # --- veille bloquée : libérée au bout de 2 min
+        arb.active_pipeline, arb.current_item = "WEFAX", None
+        arb.veille_active = app.carrier_scan_active = True
+        arb.scan_started_mono = time.monotonic() - 60
+        arb.evaluate_hybrid_schedule()
+        still = arb.veille_active
+        arb.scan_started_mono = time.monotonic() - 130
+        arb.manual_hold = True
+        arb.evaluate_hybrid_schedule()
+        check("Mesure bloquée par une erreur : automatisme libéré après 2 min (il restait arrêté)",
+              still and not arb.veille_active and not app.carrier_scan_active)
+    finally:
+        for name in ("_next_family_slot", "measure_quick", "PRECHART_LISTEN_S", "_fading_check_mono",
+                     "_stability_book", "_rtty_relief"):
+            arb.__dict__.pop(name, None)
+        r.__dict__.pop("set_wefax_frequency", None)
+        (r.port_open, r.handshake_ok, r.actual_freq_khz, app.audio_live_connected, app.carrier_scan_active,
+         app.connection_busy, app.current_snr_db, _sd.assess_scan_audio, _adv._CURRENT) = sr
+        arb.rtty_segment = ""
+        arb.prop.entries.clear()
+        arb.prop.entries.update(entries)
+        for name, v in saved.items():
+            setattr(arb, name, v)
+
+
 def test_v2330(app, root):
     print("2.33.0 — relève sur fading profond (sans effondrement)")
     import wefax_station.propagation.advisor as _adv
@@ -7378,8 +7531,11 @@ def test_v2330(app, root):
         LOG.clear()
         app._relief_probe, app._relief_last, app._relief_gen, app._relief_fade_last = None, -1e9, None, -1e9
         r.actual_freq_khz = 7880.0
-        t, started, k = 1000.0, None, 0
-        while t < 1000.0 + secs and not started:
+        # horloge d'essai partie de l'heure réelle : le vrai minuteur de la relève peut battre pendant pump() ; avec
+        # une origine à 1000 s, il croyait le QSY sans réponse depuis des heures et abandonnait l'essai (22/12)
+        t = base = time.monotonic()
+        started, k = None, 0
+        while t < base + secs and not started:
             app.current_snr_db = origin_pattern[k % len(origin_pattern)]
             started = app._sister_relief_tick(t) or started
             t += 2.0
@@ -7687,7 +7843,7 @@ def main():
             test_v2280,
             test_v2290,
             test_v2300,
-            test_v2310, test_v2312, test_v2330,
+            test_v2310, test_v2312, test_v2330, test_v2340,
             test_scan,
             test_ui,
         )

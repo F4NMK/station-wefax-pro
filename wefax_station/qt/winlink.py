@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from wefax_station.qt.textfit import roomy
 from wefax_station.qt.dialogs import TextDialog, button, note
 
 LEVEL_COLORS = {"OK": "#34d399", "INFO": "#93c5fd", "ATTENTION": "#fbbf24", "BLOQUANT": "#f87171"}
@@ -90,7 +91,7 @@ class WinlinkDialog(QDialog):
         row.addWidget(self.k_free)
         row.addStretch(1)
         v.addLayout(row)
-        self.table = QTableWidget(0, 6)
+        self.table = roomy(QTableWidget(0, 6))
         self.table.setHorizontalHeaderLabels(["Passerelle", "Affichage du poste", "Bande", "Distance · azimut", "Liaison prévue", "Mode"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)

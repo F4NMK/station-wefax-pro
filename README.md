@@ -51,7 +51,7 @@ s'ouvre sans Internet. Aide intégrée : touche F1. Historique des versions : `C
 | Réglages › Radio | liaison CAT (auto), entrée audio du poste ; option **second récepteur SDR** |
 | Réglages › Opérateur | indicatif, profil ADRASEC, logo, observations, **vigilance officielle**, **station météo** |
 | Réglages › Plan de réception | position, **secteur à couvrir** (départements, zone tracée, GeoJSON), bulletins à recevoir, **veille APRS** |
-| Winlink › Assistant | passerelle, connexion VARA HF (réglée par vous), demande GRIB Saildocs (case « terre ») |
+| Bulletins › Assistant Winlink | passerelle, connexion VARA HF (réglée par vous), demande GRIB Saildocs (case « terre ») |
 
 ## 4. Options
 

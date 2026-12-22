@@ -7,7 +7,7 @@ police, puis passe sur deux lignes si la case est assez haute, et à défaut abr
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QFontMetricsF
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QLabel, QStyledItemDelegate
 
 MIN_SCALE = 0.75  # la police n'est jamais réduite de plus d'un quart
 MIN_PT = 7.0
@@ -109,3 +109,21 @@ class ElidedLabel(QLabel):
         super().changeEvent(event)
         if event.type() in (event.Type.FontChange, event.Type.StyleChange):
             self._elide()
+
+
+class RoomyDelegate(QStyledItemDelegate):
+    """2.34.0 — largeur de cellule avec une marge. Sur un écran à 125 %, l'ajustement automatique des colonnes tombait
+    quelques pixels trop court : « compl… », « 1388… », « Carte … » dans l'historique, les stations et les réceptions."""
+
+    EXTRA = 16
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        size.setWidth(size.width() + self.EXTRA)
+        return size
+
+
+def roomy(table):
+    """Pose le délégué sur un tableau et rend le tableau."""
+    table.setItemDelegate(RoomyDelegate(table))
+    return table

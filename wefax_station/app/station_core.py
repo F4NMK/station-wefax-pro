@@ -959,7 +959,9 @@ class StationCoreMixin:
                 TEXT_MUTED,
             ),
         ]
-        for title, rel in (("Qualité WEFAX", rel_wf), ("Qualité RTTY", rel_rt)):
+        # 2.34.0 — une seule ligne de qualité (celle du mode en cours) ; la place libérée montre le test de fading
+        rtty = bool(getattr(getattr(self, "hybrid_arbiter", None), "active_pipeline", "WEFAX") == "RTTY")
+        for title, rel in ((("Qualité RTTY", rel_rt),) if rtty else (("Qualité WEFAX", rel_wf),)):
             if rel is not None:
                 pct = max(0, min(100, int(rel["score_pct"])))
                 rows.append(
@@ -973,7 +975,25 @@ class StationCoreMixin:
                 )
             else:
                 rows.append((title, 0, "n/d", "#a3e635", "#fde68a"))
+        s = self._stability_summary()
+        if s is None:
+            rows.append(("Stabilité", 0, "—", "#22c55e", TEXT_MUTED))
+        else:
+            color = "#22c55e" if s["share"] >= 0.6 else ("#f59e0b" if s["share"] >= 0.35 else "#ef4444")
+            rows.append(("Stabilité", s["share"], f"{s['share'] * 100:.0f} % · creux {s['low'] * 100:.0f} %", color,
+                         TEXT_MUTED))
         return rows
+
+    def _stability_summary(self):
+        """Test de fading de la fréquence de cartes écoutée (5 dernières minutes), ou None."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is None or arb.active_pipeline != "WEFAX":
+            return None
+        try:
+            return arb.stability.summary(self.radio.active_station_id, None, 300.0)
+        except Exception as _exc:
+            note_swallowed("app.station_core:stability", _exc)
+            return None
 
     def spectrum_state(self):
         """Spectre BF affiché : mode, fréquences et niveaux (dB), repères [(Hz, libellé, couleur)], titre."""
