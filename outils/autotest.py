@@ -7424,6 +7424,10 @@ def test_v2340(app, root):
         arb._next_family_slot = lambda fam, n: now + _td(minutes=2)
         too_close = arb.maybe_fading_check(now, mono=mono)
         arb._next_family_slot = lambda fam, n: now + _td(minutes=20)
+        # 2.34.1 — carte de 11:23 le 22/12 : test lancé 14 s après son heure
+        arb._next_family_slot = lambda fam, n: now - _td(seconds=14) if n < now - _td(seconds=14) else now + _td(minutes=12)
+        just_begun = arb.maybe_fading_check(now, mono=mono)
+        arb._next_family_slot = lambda fam, n: now + _td(minutes=20)
         arb.operator_choice = {"station": "DDH3"}
         by_hand = arb.maybe_fading_check(now, mono=mono)
         arb.operator_choice = None
@@ -7436,8 +7440,8 @@ def test_v2340(app, root):
         check("Fréquence rayée par le fading en attente de carte : test des sœurs, passage sur la plus stable",
               not nothing and not steady and launched and not again and abs(r.actual_freq_khz - 7880.0) < 0.1
               and "DDK3 retenu" in line and any("🌊" in x for x in LOG), f"{launched} {r.actual_freq_khz} {line[:200]}")
-        check("Test de fading : jamais à moins de 5 min d'une carte, jamais contre un choix opérateur",
-              not too_close and not by_hand)
+        check("Test de fading : jamais à moins de 5 min d'une carte ni dans les 3 min après son heure, jamais contre un "
+              "choix opérateur", not too_close and not just_begun and not by_hand)
         # --- toutes les fréquences muettes : on ne bouge pas
         arb.__dict__.pop("_stability_book", None)
         for sid, v in (("DDH3", 0.5), ("DDK3", 1.5), ("DDK6", 0.0)):

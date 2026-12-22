@@ -14,6 +14,7 @@ comportement (autotest inchangé). Elles lisent l'arbitre (self.prop, self.app, 
 
 
 import time
+from datetime import timedelta
 
 from wefax_station.core.errors import note_swallowed
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
@@ -228,6 +229,7 @@ class FrequencyChoiceMixin:
     FADING_CHECK_SHARE = 0.60  # en attente : part utile des 5 dernières minutes qui déclenche un contrôle
     FADING_CHECK_MIN_S = 150.0  # durée de mesure exigée
     FADING_CHECK_EVERY_S = 480.0
+    FADING_CHECK_AFTER_S = 180.0  # ni dans les 3 min qui suivent l'heure d'une carte (2.34.1)
     FADING_CHECK_CLEAR_S = 300.0  # jamais à moins de 5 min d'une carte (la comparaison avant carte s'en charge)
 
     @property
@@ -339,6 +341,11 @@ class FrequencyChoiceMixin:
         fam = next(x["family"] for x in WEFAX_STATIONS if x["id"] == ids[0])
         nxt = self._next_family_slot(fam, now)
         if nxt is None or not self.FADING_CHECK_CLEAR_S <= (nxt - now).total_seconds() <= 3600.0:
+            return False
+        # 2.34.1 — ni dans les 3 min qui suivent l'heure d'une carte : son START peut arriver d'un instant à l'autre. Le
+        # 22/12 à 11:23:14, test lancé 14 s après l'heure de la carte de 11:23
+        begun = self._next_family_slot(fam, now - timedelta(seconds=self.FADING_CHECK_AFTER_S))
+        if begun is not None and begun <= now:
             return False
         self._fading_check_mono = mono
         self.app.log_event(

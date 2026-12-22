@@ -1,3 +1,11 @@
+# Version 2.34.1 (22/12/2026) — pas de test de fading juste après l'heure d'une carte
+
+Première demi-heure de la 2.34.0 chez F4NMK (installée seule à 11:02 UTC, entre deux cartes).
+
+- **Test de fading vu en service.** 11:23 : DDK6 (13 882 kHz) avait 37 % de creux depuis 5 min → DDK6 64 % utile, DDK3 53 %, DDH3 12 % : DDK6 gardé. 11:30, avant la carte de 11:35 : 67 %, 48 % et 12 %, DDK6 gardé.
+- **Corrigé :** le test de 11:23 est parti à 11:23:14, 14 s après l'heure d'une carte DWD ; son START aurait pu tomber pendant les écoutes. Le test attend désormais que 3 min soient passées depuis l'heure de la carte.
+- Autotest : test_v2340 complété.
+
 # Version 2.34.0 (22/12/2026) — test de fading, bulletins RTTY relevés par une fréquence sœur, écrans et réglages allégés
 
 Audit complet demandé par F4NMK le 22/12 (« vois si possibilité de simplifier… », « peut-être rajouter un test de fading pour déterminer la meilleure fréquence »), sur ses journaux du 19 au 22/12.
