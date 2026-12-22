@@ -4960,8 +4960,15 @@ def test_2190(app, root):
           after_scan and by_operator, f"après scan sans pause={after_scan} · réglage manuel détecté={by_operator}")
     stations = [arb._rtty_station(i) for i in ("DDK2", "DDH7", "DDK9")]
     if all(stations):
-        night = arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=23))
-        day = arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=12))
+        import wefax_station.propagation.advisor as _adv0
+
+        real_cur = _adv0.current
+        _adv0.current = lambda: None  # règle jour / nuit seule : avec Internet, la prévision du jour choisissait DDH7
+        try:
+            night = arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=23))
+            day = arb._weak_program_pick(["DDK2", "DDH7", "DDK9"], now=now.replace(hour=12))
+        finally:
+            _adv0.current = real_cur
         check("Mesures toutes faibles : la nuit la fréquence la plus basse (DDK2), le jour la plus haute (DDK9)",
               night == "DDK2" and day == "DDK9", f"nuit {night} · jour {day}")
         import wefax_station.propagation.advisor as _adv
