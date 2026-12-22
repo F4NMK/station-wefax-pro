@@ -57,7 +57,8 @@ s'ouvre sans Internet. Aide intégrée : touche F1. Historique des versions : `C
 
 * **Veille APRS en VHF** (144,800 MHz) : stations météo à terre, pendant les silences du programme WEFAX.
   Seulement si le poste reçoit HF et VHF (IC-705, IC-7100, FT-991A, FT-817/818…) et qu'une antenne VHF y est
-  déclarée ; essai de réception de 10 min dans le menu Réception.
+  déclarée ; essai de réception de 10 min dans le menu Réception. Les messages APRS entendus sont affichés
+  (Bulletins › « Messages APRS reçus… ») ; en envoyer demande un autre logiciel : aide F1 › « Messages APRS ».
 * **Second récepteur SDR** (SDR++, SDR#, GQRX, sortie vers un câble audio virtuel, commande rigctl facultative) :
   deuxième copie de chaque carte sur une fréquence sœur, fusionnée avec celle du poste, ou veille APRS continue.
 * **Essai du réducteur de bruit** du poste (A/B, 2 min, entre deux cartes) et conseils pour la réception de nuit

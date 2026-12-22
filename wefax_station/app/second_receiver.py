@@ -78,6 +78,8 @@ class SecondReceiverMixin:
             def on_block(y, dem=dem):
                 for fr in dem.process(y):
                     counter[0] += 1
+                    # fil audio du SDR : le message est traité dans le fil de l'interface
+                    self.run_on_ui_thread(lambda f=fr: self.aprs_take_message(f, via="SDR"))
                     rep = parse_weather(fr)
                     if rep:
                         rep["heard_utc"] = datetime.now(timezone.utc)

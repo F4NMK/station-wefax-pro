@@ -582,6 +582,78 @@ def test_yaesu(app, root):
         C.serial.Serial, C.serial.tools.list_ports.comports = saved
 
 
+def test_v2370(app, root):
+    print("2.37.0 — messages APRS lus (réception seule) : pour l'opérateur, bulletins, passerelles, répétitions, accents")
+    from wefax_station.aprs.ax25 import encode_frame, frame_to_raw_bits
+    from wefax_station.aprs.messages import parse_message
+    from wefax_station.sim.signals import fm_from_frequency
+    from wefax_station.ui.help_content import HELP_TOPICS_25
+
+    def pm(info, source="F4AAA-7"):
+        return parse_message({"source": source, "info": info}) or {}
+
+    m1, m2 = pm(":F4XYZ-9  :Rendez-vous au PC{12"), pm("}F1ABC-7>APRS,TCPIP,F5ZZZ-10*::F4XYZ    :Bonjour{A3", "F5ZZZ-10")
+    ack, bul = pm(":F4XYZ    :ack12"), pm(":BLN1     :Exercice à 18 h {test")
+    check("Message APRS : destinataire, texte et numéro ; passerelle, accusé, bulletin et réglages de télémesure reconnus",
+          (m1.get("to"), m1.get("text"), m1.get("number")) == ("F4XYZ-9", "Rendez-vous au PC", "12")
+          and (m2.get("source"), m2.get("gateway"), m2.get("text")) == ("F1ABC-7", "F5ZZZ-10", "Bonjour")
+          and (ack.get("kind"), ack.get("number")) == ("accusé", "12")
+          and (bul.get("kind"), bul.get("text")) == ("bulletin", "Exercice à 18 h {test")
+          and pm(":F4AAA-7  :PARM.Vbat").get("kind") == "télémesure", str((m1, m2, ack, bul)))
+    check("Trames qui ne sont pas des messages : ignorées sans erreur",
+          not any(pm(s) for s in ("", ":", ":court", "!4334.50N/00702.10E>x", ":         :sans destinataire", "}abc", "}A>B:")))
+
+    r, fs = app.radio, int(app.audio_fs or 48000)
+
+    def burst(source, info):
+        raw = np.asarray(frame_to_raw_bits(encode_frame(source, "APRS", info, ("WIDE1-1", "WIDE2-1"))))
+        spb = fs / 1200.0
+        idx = np.minimum((np.arange(int(len(raw) * spb)) / spb).astype(int), len(raw) - 1)
+        return np.concatenate([np.zeros(fs // 4), fm_from_frequency(np.where(raw[idx] == 1, 1200.0, 2200.0), fs)])
+
+    call, saved_call = "F4XYZ", app.operator_callsign_var.get()
+    link = r.port_open, r.handshake_ok, r.protocol
+    f0, saved_set = float(r.actual_freq_khz), r.__dict__.get("set_wefax_frequency")
+    saved_msgs, sent = getattr(app, "aprs_messages", None), []
+    real_civ = r.__dict__.get("_civ_transaction")
+    r.set_wefax_frequency = lambda f, off=True: True
+    r._civ_transaction = lambda cmd, *a, **k: sent.append(list(cmd))
+    try:
+        app.operator_callsign_var.set(call)
+        r.port_open, r.handshake_ok, r.protocol = True, True, "ICOM CI-V"
+        app.aprs_messages = []
+        empty = app.aprs_messages_text()
+        LOG.clear()
+        app.aprs_session_start(1, reason="essai")
+        mine = burst("F4AAA-7", f":{call + '-7':<9}:Relève prévue à 18 h{{01")
+        app.aprs_feed(np.concatenate([mine, mine, burst("F1BBB", ":BLN1     :Réseau ouvert"),
+                                      burst("F1BBB", f":{call:<9}:ack01"), np.zeros(fs // 4)]))
+        counter, box, text = app.aprs_counter_text(), list(app.aprs_messages), app.aprs_messages_text()
+        app.aprs_session_end("essai")
+    finally:
+        for name, old in (("set_wefax_frequency", saved_set), ("_civ_transaction", real_civ)):
+            if old is None:
+                r.__dict__.pop(name, None)
+            else:
+                r.__dict__[name] = old
+        r.actual_freq_khz = f0
+        r.port_open, r.handshake_ok, r.protocol = link
+        app.operator_callsign_var.set(saved_call)
+        app.aprs_session_active = False
+        app.aprs_messages = saved_msgs or []
+    check("Séance APRS : message pour l'opérateur signalé avec ses accents, répétition et accusé écartés, bulletin gardé",
+          [(m["kind"], m["mine"]) for m in box] == [("message", True), ("bulletin", False)]
+          and box[0]["text"] == "Relève prévue à 18 h" and "messages : 2" in counter and "Aucun message" in empty
+          and "Relève prévue" in text and "aucun accusé" in text
+          and sum("message pour vous" in x for x in LOG) == 1, f"{box} {counter}")
+    check("Message reçu : aucun accusé envoyé, aucune commande d'émission au poste",
+          any(c[0] == 0x05 for c in sent) and not any(c[0] in (0x1C, 0x17) for c in sent), str(sent))
+    topic = HELP_TOPICS_25["aprs_messages"][1]
+    check("Aide « Messages APRS » : réglages du poste, station fermée, port B, remise à OFF",
+          all(w in topic for w in ("FM-D", "DATA MOD", "USB (B) RTS", "remettre « USB SEND » sur OFF", "Fermer Station WEFAX PRO",
+                                   "077 FM PKT PORT SELECT", "8001")) and "aprs_messages" in HELP_TOPICS_25["aprs"][1])
+
+
 def test_v2360(app, root):
     print("2.36.0 — relève : sœur muette écartée ou abandonnée vite ; P.AMP automatique : essais inutiles espacés")
     from wefax_station.core.stations import WEFAX_STATIONS
@@ -8074,6 +8146,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2370,
             test_v2360,
             test_plain_language,
             test_georef,

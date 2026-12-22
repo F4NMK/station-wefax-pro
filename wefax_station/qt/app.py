@@ -812,6 +812,7 @@ class StationWindow(QMainWindow):
         act(m, "desk", "Bulletin météo (12 prochaines heures, analyse, rédaction)", self.open_bulletin_desk, "Ctrl+B")
         act(m, "teleprinter", "Téléscripteur RTTY / NAVTEX (direct et bulletins reçus)", self.open_teleprinter)
         act(m, "report", st.report_label() + " (1 clic)", self.one_click_report)
+        act(m, "aprs_messages", "Messages APRS reçus…", st.aprs_messages_show)
         m.addSeparator()
         # 2.34.0 — l'ancien menu « Winlink » (deux entrées, dont une en double) est ici
         act(m, "wl_message", "Message Winlink du bulletin (texte + carte réduite)…", self.open_winlink_message)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Station WEFAX PRO 2.36.0 — Guide illustré / Illustrated guide</title>
+<title>Station WEFAX PRO 2.37.0 — Guide illustré / Illustrated guide</title>
 <style>
   :root { --ink:#16202c; --muted:#5b6878; --line:#d8dee6; --accent:#0e7490; --amber:#b45309; --bg:#f7f9fb; --warn:#fff7ed; --warnline:#fdba74; --ok:#ecfdf5; --okline:#6ee7b7; }
   * { box-sizing:border-box; }
@@ -55,7 +55,7 @@
 </head>
 <body class="fr">
 <header class="top">
-  <div class="brand">Station WEFAX PRO <small>2.36.0</small></div>
+  <div class="brand">Station WEFAX PRO <small>2.37.0</small></div>
   <div class="lang">
     <button type="button" data-set="fr" aria-pressed="true">Français</button>
     <button type="button" data-set="en" aria-pressed="false">English</button>
@@ -67,7 +67,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.36.0, décembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.37.0, décembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -112,8 +112,8 @@
 <h2 id="fr-installation">3. Installation et premier démarrage</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64 bits)</b> pour Windows, puis dans une invite de commandes :<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.36.0</code>.</li>
-  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.36.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
+  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.37.0</code>.</li>
+  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.37.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
   <li><b>Poste allumé et relié</b>, cliquez sur <b>Démarrer en auto</b> : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, secteur, profil ADRASEC éventuel.</li>
 </ol>
@@ -244,6 +244,18 @@
 <h2 id="fr-options">9. Options : veille APRS en VHF, second récepteur SDR</h2>
 <h3>Veille APRS (stations météo à terre, 144,800 MHz)</h3>
 <p>Seulement si le <b>poste reçoit la HF et la VHF</b> (IC-705, IC-7100, IC-9100, FT-991A, FT-817/818…) <b>et</b> si vous déclarez une <b>antenne VHF</b> sur ce poste (duplexeur, antenne bibande). Un IC-7300 (HF seule) ou un IC-9700 (VHF seule) ne peut pas faire cette veille. Faites d'abord l'<b>essai de réception de 10 min</b> (menu <i>Réception</i>). Le poste passe en FM quand aucune carte ni aucun bulletin n'est attendu avant 35 min, puis revient sur sa fréquence HF ; une carte en cours n'est jamais interrompue.</p>
+<h3>Messages APRS : recevoir et envoyer</h3>
+<p><b>Recevoir</b> : pendant une veille ou un essai APRS, les messages et bulletins sont gardés dans <i>Bulletins › Messages APRS reçus</i> ; ceux adressés à votre indicatif sont signalés. La station n'envoie <b>aucun accusé</b> : elle n'émet jamais.</p>
+<p><b>Envoyer</b> demande un modem logiciel (Dire Wolf) et un logiciel de messages (APRSIS32, YAAC, PinPoint APRS), <b>cette station fermée</b> : même port CAT, même carte son.</p>
+<table>
+<tr><th>Réglage</th><th>IC-705</th><th>FT-991A</th></tr>
+<tr><td>Fréquence et mode</td><td>144,800 MHz, FM-D</td><td>144,800 MHz, DATA-FM</td></tr>
+<tr><td>Entrée de modulation</td><td>MOD Input › DATA MOD = USB</td><td>077 FM PKT PORT SELECT = USB</td></tr>
+<tr><td>Commande d'émission</td><td>USB SEND/Keying › USB SEND = USB (B) RTS</td><td>076 FM PKT PTT SELECT = RTS, port COM « Standard »</td></tr>
+<tr><td>Débit</td><td>réglé par Dire Wolf (1 200 bauds)</td><td>079 FM PKT MODE = 1200</td></tr>
+<tr><td>Après usage</td><td>USB SEND = OFF</td><td>ne laisser aucun logiciel sur le port « Standard »</td></tr>
+</table>
+<p>Dire Wolf (<code>direwolf.conf</code>) : <code>ADEVICE USB</code>, <code>CHANNEL 0</code>, <code>MYCALL F4XYZ</code>, <code>MODEM 1200</code>, <code>PTT COM6 RTS</code> (port B du poste). Le logiciel de messages s'y relie en KISS sur TCP, 127.0.0.1 port 8001. Message : indicatif avec son SSID, 67 caractères au plus. Marche complète : aide F1 › « Messages APRS ». L'envoi n'a pas été essayé avec cette station.</p>
 <h3>Second récepteur SDR</h3>
 <p>Un SDR (RTL-SDR v3 en échantillonnage direct, Airspy HF+, SDRplay…) et son logiciel (SDR++, SDR#, GQRX) envoient leur audio vers un câble virtuel (VB-CABLE). <i>Réglages › Radio › Second récepteur</i> : entrée audio du câble, commande rigctl (SDR++ « Rigctl Server », port 4532 ; GQRX « Remote control », port 7356) ou fréquence réglée à la main. Rôle <b>sœur</b> : une autre fréquence de la même station pendant chaque carte, copie fusionnée avec celle du poste. Rôle <b>APRS</b> : veille VHF continue sans déplacer le poste.</p>
 <h3>Mise à jour, contrôle, lisibilité</h3>
@@ -267,7 +279,7 @@
 <!-- ============================================================== ENGLISH -->
 <section data-lang="en">
 <h1>Illustrated guide</h1>
-<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.36.0, December 2026.</p>
+<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.37.0, December 2026.</p>
 
 <nav class="toc">
   <a href="#en-presentation">1. What the software does</a>
@@ -312,8 +324,8 @@
 <h2 id="en-installation">3. Installation and first start</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64-bit)</b> for Windows, then in a command prompt:<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.36.0</code>.</li>
-  <li><b>Start</b> with <code>lancer_station_wefax_2.36.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
+  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.37.0</code>.</li>
+  <li><b>Start</b> with <code>lancer_station_wefax_2.37.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
   <li>With the <b>radio on and connected</b>, click <b>Démarrer en auto</b> (auto start): CAT link, audio input, reception settings, best-frequency search.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, area, ADRASEC profile if relevant.</li>
 </ol>
@@ -432,6 +444,17 @@
 
 <h2 id="en-options">9. Options: VHF APRS watch, second SDR receiver</h2>
 <p><b>APRS watch</b> (144.800 MHz): only if the <b>radio receives both HF and VHF</b> (IC-705, IC-7100, IC-9100, FT-991A, FT-817/818…) <b>and</b> a <b>VHF antenna</b> is declared on it (duplexer, dual-band antenna). Run the 10-minute <b>reception test</b> first (menu <i>Réception</i>). The radio switches to FM when no chart or bulletin is due within 35 min and returns to its HF frequency; a chart in progress is never interrupted.</p>
+<p><b>APRS messages, receiving</b>: during an APRS watch or test, messages and bulletins are kept in <i>Bulletins › Messages APRS reçus</i>; those sent to your callsign are flagged. The station sends <b>no acknowledgement</b>: it never transmits.</p>
+<p><b>APRS messages, sending</b> needs a software modem (Dire Wolf) and a messaging program (APRSIS32, YAAC, PinPoint APRS), with <b>this station closed</b>: same CAT port, same sound card.</p>
+<table>
+<tr><th>Setting</th><th>IC-705</th><th>FT-991A</th></tr>
+<tr><td>Frequency and mode</td><td>144.800 MHz (Europe), FM-D</td><td>144.800 MHz (Europe), DATA-FM</td></tr>
+<tr><td>Modulation input</td><td>MOD Input › DATA MOD = USB</td><td>077 FM PKT PORT SELECT = USB</td></tr>
+<tr><td>Transmit control</td><td>USB SEND/Keying › USB SEND = USB (B) RTS</td><td>076 FM PKT PTT SELECT = RTS, "Standard" COM port</td></tr>
+<tr><td>Speed</td><td>set by Dire Wolf (1200 baud)</td><td>079 FM PKT MODE = 1200</td></tr>
+<tr><td>Afterwards</td><td>USB SEND = OFF</td><td>leave no program on the "Standard" port</td></tr>
+</table>
+<p>Dire Wolf (<code>direwolf.conf</code>): <code>ADEVICE USB</code>, <code>CHANNEL 0</code>, <code>MYCALL F4XYZ</code>, <code>MODEM 1200</code>, <code>PTT COM6 RTS</code> (the radio's port B). The messaging program connects to it with KISS over TCP, 127.0.0.1 port 8001. Message: callsign with its SSID, 67 characters at most. Sending has not been tried with this station.</p>
 <p><b>Second SDR receiver</b>: an SDR and its software (SDR++, SDR#, GQRX) sending audio to a virtual cable (VB-CABLE). <i>Réglages › Radio › Second récepteur</i>: cable input, rigctl control (SDR++ "Rigctl Server", port 4532; GQRX "Remote control", port 7356) or a manually tuned frequency. <b>Sister</b> role: another frequency of the same station during each chart, merged with the radio's copy. <b>APRS</b> role: continuous VHF watch without moving the radio.</p>
 <p><b>Update, checks, readability</b>: <i>Aide › Mettre à jour le logiciel</i> waits for the end of the chart, updates (git clone installation, Git installed) and restarts by itself; every release is tested on GitHub. Chart history shows <b>reliable pixels</b> and a <b>readability index</b> that your opinions (👍 / ≈ / 👎) calibrate. <i>Réception › Essai du réducteur de bruit</i>: 2-minute A/B test between two charts.</p>
 
@@ -450,7 +473,7 @@
 </section>
 
 <footer>
-  Station WEFAX PRO 2.36.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.36.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.36.0; the illustrated bulletin uses demonstration data.
+  Station WEFAX PRO 2.37.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.37.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.37.0; the illustrated bulletin uses demonstration data.
 </footer>
 </main>
 <script>

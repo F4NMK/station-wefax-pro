@@ -1,3 +1,13 @@
+# Version 2.37.0 (22/12/2026) — messages APRS reçus, aide pour en envoyer
+
+Demande de F4NMK (« vérifier le fonctionnement de l'APRS » et compléter l'aide pour recevoir et envoyer des messages).
+
+- **Messages APRS lus.** Ils étaient décodés puis perdus : seule la nature de la trame allait au journal. Messages et bulletins (BLN…) sont maintenant gardés dans Bulletins › « Messages APRS reçus… » et notés au journal ; ceux adressés à l'indicatif de l'opérateur sont signalés. Un message répété ou relayé n'apparaît qu'une fois par demi-heure ; un message remis sur l'air par une passerelle porte le nom de son vrai expéditeur. Valable aussi avec le second récepteur SDR.
+- **Toujours aucune émission** : pas d'accusé de réception, l'expéditeur peut donc répéter son message. C'est dit dans la fenêtre et dans l'aide.
+- **Aide F1 « Messages APRS »** et guide français / anglais : réglages de l'IC-705 (FM-D, DATA MOD, USB SEND sur le port B) et du FT-991A, Dire Wolf, logiciel de messages, règles d'usage.
+- Accents des messages et commentaires APRS lus (UTF-8, sinon Latin-1).
+- Autotest : test_v2370 ; règle jour / nuit RTTY vérifiée sans dépendre de la prévision du jour. Vérifié sur signaux simulés ; aucune réception APRS réelle n'est encore constatée.
+
 # Version 2.36.0 (22/12/2026) — moins de lignes perdues, préampli automatique plus calme
 
 Journaux de F4NMK relus du 12 au 22/12.

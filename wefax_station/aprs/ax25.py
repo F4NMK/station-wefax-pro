@@ -44,10 +44,11 @@ def parse_frame(frame):
     control, pid = body[i], body[i + 1]
     if control != 0x03 or pid != 0xF0:  # trame UI, sans couche 3 : le format APRS
         return None
+    raw = bytes(body[i + 2:])
     try:
-        info = bytes(body[i + 2:]).decode("ascii", errors="replace")
-    except Exception:
-        return None
+        info = raw.decode("utf-8")  # 2.37.0 — accents des messages et commentaires (avant : perdus)
+    except UnicodeDecodeError:
+        info = raw.decode("latin-1")
     return {
         "destination": _address(addrs[0]),
         "source": _address(addrs[1]),
@@ -120,7 +121,7 @@ def encode_frame(source, destination, info, path=()):
     body = []
     for k, c in enumerate(calls):
         body += addr(c, k == len(calls) - 1)
-    body += [0x03, 0xF0] + list(info.encode("ascii"))
+    body += [0x03, 0xF0] + list(info.encode("utf-8"))
     fcs = crc16_x25(body)
     return bytes(body + [fcs & 0xFF, fcs >> 8])
 

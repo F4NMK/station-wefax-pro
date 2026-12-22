@@ -33,6 +33,8 @@ APRS_TEST_MIN = 10
 APRS_MARGIN_MIN = 15
 APRS_COOLDOWN_MIN = 40
 APRS_KEEP_H = 6
+APRS_MESSAGES_MAX = 50  # messages gardés en mémoire (tous sont aussi dans le journal)
+APRS_REPEAT_MIN = 30  # même message répété ou relayé dans ce délai : une seule fois
 APRS_TICK_MS = 60000
 
 
@@ -45,7 +47,7 @@ def aprs_kind(info):
         return "station météo"
     return {"!": "position", "=": "position", "/": "position", "@": "position", ">": "état", ":": "message",
             ";": "objet", ")": "objet", "`": "position Mic-E", "'": "position Mic-E", "T": "télémesure",
-            "<": "capacités"}.get(c, "autre")
+            "<": "capacités", "}": "trame relayée par une passerelle"}.get(c, "autre")
 
 
 class AprsWatchMixin:
@@ -184,6 +186,7 @@ class AprsWatchMixin:
         self._aprs_frames = 0
         self._aprs_session_wx = []
         self._aprs_heard, self._aprs_last = set(), None
+        self._aprs_start_utc = datetime.now(timezone.utc)
         self._aprs_until_mono = time.monotonic() + minutes * 60.0
         self._aprs_is_test = bool(test)
         self.aprs_session_active = True
@@ -225,10 +228,62 @@ class AprsWatchMixin:
                 heard.add(src)
                 info = (fr.get("info") if isinstance(fr, dict) else str(fr)) or ""
                 self.log_event(f"📡 APRS : {src} entendu ({'station météo' if rep else aprs_kind(info)}).")
+            self.aprs_take_message(fr)
             if rep:
                 rep["heard_utc"] = datetime.now(timezone.utc)
                 self._aprs_session_wx.append(rep)
                 self.__dict__.setdefault("aprs_obs", []).append(rep)
+
+    # ------------------------------------------------------------------ messages (2.37.0, lecture seule)
+    def aprs_take_message(self, frame, via=""):
+        """Message ou bulletin APRS reçu : journal, liste « Messages APRS reçus ». Rend le message, ou None.
+
+        Aucun accusé de réception n'est renvoyé : le logiciel n'émet jamais."""
+        from wefax_station.aprs.messages import base_call, parse_message
+
+        msg = parse_message(frame) if isinstance(frame, dict) else None
+        if msg is None or msg["kind"] not in ("message", "bulletin"):
+            return None
+        now = datetime.now(timezone.utc)
+        box = self.__dict__.setdefault("aprs_messages", [])
+        key = (msg["source"], msg["to"], msg["text"], msg["number"])
+        for old in box:
+            if old["key"] == key and now - old["heard_utc"] < timedelta(minutes=APRS_REPEAT_MIN):
+                return None  # répétition de l'expéditeur ou copie d'un relais
+        try:
+            me = base_call(self.operator_callsign_var.get())
+        except Exception as exc:
+            note_swallowed("app.aprs_watch:callsign", exc)
+            me = ""
+        msg.update(key=key, heard_utc=now, via=via, mine=bool(me) and base_call(msg["to"]) == me)
+        box.append(msg)
+        del box[:-APRS_MESSAGES_MAX]
+        head = "✉️ APRS, message pour vous" if msg["mine"] else (
+            "📡 APRS, bulletin" if msg["kind"] == "bulletin" else "📡 APRS, message")
+        self.log_event(f"{head} : {msg['source']} → {msg['to']} : {msg['text']}")
+        if msg["mine"]:
+            try:
+                self.show_status(f"✉️ Message APRS de {msg['source']} : {msg['text']}")
+            except Exception as exc:
+                note_swallowed("app.aprs_watch:message_status", exc)
+        return msg
+
+    def aprs_messages_text(self):
+        """Texte de la fenêtre « Messages APRS reçus », du plus récent au plus ancien."""
+        box = list(getattr(self, "aprs_messages", []) or [])
+        if not box:
+            return ("Aucun message APRS reçu depuis le démarrage.\n\nLa station lit les messages pendant une veille APRS, "
+                    "l'essai de réception (menu Réception › Essais) ou avec un second récepteur SDR en veille APRS.")
+        lines = []
+        for m in reversed(box):
+            star = "✉️ " if m["mine"] else ""
+            relay = f" (par la passerelle {m['gateway']})" if m["gateway"] else ""
+            lines.append(f"{star}{m['heard_utc']:%d/%m %H:%M} UTC  {m['source']} → {m['to']}{relay}\n    {m['text']}")
+        return "\n".join(lines) + ("\n\nRéception seule : aucun accusé n'est envoyé, l'expéditeur peut donc répéter son "
+                                   "message. Répondre : aide F1 › « Messages APRS ».")
+
+    def aprs_messages_show(self):
+        self.notify_info("Messages APRS reçus", self.aprs_messages_text())
 
     def aprs_counter_text(self):
         """2.31.2 — bandeau de réception pendant la veille : ce qui est attendu et ce qui a été reçu."""
@@ -238,8 +293,10 @@ class AprsWatchMixin:
         last = getattr(self, "_aprs_last", None)
         tail = (f" | dernière : {last[0]} à {last[1]:%H:%M:%S} UTC" if last else
                 " | aucune trame encore (salves de ≈ 1 s, toutes les quelques minutes par station)")
+        start = getattr(self, "_aprs_start_utc", None)
+        nm = sum(1 for m in getattr(self, "aprs_messages", []) if start is not None and m["heard_utc"] >= start)
         return (f"📡 VEILLE APRS {float(self.radio.actual_freq_khz) / 1000.0:.3f} MHz FM | trames : {n} | stations "
-                f"météo : {wx} | retour en HF dans {left:.0f} min{tail}")
+                f"météo : {wx} | messages : {nm} | retour en HF dans {left:.0f} min{tail}")
 
     def aprs_session_end(self, why=""):
         if not getattr(self, "aprs_session_active", False):
