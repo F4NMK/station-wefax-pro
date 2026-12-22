@@ -169,11 +169,12 @@
 <figure>{{svg:yaesu_fr}}<figcaption>Postes récents : un câble USB (CAT + audio). FT-817/818/857/897 : câble CAT et interface audio séparée.</figcaption></figure>
 <table>
 <tr><th>Modèles</th><th>Liaison</th><th>Réglages à faire une fois sur le poste</th></tr>
-<tr><td>FT-991 / 991A, FT-891, FT-710, FTDX10, FTDX101D/MP</td><td>USB : port COM CAT (sur ces postes, le port « Enhanced » du pilote Silicon Labs — à vérifier dans le manuel) et carte son USB</td><td>Mode DATA (DATA-USB) avec audio vers l'USB, niveau de sortie USB vers le PC ≈ 50 %. Vitesse CAT : 38 400 bauds de préférence (le logiciel essaie aussi 4 800, 9 600, 19 200).</td></tr>
-<tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Câble CAT série + interface audio</td><td>Idem ; le nom exact du menu DATA dépend du modèle.</td></tr>
+<tr><td>FT-991 / 991A, FT-891, FT-710, FTDX10, FTDX101D/MP</td><td>USB : port COM CAT (sur ces postes, le port « Enhanced » du pilote Silicon Labs ; le port « Standard », réservé au PTT, n'est jamais ouvert) et carte son USB</td><td>Mode DATA (DATA-USB) avec audio vers l'USB, niveau de sortie USB vers le PC ≈ 50 %. Le logiciel ouvre le filtre à 3 000 Hz (500 Hz par défaut en DATA). Vitesse CAT : 38 400 bauds de préférence (le logiciel essaie aussi 4 800, 9 600, 19 200).</td></tr>
+<tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Câble CAT série + interface audio</td><td>Idem ; le nom exact du menu DATA dépend du modèle. <b>CAT RTS = DISABLE</b> si le poste ne répond pas. FT-450 : WIDTH à régler à la main au plus large.</td></tr>
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>Câble CAT (protocole à trames de 5 octets) + interface audio externe (le poste n'a pas de carte son)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
 <p>Le logiciel envoie seulement : fréquence, mode DATA-USB, AGC FAST, réducteur de bruit et notch coupés, préampli / atténuateur, lecture du S-mètre et de l'identifiant du poste. Depuis la 2.21.2, c'est une <b>liste blanche</b> : toute autre commande (émission, VOX, break-in, accord d'antenne, écriture de menu, écriture d'EEPROM sur FT-817) est refusée avant d'atteindre le poste.</p>
+<p><b>Premier contact avec votre poste (2.35.0)</b> : <i>Réglages › Diagnostics et fichiers › Essai du poste</i>. En 30 secondes, réception seule, il vérifie fréquences, mode, filtre, préampli, atténuateur, S-mètre et audio, puis écrit un rapport à envoyer à F4NMK si votre poste n'est pas un IC-705. Vos réglages de départ (fréquence, préampli, atténuateur) sont remis à la fin.</p>
 <p><b>Sans liaison CAT</b> (autre marque, récepteur SDR) : la réception reste possible en accordant le poste à la main en USB, 1,9 kHz sous la fréquence affichée ; les changements de fréquence automatiques sont alors impossibles.</p>
 
 <h2 id="fr-usage">6. Les fonctions, par ordre d'importance</h2>
@@ -364,11 +365,12 @@
 <figure>{{svg:yaesu_en}}<figcaption>Recent radios: one USB cable (CAT + audio). FT-817/818/857/897: CAT cable plus a separate audio interface.</figcaption></figure>
 <table>
 <tr><th>Models</th><th>Link</th><th>One-time settings on the radio</th></tr>
-<tr><td>FT-991 / 991A, FT-891, FT-710, FTDX10, FTDX101D/MP</td><td>USB: CAT COM port (on these radios, the "Enhanced" port of the Silicon Labs driver — check the manual) and USB sound card</td><td>DATA mode (DATA-USB) with audio to USB, USB output level to the PC ≈ 50 %. CAT speed: preferably 38 400 baud (the software also tries 4 800, 9 600, 19 200).</td></tr>
-<tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Serial CAT cable + audio interface</td><td>Same; the exact name of the DATA menu depends on the model.</td></tr>
+<tr><td>FT-991 / 991A, FT-891, FT-710, FTDX10, FTDX101D/MP</td><td>USB: CAT COM port (on these radios, the "Enhanced" port of the Silicon Labs driver ; the "Standard" port, used for PTT, is never opened) and USB sound card</td><td>DATA mode (DATA-USB) with audio to USB, USB output level to the PC ≈ 50 %. The software opens the filter to 3 000 Hz (500 Hz by default in DATA). CAT speed: preferably 38 400 baud (the software also tries 4 800, 9 600, 19 200).</td></tr>
+<tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Serial CAT cable + audio interface</td><td>Same; the exact name of the DATA menu depends on the model. <b>CAT RTS = DISABLE</b> if the radio does not answer. FT-450: set WIDTH by hand to the widest.</td></tr>
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>CAT cable (5-byte frame protocol) + external audio interface (no built-in sound card)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
 <p>The software only sends: frequency, DATA-USB mode, AGC FAST, noise reduction and notch off, preamp / attenuator, S-meter and radio ID reading. Since 2.21.2 this is an <b>allow-list</b>: any other command (transmit, VOX, break-in, tuner, menu write, FT-817 EEPROM write) is refused before reaching the radio.</p>
+<p><b>First contact with your radio (2.35.0)</b>: <i>Réglages › Diagnostics et fichiers › Essai du poste</i>. In 30 seconds, receive only, it checks frequencies, mode, filter, preamp, attenuator, S-meter and audio, then writes a report to send to F4NMK if your radio is not an IC-705. Your starting frequency, preamp and attenuator are restored at the end.</p>
 <p><b>Without CAT</b> (other brand, SDR receiver): reception still works by tuning the radio by hand in USB, 1.9 kHz below the displayed frequency; automatic frequency changes are then impossible.</p>
 
 <h2 id="en-usage">6. Features, by order of importance</h2>

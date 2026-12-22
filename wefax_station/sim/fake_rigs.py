@@ -163,6 +163,159 @@ class FakeIcom705:
                 self._reply([0xFB])
 
 
+# 2.35.0 — simulateurs plus stricts : chaque modèle refuse ce que le vrai refuse (« NG » ou « ?; »), pour ne plus
+# déclarer compatible un poste que le programme ne saurait pas commander. D'après les manuels CAT / CI-V et Hamlib.
+class FakeIcom(FakeIcom705):
+    """Icom quelconque : adresse, atténuateurs admis, nombre de préamplis, commandes absentes. Écho USB en option."""
+
+    MODELS = {  # nom : (adresse, vitesse, atténuateurs, préamplis, commandes refusées)
+        "IC-705": (0xA4, 19200, (0x20,), 2, ()),
+        "IC-7300": (0x94, 19200, (0x20,), 2, ()),
+        "IC-7300MK2": (0xB6, 115200, (0x20,), 2, ()),
+        "IC-7610": (0x98, 115200, tuple(int(str(x), 16) for x in range(3, 46, 3)), 2, ()),
+        "IC-7600": (0x7A, 19200, (0x06, 0x12, 0x18), 2, ((0x15, 0x07),)),
+        "IC-7100": (0x88, 19200, (0x12,), 2, ((0x15, 0x07),)),
+        "IC-9100": (0x7C, 19200, (0x20,), 2, ((0x15, 0x07),)),
+        "IC-7200": (0x76, 19200, (0x20,), 1, ((0x15, 0x07), (0x1A, 0x06))),
+    }
+
+    def __init__(self, model, echo=False):
+        self.addr_model = self.MODELS[model]
+        super().__init__(addr=self.addr_model[0], baud=self.addr_model[1], vfo_hz=14070000)
+        self.model, self.echo = model, echo
+        self.regs = {(0x16, 0x12): [2], (0x16, 0x22): [0], (0x16, 0x40): [1], (0x16, 0x41): [1], (0x16, 0x48): [0],
+                     (0x1A, 0x03): [0x14], (0x14, 0x07): [0, 0x90], (0x14, 0x08): [1, 0x28], (0x14, 0x01): [0, 0]}
+        self.fil = 2
+        self.menu_writes = []
+
+    def handle(self, data, baud):
+        if baud != self.baud:
+            return
+        for raw in bytes(data).split(b"\xfd"):
+            p = raw.find(b"\xfe\xfe")
+            if p < 0 or len(raw) < p + 5:
+                continue
+            f = list(raw[p + 2 :])
+            if self.echo:
+                self.out += raw[p:] + b"\xfd"
+            if f[0] not in (self.addr, 0):
+                continue
+            cmd = f[2:]
+            key = tuple(cmd[:2])
+            if key in self.addr_model[4]:
+                self._reply([0xFA])
+            elif key == (0x19, 0):
+                self._reply([0x19, 0, self.addr_model[0]])
+            elif f[0] == 0:
+                continue
+            elif cmd[0] == 0x27:
+                self._reply([0xFA])
+            elif key == (0x1A, 0x05):
+                if self.model == "IC-705" and len(cmd) == 4:
+                    self._reply(cmd + ([0x01, 0x28] if cmd[3] == 0x10 else [0]))
+                elif len(cmd) > 4:
+                    self.menu_writes.append(cmd)
+                    self._reply([0xFB])
+                else:
+                    self._reply([0xFA])
+            elif key in self.regs:
+                if len(cmd) == 2:
+                    self._reply(cmd + self.regs[key])
+                else:
+                    self.regs[key] = cmd[2:]
+                    self._reply([0xFB])
+            elif cmd[0] == 0x04:
+                self._reply([0x04, self.mode, self.fil])
+            elif cmd[0] == 0x06:
+                self.mode, self.fil = cmd[1], (cmd[2] if len(cmd) > 2 else self.fil)
+                self._reply([0xFB])
+            elif key == (0x1A, 0x06):
+                if len(cmd) == 2:
+                    self._reply([0x1A, 0x06, self.data_mode, self.fil])
+                else:
+                    self.data_mode, self.fil = cmd[2], cmd[3]
+                    self._reply([0xFB])
+            elif cmd[0] == 0x11 and len(cmd) > 1 and cmd[1] and cmd[1] not in self.addr_model[2]:
+                self._reply([0xFA])
+            elif key == (0x16, 0x02) and len(cmd) > 2 and cmd[2] > self.addr_model[3]:
+                self._reply([0xFA])
+            else:
+                super().handle(bytes([0xFE, 0xFE] + f + [0xFD]), baud)
+
+
+class FakeYaesu(FakeYaesuAscii):
+    """Yaesu ASCII : nombre de chiffres de FA, format SH, préamplis, RTS exigé ou non ; « ?; » pour tout refus."""
+
+    MODELS = {  # nom : (identifiant, chiffres FA, début SH, chiffres après SH0, largeur attendue, préamplis)
+        "FT-991A": ("0670", 9, "SH0", 2, "17", 2),
+        "FT-891": ("0650", 9, "SH0", 3, "117", 1),
+        "FTDX10": ("0761", 9, "SH0", 3, "018", 2),
+        "FT-710": ("0800", 9, "SH0", 3, "018", 2),
+        "FTDX101D": ("0681", 9, "SH0", 3, "018", 2),
+        "FT-950": ("0310", 8, "SH0", 2, "13", 2),
+        "FTDX3000": ("0460", 8, "SH0", 2, "16", 2),
+        "FT-450": ("0241", 8, "SH0", 2, None, 1),
+    }
+
+    def __init__(self, model, baud=38400, needs_rts=False):
+        mid, self.digits, _sh, self.sh_len, self.sh_ok, self.pre = self.MODELS[model]
+        super().__init__(mid, baud)
+        self.model, self.needs_rts, self.rejected = model, needs_rts, []
+        self.width, self.narrow = "0" * self.sh_len, "1"
+
+    def handle(self, data, baud):
+        if baud != self.baud:
+            return
+        for cmd in data.decode("ascii", errors="ignore").split(";"):
+            if not cmd or not cmd.isalnum() or not cmd.isascii():
+                continue  # octets CI-V de la recherche automatique : ignorés
+            ok = True
+            if cmd.startswith("FA") and len(cmd) > 2:
+                ok = len(cmd) == 2 + self.digits
+                if ok:
+                    self.freq = int(cmd[2:])
+            elif cmd == "FA":
+                self.out += f"FA{self.freq:0{self.digits}d};".encode()
+            elif cmd.startswith("SH0"):
+                if len(cmd) == 3:
+                    self.out += f"SH0{self.width};".encode()
+                else:
+                    ok = len(cmd) == 3 + self.sh_len
+                    self.width = cmd[3:] if ok else self.width
+            elif cmd.startswith("NA0") and len(cmd) == 4:
+                self.narrow = cmd[3]
+            elif cmd.startswith("PA0") and len(cmd) == 4 and int(cmd[3]) > self.pre:
+                ok = False
+            elif cmd[:3] in self.state or cmd in ("ID", "SM0") or cmd[:2] in ("TX", "MX"):
+                super().handle((cmd + ";").encode(), baud)
+            else:
+                ok = False
+            if not ok:
+                self.rejected.append(cmd)
+                self.out += b"?;"
+
+
+class FakeYaesuLegacyAck(FakeYaesuLegacy):
+    """FT-817 : un octet d'accusé après chaque réglage, comme le vrai."""
+
+    def handle(self, data, baud):
+        super().handle(data, baud)
+        if baud == self.baud and len(data) == 5 and data[4] in (0x01, 0x07):
+            self.out += b"\x00"
+
+
+class FakePttPort:
+    """Port « Standard » d'un Yaesu : ne répond à rien ; RTS ou DTR levée = émission."""
+
+    ptt_lines = True
+
+    def __init__(self):
+        self.out, self.tx_seen, self.opened = bytearray(), False, 0
+
+    def handle(self, data, baud):
+        pass
+
+
 class FakeSerial:
     """Remplace serial.Serial : relie un port nommé à un poste simulé."""
 
@@ -177,7 +330,16 @@ class FakeSerial:
         self.rig = self.RIGS[port]
         self.baudrate = baudrate
         self.is_open = True
+        if hasattr(self.rig, "opened"):
+            self.rig.opened += 1
         self.dtr = self.rts = False
+
+    def __setattr__(self, name, value):
+        # 2.35.0 — ligne levée sur un poste réglé « émission par DTR / RTS » : vue comme une émission
+        object.__setattr__(self, name, value)
+        if name in ("dtr", "rts") and value and name in getattr(self.rig, "ptt_by", ("dtr", "rts") if getattr(
+                self.rig, "ptt_lines", False) else ()):
+            self.rig.tx_seen = True
 
     @property
     def in_waiting(self):
@@ -187,6 +349,10 @@ class FakeSerial:
         self.rig.out.clear()
 
     def write(self, data):
+        if getattr(self.rig, "needs_rts", False) and not self.rts:
+            return len(data)  # Yaesu, menu CAT RTS = ENABLE : muet tant que RTS est basse
+        if getattr(self.rig, "needs_dtr", False) and not self.dtr:
+            return len(data)
         self.rig.handle(bytes(data), self.baudrate)
         return len(data)
 

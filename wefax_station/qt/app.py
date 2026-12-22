@@ -841,6 +841,7 @@ class StationWindow(QMainWindow):
         m.addSeparator()
         files = m.addMenu("Diagnostics et fichiers")
         act(files, "diag", "Diagnostics", self.open_diagnostics)
+        act(files, "rig_check", "Essai du poste (30 s, réception seule)…", self.open_rig_check)
         act(files, "csv", "Ouvrir le journal (CSV)", lambda: st.open_path(st.csv_path))
         act(files, "archive_dir", "Ouvrir le dossier des archives", lambda: st.open_path(st.portable_ws.root_dir))
 
@@ -915,6 +916,30 @@ class StationWindow(QMainWindow):
                      ("Journal tournant", lambda: st.open_path(st.portable_ws.reception_day_dir() / "journaux")),
                      ("Recharger les horaires", st._reload_schedules)),
         ))
+
+    def open_rig_check(self):
+        """2.35.0 — essai complet du poste (radio/rig_check.py) et rapport à transmettre."""
+        from wefax_station.qt.dialogs import TextDialog
+        from wefax_station.radio.rig_check import RigCheck
+
+        st = self.station
+        box = {"check": RigCheck(st)}
+
+        def launch():
+            if not box["check"].running:
+                box["check"] = RigCheck(st)
+                box["check"].start()
+            dlg.refresh()
+
+        def folder():
+            path = box["check"].path
+            st.open_path(path.parent if path else st.portable_ws.reception_day_dir().parent.parent / "essais_poste")
+
+        dlg = self._dialog("rig_check", lambda: TextDialog(
+            "Essai du poste", lambda: box["check"].text(), self, size=(900, 460), refresh_ms=700,
+            buttons=(("🧪 Lancer l'essai", launch), ("📂 Dossier des rapports", folder)),
+        ))
+        return dlg
 
     def open_settings(self, tab="RADIO"):
         from wefax_station.qt.settings import SettingsDialog

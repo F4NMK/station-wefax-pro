@@ -12,6 +12,10 @@ Deux familles :
 
 Aucune commande d'émission n'est jamais envoyée (pas de TX, pas de PTT, pas de tuner).
 
+Lignes série (2.35.0) : DTR et RTS restent basses, car sur une interface réglée « émission par RTS / DTR » les lever
+ferait émettre. Seule exception : le port « Enhanced » (CAT) des Yaesu, où RTS n'est levée que si le poste ne répond
+pas (menu CAT RTS = ENABLE, réglage d'usine). Le port « Standard » (PTT, manipulation) n'est jamais ouvert.
+
 Réglages à faire une fois dans le menu du poste (non accessibles en CAT sur tous les modèles) :
 * FT-991A / FT-891 / FT-710 / FTDX10 / FTDX101 : « DATA MODE » = OTHERS (ou PSK selon le modèle) avec
   sortie audio vers USB ; niveau de sortie USB AF vers le PC ≈ 50 % ;
@@ -22,9 +26,13 @@ YAESU_MODELS = {
     "0241": "FT-450",
     "0244": "FT-450D",
     "0251": "FT-2000",
+    "0252": "FT-2000",
+    "0135": "FT-891",
     "0310": "FT-950",
     "0362": "FTDX5000",
     "0460": "FTDX3000",
+    "0462": "FTDX3000",
+    "0583": "FTDX1200",
     "0570": "FT-991",
     "0650": "FT-891",
     "0670": "FT-991A",
@@ -32,6 +40,27 @@ YAESU_MODELS = {
     "0682": "FTDX101MP",
     "0761": "FTDX10",
     "0800": "FT-710",
+    "0840": "FTX-1",
+}
+
+# 2.35.0 — largeur du filtre FI. En DATA, ces postes démarrent à 500 Hz (manuels FT-891 et FT-991A : « RTTY/DATA :
+# 500 Hz par défaut ») alors que le WEFAX occupe 1 450 à 2 350 Hz : sans cette commande, la carte est illisible.
+# Numéro de largeur la plus grande utile, par modèle (NA00 = filtre étroit coupé). Sources : manuels CAT FT-991A et
+# FTDX10, tables Hamlib pour les autres. Modèle absent (FT-450, FTX-1…) : rien n'est envoyé, la bande passante
+# mesurée sur le bruit avertit l'opérateur.
+YAESU_WIDTH = {
+    "FT-991": ("NA00;", "SH017;"),  # 3 000 Hz
+    "FT-991A": ("NA00;", "SH017;"),
+    "FT-891": ("NA00;", "SH0117;"),
+    "FTDX10": ("NA00;", "SH0018;"),
+    "FT-710": ("NA00;", "SH0018;"),
+    "FTDX101D": ("NA00;", "SH0018;"),
+    "FTDX101MP": ("NA00;", "SH0018;"),
+    "FT-950": ("NA00;", "SH013;"),  # 2 400 Hz, maximum en DATA
+    "FT-2000": ("NA00;", "SH031;"),
+    "FTDX1200": ("NA00;", "SH016;"),
+    "FTDX3000": ("NA00;", "SH016;"),
+    "FTDX5000": ("NA00;", "SH016;"),
 }
 
 ASCII_RX_PROFILE = (
@@ -47,11 +76,21 @@ TX_FORBIDDEN_ASCII = ("TX", "MX", "AC", "KY", "KS", "PS0", "VX", "BI")  # émiss
 # 2.21.2 — liste blanche : seules les commandes de réception utilisées par le programme partent vers le poste
 # (fréquence, mode, AGC, NR, notch auto, préampli, atténuateur, S-mètre, identification, état). Aucune écriture
 # de menu (EX), aucune commande d'émission, même par erreur de programmation.
-RX_ALLOWED_ASCII = ("FA", "MD", "GT", "NR", "BC", "PA", "RA", "SM", "ID", "IF")
+RX_ALLOWED_ASCII = ("FA", "MD", "GT", "NR", "BC", "PA", "RA", "SM", "ID", "IF", "SH", "NA")  # SH, NA : 2.35.0
 
 
-def ascii_freq_cmd(freq_hz):
-    return f"FA{int(freq_hz):09d};"
+def ascii_freq_cmd(freq_hz, digits=9):
+    """2.35.0 — 9 chiffres sur les postes récents, 8 sur FT-450, FT-950, FT-2000, FTDX1200/3000/5000 : le nombre est
+    celui de la réponse du poste (voir ascii_freq_digits). À 9 chiffres, un poste à 8 refusait le changement."""
+    return f"FA{int(freq_hz):0{int(digits)}d};"
+
+
+def ascii_freq_digits(resp):
+    """Nombre de chiffres de la réponse « FA…; » du poste (8 ou 9), 9 par défaut."""
+    r = (resp or "").strip()
+    i = r.find("FA")
+    n = len(r[i + 2 :].split(";")[0]) if i >= 0 else 0
+    return n if n in (8, 9) else 9
 
 
 def ascii_is_safe(cmd):

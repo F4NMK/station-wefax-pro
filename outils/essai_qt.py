@@ -403,6 +403,19 @@ def exercise_all(st, win, app):
 
     run("tableaux : colonnes assez larges", tables)
 
+    def rig_check_window():
+        # 2.35.0 — essai du poste : fenêtre ouverte, refus clair sans poste connecté, rien de lancé
+        d = win.open_rig_check()
+        app.processEvents()
+        from PySide6.QtWidgets import QPushButton
+        launch = next(b for b in d.findChildren(QPushButton) if "Lancer" in b.text())
+        launch.click()
+        app.processEvents()
+        expect("non commencé" in d.txt.toPlainText() and not st.carrier_scan_active, "refus expliqué sans poste")
+        d.close()
+
+    run("essai du poste", rig_check_window)
+
     def text_layout():
         # 2.27.4 — bulletin texte en cours : le téléscripteur s'agrandit, puis reprend sa hauteur
         arb = st.hybrid_arbiter

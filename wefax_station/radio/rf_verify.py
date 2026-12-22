@@ -43,6 +43,7 @@ class RFVerified705:
         if tuple(query) not in allowed:
             raise RuntimeError("Commande hors whitelist RX")
         r = self.r
+        size = size if size is not None else 0
         with r.lock:
             if not r.port_open or not r.ser:
                 raise RuntimeError("Port ferme")
@@ -112,6 +113,9 @@ class RFVerified705:
         # 2.11.0 — profil déjà vérifié sur cette bande depuis moins de PROFILE_TTL_S : contrôle léger
         # (mode, surcharge, fréquence). Le 20/11, 88 vérifications complètes (≈ 40 échanges CI-V chacune)
         # en 10 h, une par changement de fréquence, pour un profil qui ne changeait jamais.
+        if not self._is_705():
+            self._generic_prepare(auto, reference_pamp)
+            return
         band = int(float(getattr(self.r, "actual_dial_khz", 0.0) or 0.0) // 1000)
         cache = getattr(self.r, "_rf_profile_ok", None) or {}
         stamp = cache.get(band)
@@ -142,10 +146,76 @@ class RFVerified705:
         self.r.log(f"RF_READY freq_hz={hz} profil_deja_verifie_sur_la_bande (controle leger)")
         return True
 
+    def _is_705(self):
+        """Modèle lu une fois par connexion (19 00 rend l'adresse d'usine, même si l'opérateur l'a changée)."""
+        known = getattr(self.r, "_is_705", None)
+        if known is None or known[0] != self.r.civ_addr:
+            try:
+                known = (self.r.civ_addr, self.read([0x19, 0], 1) == [0xA4])
+            except RuntimeError as exc:
+                if self.r.civ_addr == 0xA4 and "NG" not in str(exc):
+                    raise  # IC-705 muet un instant : on n'en conclut rien
+                known = (self.r.civ_addr, False)
+            self.r._is_705 = known
+        return known[1]
+
+    def _generic_prepare(self, auto, reference_pamp=None):
+        """2.35.0 — Icom autres que l'IC-705. Jusque-là ils étaient refusés (« Modele non IC-705 ») : chaque fréquence
+        du scan était rejetée et le décodage coupé après le premier scan.
+
+        Mode USB et fréquence sont exigés ; tout autre réglage refusé par le poste (« NG ») est noté une fois au
+        journal et n'est plus demandé. Les réglages de menu propres à l'IC-705 (1A 05 …) ne sont jamais envoyés :
+        les mêmes numéros désignent autre chose sur un autre modèle."""
+        r = self.r
+        skip = getattr(r, "_rf_unsupported", None)
+        if skip is None:
+            skip = r._rf_unsupported = {}
+
+        def soft(name, action):
+            if skip.get(name, 0) >= 2:
+                return None
+            try:
+                return action()
+            except RuntimeError as exc:
+                skip[name] = 2 if "NG" in str(exc) else skip.get(name, 0) + 1
+                r.log(f"RF_SKIP {name} : {exc} ({r.rig_name})")
+                return None
+
+        mode = self.read([4], 2)
+        fil = mode[1] if mode[1] in (1, 2, 3) else 1
+        self.ensure("USB/FIL", [4], [1, fil], write_q=[6])
+        data = soft("DATA/FIL", lambda: self.ensure("DATA/FIL", [0x1A, 6], [1, fil]))
+        soft("IF_WIDTH_3000Hz", lambda: self.ensure("IF_WIDTH_3000Hz", [0x1A, 3], [0x34]))
+        soft("PBT1_CENTER", lambda: self.ensure("PBT1_CENTER", [0x14, 7], [1, 0x28]))
+        soft("PBT2_CENTER", lambda: self.ensure("PBT2_CENTER", [0x14, 8], [1, 0x28]))
+        soft("AGC_FAST", lambda: self.ensure("AGC_FAST", [0x16, 0x12], [1]))
+        if soft("NR_OFF", lambda: self.ensure("NR_OFF", [0x16, 0x40], [0])) is not None:
+            r.actual_nr = False
+        soft("AUTO_NOTCH_OFF", lambda: self.ensure("AUTO_NOTCH_OFF", [0x16, 0x41], [0]))
+        soft("MANUAL_NOTCH_OFF", lambda: self.ensure("MANUAL_NOTCH_OFF", [0x16, 0x48], [0]))
+        pre = soft("PAMP", lambda: self.read([0x16, 2], 1))
+        if pre is not None and reference_pamp is not None and pre != [int(reference_pamp)]:
+            pre = soft("PAMP_REFERENCE_SCAN",
+                       lambda: self.ensure("PAMP_REFERENCE_SCAN", [0x16, 2], [int(reference_pamp)])) or pre
+            time.sleep(0.15)
+        if auto and pre is not None and soft("OVF", lambda: self.read([0x15, 7], 1)) == [1]:
+            pre = soft("PAMP_OVF", lambda: self.ensure("PAMP_OVF", [0x16, 2], [0])) or pre
+        att = soft("ATT", lambda: self.read([0x11], 1))
+        if pre is not None:
+            r.actual_preamp = pre[0]
+        if att is not None:
+            r.actual_att = att[0] != 0
+        r.app_profile_epoch = getattr(r, "app_profile_epoch", 0) + 1
+        r.actual_mode_str = "USB-D" if data is not None else "USB"
+        r.actual_filter_str, r.actual_agc_str = f"FIL{fil}", "FAST"
+        hz = rf_bcd(self.read([3], 5)[::-1])
+        expected = round(r.actual_dial_khz * 1000)
+        if abs(hz - expected) > 20:
+            raise RuntimeError(f"Frequence lue={hz} attendue={expected}")
+        r.log(f"RF_READY freq_hz={hz} FIL={fil} PAMP={r.actual_preamp} modele={r.rig_name} "
+              f"non_geres={','.join(k for k, v in skip.items() if v >= 2) or 'aucun'}")
+
     def _full_prepare(self, auto, reference_pamp=None):
-        ident = self.read([0x19, 0], 1)
-        if ident != [0xA4]:
-            raise RuntimeError("Modele non IC-705 : " + repr(ident))
         mode = self.read([4], 2)
         fil = mode[1] if mode[1] in (1, 2, 3) else 1
         self.ensure("USB/FIL", [4], [1, fil], write_q=[6])

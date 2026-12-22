@@ -8,12 +8,14 @@ import time
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
 from wefax_station.deps import HAS_SERIAL, serial
 from wefax_station.radio.port_busy import is_busy_error
-from wefax_station.radio.profiles import CIV_RX_PROFILE, icom_model_name
+from wefax_station.radio.profiles import CIV_RX_PROFILE, icom_model_name, model_bands
 from wefax_station.radio.yaesu import (
     ASCII_RX_PROFILE,
     LEGACY_READ_FREQ,
     LEGACY_READ_RX,
+    YAESU_WIDTH,
     ascii_freq_cmd,
+    ascii_freq_digits,
     ascii_is_safe,
     legacy_freq_frame,
     legacy_is_safe,
@@ -26,7 +28,7 @@ from wefax_station.radio.yaesu import (
 
 
 # 2.21.2 — adresses CI-V d'usine essayées quand le poste ne répond ni à l'adresse réglée ni à la diffusion
-ICOM_PROBE_ADDRS = (0xA4, 0x94, 0x98, 0xA2, 0xAC, 0x88, 0x8E, 0x7A)
+ICOM_PROBE_ADDRS = (0xA4, 0x94, 0x98, 0xA2, 0xAC, 0x88, 0x8E, 0x7A, 0xB6, 0xB2, 0x80, 0x7C, 0x76)
 
 
 class _UnifiedRadioControllerBase:
@@ -79,6 +81,11 @@ class _UnifiedRadioControllerBase:
         self._busy_ports_seen = None
         self._probe_busy = False
         self.model_name = ""
+        self._line_state = {}  # 2.35.0 — port → (DTR, RTS) avec lesquels le poste a répondu
+        self._fa_digits = 9  # Yaesu : chiffres de la commande FA (8 ou 9 selon le modèle)
+        self.preamp_max = 2  # cran de préampli maximal constaté (0 : poste sans commande de préampli)
+        self._att_byte = 0x20  # Icom : octet « atténuateur en service » accepté par ce modèle
+        self._width_checked = None
         self.actual_rf_gain = 255  # gain RF lu sur le poste (CI-V 0x14 0x02, 0–255 ; 255 = maximum)
         self._dial_offset_khz = self.usb_dial_offset_khz  # décalage VFO/porteuse du dernier QSY (2.14.1)
 
@@ -155,9 +162,7 @@ class _UnifiedRadioControllerBase:
             return True
 
         elif "YAESU CAT ASCII" in self.protocol:
-            for _name, cmd in ASCII_RX_PROFILE:
-                self._yaesu_ascii_cmd(cmd, read_reply=False)
-                time.sleep(0.03)
+            self._yaesu_rx_profile()
             self.log(
                 f"✅ [{self.model_name or 'YAESU'}] Profil WEFAX actif : DATA-USB | AGC FAST | NR OFF | "
                 "notch auto OFF | NB conservé"
@@ -170,6 +175,53 @@ class _UnifiedRadioControllerBase:
             return True
 
         return False
+
+    def _yaesu_rx_profile(self):
+        """Mode DATA-USB, AGC, NR, notch, puis largeur du filtre FI (2.35.0 : 500 Hz par défaut en DATA)."""
+        for _name, cmd in ASCII_RX_PROFILE:
+            self._yaesu_ascii_cmd(cmd, read_reply=False)
+            time.sleep(0.03)
+        width = YAESU_WIDTH.get(self.model_name, ())
+        for cmd in width:
+            self._yaesu_ascii_cmd(cmd, read_reply=False)
+            time.sleep(0.03)
+        if self._width_checked == self.model_name:
+            return
+        self._width_checked = self.model_name  # relecture une fois par connexion
+        mode = self._yaesu_ascii_cmd("MD0;", read_reply=True)
+        if not width:
+            self.log(f"ℹ️ [{self.model_name or 'YAESU'}] Mode relu {mode or '—'} ; largeur du filtre à régler sur le "
+                     "poste : 3 000 Hz (WIDTH), commande inconnue pour ce modèle.")
+            return
+        read = self._yaesu_ascii_cmd("SH0;", read_reply=True)
+        ok = read == width[-1]
+        self.log(f"{'✅' if ok else '⚠️'} [{self.model_name}] Mode relu {mode or '—'} ; largeur du filtre FI : demandé "
+                 f"{width[-1]} relu {read or '—'}" + ("" if ok else " — régler WIDTH à 3 000 Hz sur le poste."))
+
+    # 2.35.0 — lignes de commande du port série (DTR, RTS)
+    def _port_kind(self, port):
+        """(description en majuscules, identifiant USB du fabricant) d'un port, d'après Windows."""
+        try:
+            for p in serial.tools.list_ports.comports():
+                if p.device == port:
+                    return f"{p.description} {p.manufacturer or ''}".upper(), getattr(p, "vid", None)
+        except Exception as _exc:
+            note_swallowed("radio.controller:port_kind", _exc)
+        return "", None
+
+    def _line_states(self, port, protocol):
+        """Combinaisons (DTR, RTS) à essayer, dans l'ordre. Basses d'abord : une ligne levée ferait émettre un poste
+        ou une interface réglés « émission par DTR / RTS ». DTR n'est levée que sur la prise USB propre d'Icom
+        (IC-705), RTS que sur le port CAT « Enhanced » des Yaesu, et seulement si le poste ne répond pas autrement."""
+        known = self._line_state.get(port)
+        if known is not None:
+            return [known]
+        desc, vid = self._port_kind(port)
+        if "ICOM" in protocol and vid == 0x0C26:
+            return [(False, False), (True, False)]
+        if "ASCII" in protocol and "ENHANCED" in desc:
+            return [(False, False), (False, True)]
+        return [(False, False)]
 
     def auto_detect_port_and_connect(self, preferred_protocol: str, civ_hex: str = "A4") -> tuple:
         with self.lock:
@@ -199,6 +251,11 @@ class _UnifiedRadioControllerBase:
                     score += 20
                 return -score
 
+            # 2.35.0 — port « Standard » des Yaesu à double port : réservé au PTT et à la manipulation, jamais ouvert
+            ptt_only = [p for p in ports_info if "STANDARD COM PORT" in f"{p.description}".upper()]
+            if ptt_only and len(ptt_only) < len(ports_info):
+                ports_info = [p for p in ports_info if p not in ptt_only]
+                self.log(f"🛡️ Port PTT du Yaesu laissé fermé : {', '.join(p.device for p in ptt_only)}")
             ports_info.sort(key=_port_priority)
             self.log(f"🔍 Scan Auto Ports COM : {[p.device for p in ports_info]}")
 
@@ -243,6 +300,8 @@ class _UnifiedRadioControllerBase:
                 self.log(f"CAT_PORT_BUSY ports={','.join(busy)} last_good={self.last_good_port}")
                 return False, busy[0], bauds[0], f"Port occupé par un autre programme : {', '.join(busy)}"
             self.log("⚠️ Aucune connexion verifiee ; consulter CAT_PROBE et les erreurs de connexion.")
+            self.log("ℹ️ À vérifier : poste allumé, câble USB, pilote installé. Icom : CI-V USB Port sur « Unlink » ou "
+                     "vitesse 19200 / AUTO. Yaesu sans port « Enhanced » (câble RS-232) : menu CAT RTS sur DISABLE.")
             return False, ports_info[0].device, bauds[0], "Aucune réponse radio"
 
     def busy_ports_unchanged(self) -> bool:
@@ -276,7 +335,7 @@ class _UnifiedRadioControllerBase:
         return True
 
     @staticmethod
-    def _open_serial(port, baud, timeout, dtr=True):
+    def _open_serial(port, baud, timeout, dtr=False, rts=False, stopbits=1):
         """Ouvre le port avec RTS bas dès l'ouverture (2.22.4 : Windows montait RTS un instant avant qu'on ne
         le baisse ; sur un poste réglé « émission par RTS », c'était un risque d'émission)."""
         try:
@@ -284,29 +343,45 @@ class _UnifiedRadioControllerBase:
         except Exception:
             s = None
         if s is None or not hasattr(s, "open") or getattr(s, "is_open", False):
-            s = serial.Serial(port=port, baudrate=baud, timeout=timeout, write_timeout=timeout)
-            s.rts = False
+            s = serial.Serial(port=port, baudrate=baud, timeout=timeout, write_timeout=timeout, stopbits=stopbits)
+            s.rts = rts
             s.dtr = dtr
             return s
         s.port = port
         s.baudrate = baud
         s.timeout = timeout
         s.write_timeout = timeout
-        s.rts = False
+        s.stopbits = stopbits
+        s.rts = rts
         s.dtr = dtr
         s.open()
         return s
 
     def _probe_single_port(self, port_name: str, baud: int, protocol: str, civ_addr: int) -> tuple:
+        """Essaie le port avec les lignes série basses, puis avec la ligne qu'exige ce type de port (2.35.0)."""
+        res = (False, civ_addr)
+        for lines in self._line_states(port_name, protocol):
+            res = self._probe_lines(port_name, baud, protocol, civ_addr, lines)
+            if res[0]:
+                self._line_state[port_name] = lines
+                if any(lines):
+                    self.log(f"CAT_LINES port={port_name} dtr={int(lines[0])} rts={int(lines[1])} (poste muet lignes basses)")
+            if res[0] or self._probe_busy:
+                break
+        return res
+
+    @staticmethod
+    def _stop_bits(protocol):
+        return 2 if "YAESU" in protocol else 1  # 2.35.0 — manuels CAT Yaesu : 8 bits, 2 bits d'arrêt
+
+    def _probe_lines(self, port_name, baud, protocol, civ_addr, lines) -> tuple:
         temp = None
         stage = "open"
         with self.lock:
             try:
                 self.log(f"CAT_PROBE port={port_name} baud={baud} stage=open")
-                temp = self._open_serial(port_name, baud, 0.25)
+                temp = self._open_serial(port_name, baud, 0.25, *lines, stopbits=self._stop_bits(protocol))
                 stage = "control_lines"
-                temp.dtr = True
-                temp.rts = False
                 time.sleep(0.08)
                 temp.reset_input_buffer()
                 stage = "query"
@@ -346,7 +421,13 @@ class _UnifiedRadioControllerBase:
                     temp.write(b"FA;")
                     temp.flush()
                     time.sleep(0.15)
-                    response = temp.read(32).decode("ascii", errors="ignore")
+                    # « ?; » (commande précédente mal reçue) peut précéder la réponse : on lit jusqu'à la bonne
+                    response = ""
+                    for _ in range(3):
+                        frame = temp.read_until(b";").decode("ascii", errors="ignore")
+                        response += frame
+                        if not frame or parse_ascii_freq(response) is not None:
+                            break
                     ok = parse_ascii_freq(response) is not None
                     self.log(f"CAT_PROBE port={port_name} baud={baud} yaesu_ascii={'ok' if ok else 'non'}")
                     return ok, civ_addr
@@ -375,14 +456,30 @@ class _UnifiedRadioControllerBase:
     def connect(self, port: str, baud: int, protocol: str, civ_hex: str = "A4") -> bool:
         if not HAS_SERIAL:
             return False
+        for lines in self._line_states(port, protocol):  # 2.35.0
+            if self._connect_lines(port, baud, protocol, civ_hex, lines):
+                self._line_state[port] = lines
+                return True
+            if self._connect_error is not None:
+                break
+        self._line_state.pop(port, None)  # poste ou menu changé : tout sera réessayé la prochaine fois
+        return False
+
+    _connect_error = None
+
+    def _connect_lines(self, port, baud, protocol, civ_hex, lines) -> bool:
+        self._connect_error = None
         with self.lock:
             self.disconnect()
             try:
                 self.protocol = protocol
                 self.civ_addr = int(civ_hex.replace("0x", "").strip() or "A4", 16)
-                self.ser = self._open_serial(port, baud, 0.35)
-                self.ser.dtr = True
-                self.ser.rts = False
+                self.preamp_max = 2
+                self._att_byte = 0x20
+                self._width_checked = None
+                self._rf_profile_ok = None  # profil RF vérifié : celui du poste précédent ne compte plus
+                self._rf_unsupported = {}
+                self.ser = self._open_serial(port, baud, 0.35, *lines, stopbits=self._stop_bits(protocol))
                 time.sleep(0.25)
                 self.ser.reset_input_buffer()
                 self.port_open = True
@@ -397,6 +494,9 @@ class _UnifiedRadioControllerBase:
                         self.log(
                             f"✅ Liaison CAT vérifiée sur {port} ({baud} bps | {self.model_name or 'Yaesu'})"
                         )
+                    if model_bands(self.model_name) == "VHF":
+                        self.log(f"⚠️ {self.model_name} : ce poste ne reçoit pas la HF ; cartes WEFAX et bulletins RTTY "
+                                 "(2,6 à 14 MHz) impossibles sans convertisseur.")
                     self.apply_optimal_wefax_rx_profile(filter_idx=1)
                     self.poll_hardware_state()
                     self.last_good_port = port
@@ -416,6 +516,7 @@ class _UnifiedRadioControllerBase:
                 self.port_open = False
                 self.handshake_ok = False
                 self.log(f"❌ Erreur port {port} : {exc}")
+                self._connect_error = exc
                 return False
 
     def disconnect(self):
@@ -535,11 +636,15 @@ class _UnifiedRadioControllerBase:
                 self.ser.flush()
                 if not read_reply:
                     return "OK"
-                time.sleep(0.08)
-                resp = self.ser.read_until(b";").decode("ascii", errors="ignore").strip()
-                if resp:
-                    self.handshake_ok = True
-                return resp
+                # 2.35.0 — « ?; » d'une commande précédente refusée (ou réponse en retard) : on attend la nôtre
+                want = "".join(ch for ch in cmd_str.upper().rstrip(";"))
+                deadline = time.monotonic() + 0.45
+                while time.monotonic() < deadline:
+                    resp = self.ser.read_until(b";").decode("ascii", errors="ignore").strip()
+                    if resp.endswith(";") and resp.startswith(want):
+                        self.handshake_ok = True
+                        return resp
+                return ""
             except Exception:
                 return ""
 
@@ -556,7 +661,9 @@ class _UnifiedRadioControllerBase:
                 self.ser.write(frame)
                 self.ser.flush()
                 if not reply_len:
-                    time.sleep(0.05)
+                    # 2.35.0 — FT-817/857/897 : un octet d'accusé suit chaque réglage ; non lu, il décalait la
+                    # lecture de fréquence suivante
+                    self.ser.read(1)
                     return b"OK"
                 time.sleep(0.08)
                 return self.ser.read(reply_len)
@@ -584,6 +691,7 @@ class _UnifiedRadioControllerBase:
                 resp = self._yaesu_ascii_cmd("FA;", read_reply=True)
                 if parse_ascii_freq(resp) is not None:
                     self.handshake_ok = True
+                    self._fa_digits = ascii_freq_digits(resp)
                     self.model_name = parse_ascii_id(self._yaesu_ascii_cmd("ID;", read_reply=True)) or "Yaesu"
                     return True
                 time.sleep(0.25)
@@ -594,6 +702,7 @@ class _UnifiedRadioControllerBase:
                 if parse_legacy_freq(self._legacy_cmd(LEGACY_READ_FREQ, 5)) is not None:
                     self.handshake_ok = True
                     self.model_name = "FT-817/818/857/897"
+                    self.preamp_max = self.actual_preamp = 0  # ni préampli ni atténuateur en CAT
                     return True
                 time.sleep(0.25)
             self.handshake_ok = False
@@ -659,10 +768,9 @@ class _UnifiedRadioControllerBase:
             return False
 
         elif "YAESU CAT ASCII" in self.protocol:
-            self._yaesu_ascii_cmd(ascii_freq_cmd(freq_hz), read_reply=False)
+            self._yaesu_ascii_cmd(ascii_freq_cmd(freq_hz, self._fa_digits), read_reply=False)
             time.sleep(0.05)
-            for _name, cmd in ASCII_RX_PROFILE:
-                self._yaesu_ascii_cmd(cmd, read_reply=False)
+            self._yaesu_rx_profile()
             got = parse_ascii_freq(self._yaesu_ascii_cmd("FA;", read_reply=True))
             ok = got is not None and abs(got - freq_hz) <= 20
             self._set_param_status(
@@ -719,6 +827,8 @@ class _UnifiedRadioControllerBase:
             rep_read = self._civ_transaction([0x16, 0x02])
             if rep_read and len(rep_read) >= 3 and rep_read[0] == 0x16 and rep_read[1] == 0x02:
                 self.actual_preamp = int(rep_read[2])
+                if self.actual_preamp < level:
+                    self.preamp_max = max(0, self.actual_preamp)  # 2.35.0 — poste à un seul préampli
                 self.log(
                     f"🔄 [{self.rig_name}] P.AMP demandé={level} -> État matériel lu={self.actual_preamp}"
                 )
@@ -732,11 +842,13 @@ class _UnifiedRadioControllerBase:
             resp = self._yaesu_ascii_cmd("PA0;", read_reply=True)
             if len(resp) >= 4 and resp.startswith("PA0") and resp[3].isdigit():
                 self.actual_preamp = int(resp[3])
+                if self.actual_preamp < level:
+                    self.preamp_max = self.actual_preamp
             else:
                 self.actual_preamp = level
             return self.actual_preamp
 
-        self.actual_preamp = level
+        self.actual_preamp = 0  # CAT 5 octets : aucune commande de préampli (2.35.0 : plus affiché comme réglé)
         return self.actual_preamp
 
     def set_vhf_fm(self, freq_mhz: float) -> bool:
@@ -762,7 +874,7 @@ class _UnifiedRadioControllerBase:
                 got = self._civ_freq_hz(self._civ_transaction([0x03], wait_s=0.12))
                 ok = got is not None and abs(got - freq_hz) <= 100
             elif "YAESU CAT ASCII" in self.protocol:
-                self._yaesu_ascii_cmd(ascii_freq_cmd(freq_hz), read_reply=False)
+                self._yaesu_ascii_cmd(ascii_freq_cmd(freq_hz, self._fa_digits), read_reply=False)
                 self._yaesu_ascii_cmd("MD04;", read_reply=False)
                 got = parse_ascii_freq(self._yaesu_ascii_cmd("FA;", read_reply=True))
                 ok = got is not None and abs(got - freq_hz) <= 100
@@ -911,8 +1023,14 @@ class _UnifiedRadioControllerBase:
             return self.actual_att
 
         if "ICOM" in self.protocol:
-            att_byte = 0x20 if enable else 0x00
-            rep_set = self._civ_transaction([0x11, att_byte])
+            rep_set = self._civ_transaction([0x11, self._att_byte if enable else 0x00])
+            if enable and rep_set == [0xFA]:
+                # 2.35.0 — 20 dB n'existe pas partout (IC-7610 : pas de 3 dB, IC-9700 : 10 dB, IC-7000 : 12 dB)
+                for other in (0x18, 0x12, 0x10):
+                    rep_set = self._civ_transaction([0x11, other])
+                    if rep_set == [0xFB]:
+                        self._att_byte = other
+                        break
             time.sleep(0.04)
             rep_read = self._civ_transaction([0x11])
             if rep_read and len(rep_read) >= 2 and rep_read[0] == 0x11:
@@ -935,7 +1053,7 @@ class _UnifiedRadioControllerBase:
                 self.actual_att = enable
             return self.actual_att
 
-        self.actual_att = enable
+        self.actual_att = False  # CAT 5 octets : pas d'atténuateur
         return self.actual_att
 
     def poll_hardware_state(self) -> bool:

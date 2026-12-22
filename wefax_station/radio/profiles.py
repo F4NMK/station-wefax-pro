@@ -62,6 +62,8 @@ CIV_RX_PROFILE = [
 ICOM_MODELS = {
     0xA4: "IC-705",
     0x94: "IC-7300",
+    0xB6: "IC-7300MK2",
+    0xB2: "IC-7760",
     0x98: "IC-7610",
     0xA2: "IC-9700",
     0xAC: "IC-905",
@@ -93,7 +95,8 @@ def icom_model_name(addr):
 # proposée que si l'opérateur confirme lui-même que son poste reçoit le 144 MHz.
 BANDS_BY_MODEL = {
     "IC-705": "HF+VHF", "IC-7100": "HF+VHF", "IC-9100": "HF+VHF", "IC-7000": "HF+VHF", "IC-R8600": "HF+VHF",
-    "IC-7300": "HF", "IC-7610": "HF", "IC-7851": "HF", "IC-7600": "HF", "IC-7410": "HF", "IC-7200": "HF",
+    "IC-7300": "HF", "IC-7300MK2": "HF", "IC-7760": "HF", "FTDX1200": "HF", "FTX-1": "HF+VHF",
+    "IC-7610": "HF", "IC-7851": "HF", "IC-7600": "HF", "IC-7410": "HF", "IC-7200": "HF",
     "IC-7700": "HF", "IC-7800": "HF", "IC-R75": "HF",
     "IC-9700": "VHF", "IC-905": "VHF",
     "FT-991": "HF+VHF", "FT-991A": "HF+VHF", "FT-817/818/857/897": "HF+VHF",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Station WEFAX PRO 2.34.2 — Guide illustré / Illustrated guide</title>
+<title>Station WEFAX PRO 2.35.0 — Guide illustré / Illustrated guide</title>
 <style>
   :root { --ink:#16202c; --muted:#5b6878; --line:#d8dee6; --accent:#0e7490; --amber:#b45309; --bg:#f7f9fb; --warn:#fff7ed; --warnline:#fdba74; --ok:#ecfdf5; --okline:#6ee7b7; }
   * { box-sizing:border-box; }
@@ -55,7 +55,7 @@
 </head>
 <body class="fr">
 <header class="top">
-  <div class="brand">Station WEFAX PRO <small>2.34.2</small></div>
+  <div class="brand">Station WEFAX PRO <small>2.35.0</small></div>
   <div class="lang">
     <button type="button" data-set="fr" aria-pressed="true">Français</button>
     <button type="button" data-set="en" aria-pressed="false">English</button>
@@ -67,7 +67,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.34.2, décembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.35.0, décembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -112,8 +112,8 @@
 <h2 id="fr-installation">3. Installation et premier démarrage</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64 bits)</b> pour Windows, puis dans une invite de commandes :<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.34.2</code>.</li>
-  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.34.2.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
+  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.35.0</code>.</li>
+  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.35.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
   <li><b>Poste allumé et relié</b>, cliquez sur <b>Démarrer en auto</b> : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, secteur, profil ADRASEC éventuel.</li>
 </ol>
@@ -169,11 +169,12 @@
 <figure><svg viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg" role="img"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0e7490"/></marker></defs><rect x="30" y="30" width="230" height="100" rx="10" fill="#e0f2fe" stroke="#0e7490" stroke-width="2"/><text x="145.0" y="73.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">PC Windows</text><text x="145.0" y="92.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">port COM CAT</text><text x="145.0" y="107.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">carte son USB du poste</text><rect x="560" y="30" width="260" height="100" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="690.0" y="73.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">FT-991A · FT-710 · FTDX10…</text><text x="690.0" y="92.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">DATA-USB · AGC FAST</text><text x="690.0" y="107.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">CAT 38 400 bauds</text><line x1="262" y1="65" x2="556" y2="65" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="55.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">CAT (commandes « ; »)</text><line x1="556" y1="100" x2="262" y2="100" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="120.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">audio USB</text><rect x="30" y="180" width="230" height="100" rx="10" fill="#e0f2fe" stroke="#0e7490" stroke-width="2"/><text x="145.0" y="223.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">PC Windows</text><text x="145.0" y="242.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">port COM CAT</text><text x="145.0" y="257.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">interface audio externe</text><rect x="560" y="180" width="260" height="100" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="690.0" y="223.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">FT-817/818 · 857 · 897</text><text x="690.0" y="242.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">DIG MODE = USER-U</text><text x="690.0" y="257.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">CAT trames 5 octets</text><line x1="262" y1="215" x2="556" y2="215" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="205.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">câble CAT</text><line x1="556" y1="250" x2="262" y2="250" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="270.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">audio par interface (ex. sortie DATA)</text><text x="860" y="150" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#92400e">simulateur seulement</text></svg><figcaption>Postes récents : un câble USB (CAT + audio). FT-817/818/857/897 : câble CAT et interface audio séparée.</figcaption></figure>
 <table>
 <tr><th>Modèles</th><th>Liaison</th><th>Réglages à faire une fois sur le poste</th></tr>
-<tr><td>FT-991 / 991A, FT-891, FT-710, FTDX10, FTDX101D/MP</td><td>USB : port COM CAT (sur ces postes, le port « Enhanced » du pilote Silicon Labs — à vérifier dans le manuel) et carte son USB</td><td>Mode DATA (DATA-USB) avec audio vers l'USB, niveau de sortie USB vers le PC ≈ 50 %. Vitesse CAT : 38 400 bauds de préférence (le logiciel essaie aussi 4 800, 9 600, 19 200).</td></tr>
-<tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Câble CAT série + interface audio</td><td>Idem ; le nom exact du menu DATA dépend du modèle.</td></tr>
+<tr><td>FT-991 / 991A, FT-891, FT-710, FTDX10, FTDX101D/MP</td><td>USB : port COM CAT (sur ces postes, le port « Enhanced » du pilote Silicon Labs ; le port « Standard », réservé au PTT, n'est jamais ouvert) et carte son USB</td><td>Mode DATA (DATA-USB) avec audio vers l'USB, niveau de sortie USB vers le PC ≈ 50 %. Le logiciel ouvre le filtre à 3 000 Hz (500 Hz par défaut en DATA). Vitesse CAT : 38 400 bauds de préférence (le logiciel essaie aussi 4 800, 9 600, 19 200).</td></tr>
+<tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Câble CAT série + interface audio</td><td>Idem ; le nom exact du menu DATA dépend du modèle. <b>CAT RTS = DISABLE</b> si le poste ne répond pas. FT-450 : WIDTH à régler à la main au plus large.</td></tr>
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>Câble CAT (protocole à trames de 5 octets) + interface audio externe (le poste n'a pas de carte son)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
 <p>Le logiciel envoie seulement : fréquence, mode DATA-USB, AGC FAST, réducteur de bruit et notch coupés, préampli / atténuateur, lecture du S-mètre et de l'identifiant du poste. Depuis la 2.21.2, c'est une <b>liste blanche</b> : toute autre commande (émission, VOX, break-in, accord d'antenne, écriture de menu, écriture d'EEPROM sur FT-817) est refusée avant d'atteindre le poste.</p>
+<p><b>Premier contact avec votre poste (2.35.0)</b> : <i>Réglages › Diagnostics et fichiers › Essai du poste</i>. En 30 secondes, réception seule, il vérifie fréquences, mode, filtre, préampli, atténuateur, S-mètre et audio, puis écrit un rapport à envoyer à F4NMK si votre poste n'est pas un IC-705. Vos réglages de départ (fréquence, préampli, atténuateur) sont remis à la fin.</p>
 <p><b>Sans liaison CAT</b> (autre marque, récepteur SDR) : la réception reste possible en accordant le poste à la main en USB, 1,9 kHz sous la fréquence affichée ; les changements de fréquence automatiques sont alors impossibles.</p>
 
 <h2 id="fr-usage">6. Les fonctions, par ordre d'importance</h2>
@@ -266,7 +267,7 @@
 <!-- ============================================================== ENGLISH -->
 <section data-lang="en">
 <h1>Illustrated guide</h1>
-<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.34.2, December 2026.</p>
+<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.35.0, December 2026.</p>
 
 <nav class="toc">
   <a href="#en-presentation">1. What the software does</a>
@@ -311,8 +312,8 @@
 <h2 id="en-installation">3. Installation and first start</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64-bit)</b> for Windows, then in a command prompt:<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.34.2</code>.</li>
-  <li><b>Start</b> with <code>lancer_station_wefax_2.34.2.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
+  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.35.0</code>.</li>
+  <li><b>Start</b> with <code>lancer_station_wefax_2.35.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
   <li>With the <b>radio on and connected</b>, click <b>Démarrer en auto</b> (auto start): CAT link, audio input, reception settings, best-frequency search.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, area, ADRASEC profile if relevant.</li>
 </ol>
@@ -364,11 +365,12 @@
 <figure><svg viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg" role="img"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0e7490"/></marker></defs><rect x="30" y="30" width="230" height="100" rx="10" fill="#e0f2fe" stroke="#0e7490" stroke-width="2"/><text x="145.0" y="73.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">PC Windows</text><text x="145.0" y="92.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">CAT COM port</text><text x="145.0" y="107.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">radio USB sound card</text><rect x="560" y="30" width="260" height="100" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="690.0" y="73.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">FT-991A · FT-710 · FTDX10…</text><text x="690.0" y="92.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">DATA-USB · AGC FAST</text><text x="690.0" y="107.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">CAT 38 400 baud</text><line x1="262" y1="65" x2="556" y2="65" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="55.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">CAT (";" commands)</text><line x1="556" y1="100" x2="262" y2="100" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="120.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">USB audio</text><rect x="30" y="180" width="230" height="100" rx="10" fill="#e0f2fe" stroke="#0e7490" stroke-width="2"/><text x="145.0" y="223.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">PC Windows</text><text x="145.0" y="242.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">CAT COM port</text><text x="145.0" y="257.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">external audio interface</text><rect x="560" y="180" width="260" height="100" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/><text x="690.0" y="223.0" text-anchor="middle" dominant-baseline="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="15" font-weight="700" fill="#0b2530">FT-817/818 · 857 · 897</text><text x="690.0" y="242.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">DIG MODE = USER-U</text><text x="690.0" y="257.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#334155">CAT 5-byte frames</text><line x1="262" y1="215" x2="556" y2="215" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="205.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">CAT cable</text><line x1="556" y1="250" x2="262" y2="250" stroke="#0e7490" stroke-width="2.5" marker-end="url(#ah)"/><text x="409.0" y="270.0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#0b3b4a">audio via interface (e.g. DATA jack)</text><text x="860" y="150" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#92400e">simulator only</text></svg><figcaption>Recent radios: one USB cable (CAT + audio). FT-817/818/857/897: CAT cable plus a separate audio interface.</figcaption></figure>
 <table>
 <tr><th>Models</th><th>Link</th><th>One-time settings on the radio</th></tr>
-<tr><td>FT-991 / 991A, FT-891, FT-710, FTDX10, FTDX101D/MP</td><td>USB: CAT COM port (on these radios, the "Enhanced" port of the Silicon Labs driver — check the manual) and USB sound card</td><td>DATA mode (DATA-USB) with audio to USB, USB output level to the PC ≈ 50 %. CAT speed: preferably 38 400 baud (the software also tries 4 800, 9 600, 19 200).</td></tr>
-<tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Serial CAT cable + audio interface</td><td>Same; the exact name of the DATA menu depends on the model.</td></tr>
+<tr><td>FT-991 / 991A, FT-891, FT-710, FTDX10, FTDX101D/MP</td><td>USB: CAT COM port (on these radios, the "Enhanced" port of the Silicon Labs driver ; the "Standard" port, used for PTT, is never opened) and USB sound card</td><td>DATA mode (DATA-USB) with audio to USB, USB output level to the PC ≈ 50 %. The software opens the filter to 3 000 Hz (500 Hz by default in DATA). CAT speed: preferably 38 400 baud (the software also tries 4 800, 9 600, 19 200).</td></tr>
+<tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Serial CAT cable + audio interface</td><td>Same; the exact name of the DATA menu depends on the model. <b>CAT RTS = DISABLE</b> if the radio does not answer. FT-450: set WIDTH by hand to the widest.</td></tr>
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>CAT cable (5-byte frame protocol) + external audio interface (no built-in sound card)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
 <p>The software only sends: frequency, DATA-USB mode, AGC FAST, noise reduction and notch off, preamp / attenuator, S-meter and radio ID reading. Since 2.21.2 this is an <b>allow-list</b>: any other command (transmit, VOX, break-in, tuner, menu write, FT-817 EEPROM write) is refused before reaching the radio.</p>
+<p><b>First contact with your radio (2.35.0)</b>: <i>Réglages › Diagnostics et fichiers › Essai du poste</i>. In 30 seconds, receive only, it checks frequencies, mode, filter, preamp, attenuator, S-meter and audio, then writes a report to send to F4NMK if your radio is not an IC-705. Your starting frequency, preamp and attenuator are restored at the end.</p>
 <p><b>Without CAT</b> (other brand, SDR receiver): reception still works by tuning the radio by hand in USB, 1.9 kHz below the displayed frequency; automatic frequency changes are then impossible.</p>
 
 <h2 id="en-usage">6. Features, by order of importance</h2>
@@ -448,7 +450,7 @@
 </section>
 
 <footer>
-  Station WEFAX PRO 2.34.2 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.34.2 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.34.2; the illustrated bulletin uses demonstration data.
+  Station WEFAX PRO 2.35.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.35.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.35.0; the illustrated bulletin uses demonstration data.
 </footer>
 </main>
 <script>

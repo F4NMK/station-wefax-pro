@@ -1,3 +1,27 @@
+# Version 2.35.0 (22/12/2026) — postes Icom et Yaesu : compatibilité revue, essai du poste
+
+Demande de F4NMK (« s'assurer qu'elle fonctionnera correctement avec du matériel ICOM et YAESU »). Code relu commande par commande face aux manuels CAT FT-991A et FTDX10 et aux tables de Hamlib ; simulateurs rendus stricts : chaque modèle refuse désormais ce que le vrai refuse. **Aucun de ces postes n'a été essayé en vrai**, sauf l'IC-705.
+
+**Icom**
+- **Bloquant, corrigé : tout Icom autre que l'IC-705 était refusé par le scan** (« Modele non IC-705 ») ; chaque fréquence était rejetée et le décodage coupé après le premier scan. Reproduit sur un IC-7300 simulé avec la 2.34.2. Profil de réception propre aux autres modèles : mode USB et fréquence exigés, tout réglage refusé par le poste est noté une fois et n'est plus demandé. Les menus de l'IC-705 (1A 05 …) ne sont jamais écrits sur un autre modèle.
+- Atténuateur : valeur acceptée par le modèle (20 dB, sinon 18, 12 ou 10). Préampli : nombre de crans constaté.
+- IC-7300MK2 et IC-7760 reconnus ; IC-9700 et IC-905 : l'opérateur est prévenu que le poste ne reçoit pas la HF.
+- Profil de l'IC-705 inchangé.
+
+**Yaesu**
+- **Largeur du filtre FI** : 500 Hz par défaut en DATA, pour 900 Hz à recevoir ; ouverte à 3 000 Hz (2 400 Hz selon le modèle) puis relue. Commande inconnue sur FT-450 et FTX-1 : l'opérateur est prévenu.
+- **Fréquence à 8 chiffres** sur FT-450, FT-950, FT-2000, FTDX1200, FTDX3000 et FTDX5000 : le logiciel en envoyait toujours 9, le poste refusait.
+- **Menu CAT RTS = ENABLE (réglage d'usine)** : poste muet tant que la ligne RTS est basse ; elle est levée, sur le port CAT « Enhanced » seulement, si le poste ne répond pas.
+- Réponse « ?; » d'une commande refusée : ne passe plus pour la réponse de la commande suivante. FT-817/857/897 : octet d'accusé lu après chaque réglage ; préampli et atténuateur annoncés absents. Deux bits d'arrêt, comme dans les manuels.
+
+**Jamais d'émission : lignes série**
+- DTR était levée à l'ouverture de chaque port. Sur un poste ou une interface réglés « émission par DTR », c'était une émission. DTR et RTS restent basses ; DTR n'est levée que sur la prise USB propre d'Icom (IC-705) si le poste ne répond pas autrement.
+- Le port « Standard » des Yaesu (PTT) n'est plus jamais ouvert.
+
+**Essai du poste** (Réglages › Diagnostics et fichiers) : 30 s, réception seule, entre deux cartes ; fréquences, mode, filtre, préampli, atténuateur, S-mètre, audio, bande passante ; réglages de départ remis ; rapport à transmettre.
+
+Autotest : test_v2350 (7 vérifications : 8 Icom, 8 Yaesu, FT-817) et scan complet sur IC-7300 simulé. Essai Qt : 27 fonctions.
+
 # Version 2.34.2 (22/12/2026) — fréquence muette à l'heure d'une carte : essai immédiat des sœurs
 
 - **Carte de 11:35 chez F4NMK (2.34.0).** À 11:31, DDK6 (13 882 kHz) portait bien (67 % utile). Il est devenu muet vers 11:33, à la limite de la MUF. La carte de 11:35 a commencé sans être entendue ; le test de fading de 11:36:00 est passé seul sur DDK3 (60 % utile) et la carte a été reprise à 11:36:46 : 1 159 lignes sur ≈ 1 250, sans son haut, rangée dans « partielles ».

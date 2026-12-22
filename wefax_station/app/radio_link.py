@@ -813,7 +813,7 @@ class RadioLinkMixin:
     def _preamp_ceiling(self):
         """Cran de préampli maximal : 2 au-dessus de 10 MHz ; 1 en dessous ; 0 en dessous si le signal dépasse S9+20."""
         if float(self.radio.actual_freq_khz) >= self.PREAMP_LOW_BAND_KHZ:
-            return 2
+            return min(2, int(getattr(self.radio, "preamp_max", 2)))
         return 0 if int(self.radio.s_meter_raw) >= self.PREAMP_STRONG_RAW else 1
 
     def _log_preamp_cap(self, cap):
@@ -830,6 +830,8 @@ class RadioLinkMixin:
             # choix récent de l'opérateur (pause de 15 min) : on n'y touche pas
             return time.monotonic() >= getattr(ap, "paused_until", -1e9)
 
+        if self.radio.port_open and int(getattr(self.radio, "preamp_max", 2)) == 0:
+            return  # 2.35.0 — FT-817/857/897 : ni préampli, ni atténuateur, ni gain RF en CAT
         ap = getattr(self, "auto_preamp", None)
         if ap is None:
             ap = self.auto_preamp = AutoPreamp()

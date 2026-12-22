@@ -582,6 +582,124 @@ def test_yaesu(app, root):
         C.serial.Serial, C.serial.tools.list_ports.comports = saved
 
 
+def test_v2350(app, root):
+    print("2.35.0 — postes Icom et Yaesu : chaque modèle simulé avec ses refus (NG, « ?; »), lignes DTR / RTS")
+    import wefax_station.radio.controller as C
+    from wefax_station.sim import fake_rigs as FR
+
+    saved = (C.serial.Serial, C.serial.tools.list_ports.comports, dict(FR.FakeSerial.RIGS))
+    auto = "AUTO (Icom puis Yaesu)"
+
+    def link(rigs, infos, freq=13882.5):
+        logs = []
+        FR.FakeSerial.RIGS = rigs
+        C.serial.tools.list_ports.comports = lambda: list(infos)
+        r = C.UnifiedRadioController(log_callback=logs.append)
+        ok, _p, _b, msg = r.auto_detect_port_and_connect(auto)
+        qsy = ok and r.set_wefax_frequency(freq, True)
+        return r, ok, qsy, logs, msg
+
+    cp = "Silicon Labs CP210x USB to UART Bridge"
+    try:
+        C.serial.Serial = FR.FakeSerial
+        bad = []
+        for model in FR.FakeIcom.MODELS:
+            rig = FR.FakeIcom(model, echo=model == "IC-7300")
+            rig.ptt_by = ("dtr", "rts")
+            if model == "IC-705":
+                rig.addr = 0xA4
+            r, ok, qsy, logs, msg = link({"COM4": rig}, [FR.FakePortInfo("COM4", cp, 0x10C4)])
+            why = ""
+            try:
+                for _ in range(2):
+                    RFVerified705(r).prepare(True, reference_pamp=1)
+            except Exception as exc:
+                why = repr(exc)
+            r.set_attenuator(True)
+            att_on = rig.att in rig.addr_model[2] and r.actual_att
+            r.set_attenuator(False)
+            r.set_preamp(2)
+            pre_ok = r.actual_preamp == rig.preamp == min(2, rig.addr_model[3]) and r.preamp_max == rig.addr_model[3]
+            poll = r.poll_hardware_state()
+            good = (ok and qsy and not why and r.rig_name == model and rig.vfo_hz == 13880600 and rig.mode == 1
+                    and (rig.data_mode == 1 or model == "IC-7200") and rig.regs[(0x1A, 0x03)] == [0x34]
+                    and rig.regs[(0x16, 0x12)] == [1] and rig.regs[(0x16, 0x40)] == [0] and att_on and rig.att == 0
+                    and pre_ok and poll and not rig.tx_seen and (model == "IC-705" or not rig.menu_writes))
+            if not good:
+                bad.append((model, ok, qsy, why, r.rig_name, rig.vfo_hz, rig.data_mode, rig.regs, att_on, pre_ok, poll,
+                            rig.tx_seen, rig.menu_writes, msg))
+        check("Icom : 8 modèles connectés, accordés, profil de scan accepté (l'IC-7300 et les autres étaient refusés : "
+              "« Modele non IC-705 »), atténuateur et préampli propres au modèle, aucun menu écrit, DTR / RTS basses",
+              not bad, str(bad)[:900])
+        moved = FR.FakeIcom("IC-705")
+        moved.addr = 0x50  # adresse changée par l'opérateur : toujours reconnu comme IC-705
+        FR.FakeSerial.RIGS = {"COM4": moved}
+        r = C.UnifiedRadioController(log_callback=lambda m: None)
+        ok = r.connect("COM4", 19200, r.PROTOCOLS[0], "50") and r.set_wefax_frequency(7880.0)
+        RFVerified705(r).prepare(True, reference_pamp=1)
+        check("IC-705 à l'adresse CI-V modifiée : profil complet conservé (lecture 19 00)", ok and r._is_705[1])
+        usb = FR.FakeIcom("IC-705")
+        usb.needs_dtr = True
+        r, ok, qsy, logs, _m = link({"COM14": usb}, [FR.FakePortInfo("COM14", "IC-705 Serial Port A (CI-V)", 0x0C26)])
+        check("Prise USB propre d'Icom muette DTR basse : second essai DTR haute", ok and qsy and any("CAT_LINES" in x for x in logs))
+        bad = []
+        for model, spec in FR.FakeYaesu.MODELS.items():
+            for needs in (False, True):
+                rig = FR.FakeYaesu(model, baud=4800 if model == "FT-450" else 38400, needs_rts=needs)
+                ptt = FR.FakePttPort()
+                infos = [FR.FakePortInfo("COM6", "Silicon Labs Dual CP210x USB to UART Bridge: Standard COM Port", 0x10C4),
+                         FR.FakePortInfo("COM5", "Silicon Labs Dual CP210x USB to UART Bridge: Enhanced COM Port", 0x10C4)]
+                r, ok, qsy, logs, msg = link({"COM5": rig, "COM6": ptt}, infos)
+                r.set_preamp(2)
+                pre_ok = r.actual_preamp == min(2, spec[5]) or int(rig.state["PA0"]) == r.actual_preamp
+                poll = r.poll_hardware_state()
+                good = (ok and qsy and r.model_name == model and rig.freq == 13880600 and rig.state["MD0"] == "C"
+                        and rig.state["GT0"] == "1" and poll and pre_ok and not rig.tx_seen
+                        and (spec[4] is None or (rig.width == spec[4] and rig.narrow == "0"))
+                        and not [x for x in rig.rejected if x != "PA02"] and not ptt.tx_seen and not ptt.opened)
+                if not good:
+                    bad.append((model, needs, ok, qsy, r.model_name, rig.freq, rig.state, rig.width, rig.rejected, ptt.opened, msg))
+        check("Yaesu : 8 modèles, menu CAT RTS sur ENABLE ou DISABLE ; fréquence à 8 ou 9 chiffres, filtre ouvert à "
+              "2,4 ou 3 kHz (500 Hz par défaut en DATA), port PTT jamais ouvert", not bad, str(bad)[:900])
+        leg = FR.FakeYaesuLegacyAck(9600)
+        r, ok, qsy, logs, _m = link({"COM8": leg}, [FR.FakePortInfo("COM8", "USB Serial Port")])
+        r.set_wefax_frequency(7880.0, True)
+        r.set_preamp(1)
+        check("FT-817 avec octet d'accusé : fréquences relues justes, préampli annoncé absent",
+              ok and qsy and leg.freq_10hz == 787810 and r.set_wefax_frequency(3855.0, True) and r.preamp_max == 0
+              and r.actual_preamp == 0)
+        # essai du poste : rapport complet, réglages de départ remis, rien d'émis
+        from types import SimpleNamespace
+        from wefax_station.radio.rig_check import RigCheck
+
+        reports = []
+        rng = np.random.default_rng(5)
+        for rig, info in ((FR.FakeIcom("IC-7300"), FR.FakePortInfo("COM4", cp, 0x10C4)),
+                          (FR.FakeYaesu("FT-991A", needs_rts=True),
+                           FR.FakePortInfo("COM4", "Silicon Labs Dual CP210x USB to UART Bridge: Enhanced COM Port", 0x10C4)),
+                          (FR.FakeYaesuLegacyAck(9600), FR.FakePortInfo("COM4", "USB Serial Port"))):
+            r, ok, _q, _l, _m = link({"COM4": rig}, [info], freq=7880.0)
+            fake = SimpleNamespace(radio=r, audio_live_connected=True, audio_fs=12000, audio_device_name="USB Audio CODEC",
+                                   audio_ring=rng.normal(0, 0.05, 24000), portable_ws=app.portable_ws)
+            chk = RigCheck(fake, pause=lambda s: None)
+            chk.run()
+            hz = getattr(rig, "freq", 0) or getattr(rig, "vfo_hz", 0) or rig.freq_10hz * 10
+            text = chk.path.read_text(encoding="utf-8")
+            reports.append(ok and "À VOIR" not in text and hz == 7878100 and not getattr(rig, "tx_seen", False)
+                           and "4 fréquences relues justes" in text and "Échanges avec le poste" in text)
+            if not reports[-1]:
+                print(text[:1500])
+        check("Essai du poste : rapport écrit et conforme sur IC-7300, FT-991A et FT-817 simulés, fréquence remise",
+              all(reports), str(reports))
+        vhf = FR.FakeIcom("IC-7300")
+        vhf.addr, vhf.addr_model = 0xA2, (0xA2, 19200, (0x10,), 1, ())
+        r, ok, qsy, logs, _m = link({"COM4": vhf}, [FR.FakePortInfo("COM4", cp, 0x10C4)])
+        check("IC-9700 : l'opérateur est prévenu que ce poste ne reçoit pas la HF",
+              ok and any("ne reçoit pas la HF" in x for x in logs))
+    finally:
+        C.serial.Serial, C.serial.tools.list_ports.comports, FR.FakeSerial.RIGS = saved
+
+
 def test_plain_language(app, root):
     print("5d. Lecture en clair des bulletins (votre secteur, niveau, conduite à tenir)")
     from datetime import datetime, timezone
@@ -1494,6 +1612,75 @@ def test_scan(app, root):
         app.audio_live_connected = False
 
 
+def test_v2350_scan(app, root):
+    print("2.35.0 — scan complet de l'application sur un IC-7300 simulé au port série (il était rejeté sur chaque fréquence)")
+    import cv2
+    import wefax_station.radio.controller as C
+    from wefax_station.sim import fake_rigs as FR
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.signals import wefax_broadcast
+
+    fs = app.audio_fs
+    chart = cv2.resize(np.asarray(app._generate_realistic_test_wefax("ANA"), np.uint8), (1809, 1200))[300:340]
+    wefax, _ = wefax_broadcast(chart, fs=fs, phasing_lines=0, include_start=False, include_stop=False)
+    n = len(wefax)
+    card = apply_channel(wefax, fs, snr_db=10, seed=31)
+    noise = np.random.default_rng(33).normal(0, 0.2, n)
+    r = app.radio
+    saved = (C.serial.Serial, C.serial.tools.list_ports.comports, dict(FR.FakeSerial.RIGS), r.protocol, r.civ_addr,
+             r.actual_freq_khz, app.audio_live_connected, app.rx_decoding_active)
+    rig = FR.FakeIcom("IC-7300", echo=True)
+    rig.ptt_by = ("dtr", "rts")
+    state = {"run": True, "pos": 0}
+    try:
+        C.serial.Serial = FR.FakeSerial
+        FR.FakeSerial.RIGS = {"COM4": rig}
+        C.serial.tools.list_ports.comports = lambda: [FR.FakePortInfo("COM4", "Silicon Labs CP210x USB to UART Bridge", 0x10C4)]
+        linked = r.connect("COM4", 19200, r.PROTOCOLS[0], "94")
+        app._reset_blank_rx_sheet()
+        app.audio_live_connected = True
+        app.audio_ring = np.zeros(int(fs * 0.6), np.float32)
+        app.audio_long_ring = np.zeros(int(fs * 4.5), np.float32)
+
+        def feed():
+            if not state["run"]:
+                return
+            src = card if abs(rig.vfo_hz - 13880600) < 50 else noise  # l'audio suit le poste, pas l'application
+            k = int(0.1 * fs)
+            p0 = state["pos"] % (n - k)
+            blk = src[p0 : p0 + k].astype(np.float32)
+            state["pos"] += k
+            for ring in (app.audio_ring, app.audio_long_ring):
+                ring[:-k] = ring[k:]
+                ring[-k:] = blk
+            app.last_audio_callback = time.monotonic()
+            root.after(100, feed)
+
+        feed()
+        LOG.clear()
+        app._trigger_carrier_scan()
+        t0 = time.time()
+        while time.time() - t0 < 180:
+            root.update()
+            time.sleep(0.005)
+            if time.time() - t0 > 5 and not app.carrier_scan_active and not app.connection_busy:
+                break
+        text = "\n".join(LOG)
+        rejects = [x for x in LOG if "REJECT" in x]
+        check("IC-7300 : aucune fréquence rejetée, carte trouvée sur 13 882,5 kHz, décodage en service après le scan, "
+              "aucune émission ni écriture de menu",
+              linked and not rejects and abs(rig.vfo_hz - 13880600) < 50 and app.rx_decoding_active
+              and "WEFAX probable" in text and not rig.tx_seen and not rig.menu_writes,
+              f"{linked} {rig.vfo_hz} {app.rx_decoding_active} {rejects[:2]}")
+    finally:
+        state["run"] = False
+        pump(root, 0.3)
+        r.disconnect()
+        C.serial.Serial, C.serial.tools.list_ports.comports, FR.FakeSerial.RIGS = saved[:3]
+        r.protocol, r.civ_addr, r.actual_freq_khz, app.audio_live_connected, app.rx_decoding_active = saved[3:]
+        r.model_name = ""
+
+
 def test_ui(app, root):
     print("6. Fenêtres et commandes")
     errors = []
@@ -1581,6 +1768,7 @@ class _DictRF:
         self.writes = []
         self.logs = []
         self.actual_dial_khz = 3853.1
+        self.civ_addr = 0xA4
         self.lock = threading.Lock()
 
     def log(self, m):
@@ -3277,6 +3465,7 @@ def test_2110(app, root):
 
     class _R:
         actual_dial_khz = 7878.1
+        civ_addr, _is_705 = 0xA4, (0xA4, True)
         logs = []
 
         def log(self, m):
@@ -7791,6 +7980,7 @@ def main():
             test_recorder,
             test_planner,
             test_yaesu,
+            test_v2350,
             test_plain_language,
             test_georef,
             test_dwd_english_bulletin,
@@ -7875,6 +8065,7 @@ def main():
             test_v2300,
             test_v2310, test_v2312, test_v2330, test_v2340,
             test_scan,
+            test_v2350_scan,
             test_ui,
         )
         if not ONLY or t.__name__ in ONLY
