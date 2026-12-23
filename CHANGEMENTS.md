@@ -1,3 +1,7 @@
+# Version 2.37.1 (23/12/2026) — « Offrir un café » dans À propos
+
+- Aide › À propos : bouton « Offrir un café (PayPal) », demandé par F4NMK. Le lien s'ouvre dans le navigateur seulement au clic ; rien d'autre ne change.
+
 # Version 2.37.0 (22/12/2026) — messages APRS reçus, aide pour en envoyer
 
 Demande de F4NMK (« vérifier le fonctionnement de l'APRS » et compléter l'aide pour recevoir et envoyer des messages).

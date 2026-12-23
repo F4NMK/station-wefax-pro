@@ -415,6 +415,9 @@ class HelpDialog(QDialog):
             self.list.blockSignals(False)
 
 
+DONATE_URL = "https://www.paypal.com/donate/?hosted_button_id=HXTDUD5VZNVVW"  # PayPal de l'auteur (F4NMK)
+
+
 class AboutDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -438,7 +441,24 @@ class AboutDialog(QDialog):
             lbl.setAlignment(Qt.AlignCenter)
             lbl.setStyleSheet(style)
             lay.addWidget(lbl)
-        lay.addWidget(button("Fermer", self.close))
+        # 2.37.1 — « offrir un café » : libre, ouvert dans le navigateur seulement si on clique
+        gift = QLabel("Ce logiciel est gratuit.\nS'il vous est utile, vous pouvez offrir un café à son auteur.")
+        gift.setAlignment(Qt.AlignCenter)
+        gift.setWordWrap(True)
+        gift.setStyleSheet("color:#cbd5e1;")
+        lay.addWidget(gift)
+        self.b_donate = button("☕  Offrir un café (PayPal)", self.donate)
+        self.b_donate.setToolTip(f"Ouvre dans le navigateur (Internet nécessaire) :\n{DONATE_URL}")
+        lay.addWidget(self.b_donate, 0, Qt.AlignCenter)
+        close = button("Fermer", self.close)
+        close.setDefault(True)  # Entrée ferme la fenêtre, elle n'ouvre pas PayPal
+        self.b_donate.setAutoDefault(False)
+        lay.addWidget(close)
+
+    def donate(self):
+        from PySide6.QtGui import QDesktopServices
+
+        return QDesktopServices.openUrl(QUrl(DONATE_URL))
 
 
 # ------------------------------------------------------------------ sources officielles

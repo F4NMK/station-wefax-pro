@@ -595,7 +595,19 @@ def exercise_all(st, win, app):
         expect(0 < len(d.keys) < len(d.topics), "recherche")
         d.show_topic("apt")
         d.close()
-        win.open_about().close()
+        about = win.open_about()
+        from PySide6.QtGui import QDesktopServices
+        from wefax_station.qt import dialogs as qd
+
+        opened, real_open = [], QDesktopServices.openUrl
+        QDesktopServices.openUrl = staticmethod(lambda u: opened.append(u.toString()) or True)  # aucun navigateur ouvert
+        try:
+            expect(not opened, "rien ne s'ouvre sans clic")
+            about.b_donate.click()
+        finally:
+            QDesktopServices.openUrl = real_open
+        expect(opened == [qd.DONATE_URL] and not about.b_donate.isDefault(), f"lien de don : {opened}")
+        about.close()
 
     run("aide et à propos", help_)
     run("relecture : arrêt sans relecture en cours", lambda: st._stop_replay("essai"))
