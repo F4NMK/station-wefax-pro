@@ -439,6 +439,31 @@ def exercise_all(st, win, app):
         expect(st.install_label() == "sans choke" and not d.since.text(), "montage noté avec son heure")
         d.measure()
         expect("non commencé" in d.status.text() and not st.carrier_scan_active, "mesure refusée sans poste")
+        # 2.39.1 — moment occupé : attente puis départ seul, passage en force refusé si une carte est en cours
+        from wefax_station.core import self_update as su
+        keep, r = su.can_update_now, st.radio
+        state, started = {"why": "carte prévue dans 1 min"}, []
+        flags = (r.port_open, r.handshake_ok)
+        saved_start = it.InstallTest.start
+        try:
+            su.can_update_now = lambda s, m=None: ((m == 0 and "prévue" in state["why"]) or not state["why"], state["why"])
+            r.port_open = r.handshake_ok = True
+            it.InstallTest.start = lambda self, force=False: (not self.blocked(force) and (started.append(force) or False)) or bool(
+                setattr(self, "message", self.blocked(force)))
+            d._launch()
+            expect(not d.choice.isHidden() and not d.b_force.isHidden(), "choix proposé avant une carte")
+            state["why"] = "carte en cours (ligne 41)"
+            d._launch()
+            expect(d.b_force.isHidden(), "carte en cours jamais coupée")
+            d.wait()
+            expect(d.waiter.isActive() and "En attente" in d.status.text() and not started, "attente d'un créneau")
+            state["why"] = ""
+            d._try()
+            expect(not d.waiter.isActive() and started == [False], "mesure lancée dès que possible")
+        finally:
+            su.can_update_now, it.InstallTest.start = keep, saved_start
+            r.port_open, r.handshake_ok = flags
+            d.choice.hide()
         for m in (fake("sans choke", 5, 80), fake("choke simple", 20, 55)):
             st.add_install_measure(m)
         d.reload()

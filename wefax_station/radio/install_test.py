@@ -55,6 +55,7 @@ def s_text(dbm):
 # --------------------------------------------------------------------------------------------- mesure
 class InstallTest(RigCheck):
     WHAT, DURATION = "Mesure de l'installation", "≈ 1 min 30"
+    CHART_MARGIN_MIN = 3  # 2.39.1 — 4 min auparavant : aucun créneau pendant les séries de cartes toutes les 12 min
 
     def __init__(self, station, label, pause=time.sleep, on_done=None):
         super().__init__(station, pause)

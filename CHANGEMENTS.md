@@ -1,3 +1,8 @@
+# Version 2.39.1 (25/12/2026) — essais de l'installation : mesurer au bon moment
+
+- La mesure était refusée moins de 4 minutes avant une carte : pendant les séries du DWD (une carte toutes les 12 minutes), aucun créneau. Marge ramenée à 3 minutes.
+- Moment occupé : bouton **« Mesurer dès que possible »** (la fenêtre attend et lance la mesure), et **« Mesurer maintenant, quitte à manquer la prochaine carte »**, utile pour une rediffusion. Une carte déjà en cours n'est jamais coupée.
+
 # Version 2.39.0 (25/12/2026) — essais de l'installation : antenne, câble, choke
 
 Demande de F4NMK en posant ses chokes : « quelque chose pour tester l'installation et avoir disponible toutes les données du signal permettant d'en déduire quelque chose ». Des captures d'écran prises à des réglages différents ne se comparaient pas.

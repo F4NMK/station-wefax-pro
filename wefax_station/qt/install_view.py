@@ -162,6 +162,15 @@ class InstallDialog(QDialog):
         self.status = QLabel("")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
+        self.choice = QWidget()  # 2.39.1 — moment occupé : attendre, ou passer outre
+        cl = QHBoxLayout(self.choice)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.addWidget(button("⏳ Mesurer dès que possible", self.wait))
+        self.b_force = button("Mesurer maintenant, quitte à manquer la prochaine carte", lambda: self._launch(True))
+        cl.addWidget(self.b_force)
+        cl.addStretch(1)
+        self.choice.hide()
+        lay.addWidget(self.choice)
         split = QSplitter(Qt.Horizontal)
         left = QWidget()
         ll = QVBoxLayout(left)
@@ -208,6 +217,8 @@ class InstallDialog(QDialog):
         self.tabs.currentChanged.connect(lambda _i: self._show_pair())
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self.waiter = QTimer(self)
+        self.waiter.timeout.connect(self._try)
         self.reload()
 
     # ------------------------------------------------------------------ actions
@@ -232,11 +243,41 @@ class InstallDialog(QDialog):
             self.test.cancelled = True
             self.say("Arrêt demandé…")
             return
-        if not self.declare():
+        if self.waiter.isActive():
+            self._stop_waiting()
+            self.say("Attente annulée.")
             return
+        if self.declare():
+            self._launch()
+
+    def wait(self):
+        """Attend un créneau libre (fin de carte, 3 min avant la suivante) et lance la mesure ; fenêtre à garder ouverte."""
+        self.choice.hide()
+        self.b_go.setText("■ Annuler l'attente")
+        self.waiter.start(3000)
+        self._try()
+
+    def _stop_waiting(self):
+        self.waiter.stop()
+        self.b_go.setText(f"▶ Mesurer ({it.InstallTest.DURATION})")
+
+    def _try(self):
+        why = self.station.new_install_test("").blocked()
+        if why:
+            self.say(f"En attente d'un créneau ({why.split(' ;')[0]}). Gardez cette fenêtre ouverte.")
+        else:
+            self._stop_waiting()
+            self._launch()
+
+    def _launch(self, force=False):
+        self.choice.hide()
         self.test = self.station.new_install_test(self.station.install_label())
-        if not self.test.start():
+        if not self.test.start(force):
             self.say(self.test.message, True)
+            r = self.station.radio
+            if r.port_open and r.handshake_ok:
+                self.b_force.setVisible(self.test.blocked(True) == "")  # jamais une carte déjà en cours
+                self.choice.show()
             return
         self.b_go.setText("■ Arrêter")
         self.b_set.setEnabled(False)
@@ -318,6 +359,7 @@ class InstallDialog(QDialog):
             self.v_raw.setPlainText(self.station.install_raw_text())
 
     def closeEvent(self, e):
+        self._stop_waiting()
         if self.test is not None and self.test.running:
             self.test.cancelled = True  # les réglages du poste sont remis par la mesure elle-même
         super().closeEvent(e)

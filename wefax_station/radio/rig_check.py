@@ -29,21 +29,23 @@ class RigCheck:
         self.running, self.path, self.message = False, None, ""
 
     # ---------------------------------------------------------------- déroulement
-    def blocked(self):
-        """Raison de ne pas commencer maintenant, ou ""."""
+    CHART_MARGIN_MIN = None  # marge des mises à jour (core/self_update)
+
+    def blocked(self, force=False):
+        """Raison de ne pas commencer maintenant, ou "". force : quitte à manquer la prochaine carte (jamais celle en cours)."""
         from wefax_station.core.self_update import can_update_now
 
         if self.running:
             return "un essai est déjà en cours"
         if not (self.r.port_open and self.r.handshake_ok):
             return "aucun poste connecté : Réglages › Radio › AUTO-CONNEXION"
-        ok, why = can_update_now(self.st)
+        ok, why = can_update_now(self.st, 0 if force else self.CHART_MARGIN_MIN)
         return "" if ok else f"{why} ; recommencez dans quelques minutes"
 
-    def start(self):
+    def start(self, force=False):
         import threading
 
-        why = self.blocked()
+        why = self.blocked(force)
         if why:
             self.message = f"{self.WHAT} : non commencé, {why}." if self.WHAT != "Essai" else f"Essai non commencé : {why}."
             return False

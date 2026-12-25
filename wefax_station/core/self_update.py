@@ -134,8 +134,10 @@ def apply(root=None):
     return True, "mise à jour appliquée"
 
 
-def can_update_now(station) -> tuple:
-    """(oui, raison d'attendre) : rien qui serait coupé par une fermeture ?"""
+def can_update_now(station, chart_margin_min=None) -> tuple:
+    """(oui, raison d'attendre) : rien qui serait coupé par une fermeture ?
+    chart_margin_min (2.39.1) : minutes à garder avant la prochaine carte ; 0 = ne pas regarder le programme."""
+    margin = UPDATE_CHART_MARGIN_MIN if chart_margin_min is None else chart_margin_min
     s = station
     line = int(getattr(s, "rx_current_line", 0) or 0)
     drawing = line >= 3 and not getattr(s, "waiting_after_stop", False) and (
@@ -165,8 +167,8 @@ def can_update_now(station) -> tuple:
     # 2.33.4 — ni juste après l'heure d'une carte : le START et le phasage arrivent dans la première minute, avant
     # toute ligne tracée. Le 20/12, mises à jour appliquées à 10:29:01 et 11:35:01, une seconde après l'heure des
     # cartes de 10:29 et 11:35 : START manqué, les deux cartes rangées dans « partielles »
-    nxt = minutes_to_next_chart(s)
-    if nxt is not None and nxt < UPDATE_CHART_MARGIN_MIN:
+    nxt = minutes_to_next_chart(s) if margin > 0 else None
+    if nxt is not None and nxt < margin:
         if nxt < 0:
             return False, f"carte commencée il y a {-nxt:.0f} min (début de carte attendu)"
         return False, f"carte prévue dans {nxt:.0f} min"
