@@ -586,7 +586,7 @@ class _RfRig:
     """Poste simulé au bout d'une antenne : bruit par fréquence, émetteurs avec fading, perte, bruit local, coupure."""
 
     @staticmethod
-    def make(FR, local=0.0, loss=0.0, cut=False, seed=1, model="IC-705"):
+    def make(FR, local=0.0, loss=0.0, cut=False, seed=1, model="IC-705", vdsl=None):
         rng = np.random.default_rng(seed)
         carriers = {3855000: -80, 7646000: -72, 7880000: -66, 10100800: -75, 13882500: -84}
 
@@ -595,6 +595,8 @@ class _RfRig:
             def smeter(self):
                 hz = self.vfo_hz + 1900
                 p = [10 ** ((-104 - 12 * np.log10(hz / 4e6) + local - loss) / 10)]
+                if vdsl is not None and (5.2e6 < hz < 8.5e6 or 12e6 < hz < 17.664e6):
+                    p.append(10 ** ((vdsl - loss) / 10))
                 for f, lev in carriers.items():
                     if abs(f - hz) < 1500:
                         p.append(10 ** ((lev - loss + 4 * rng.normal()) / 10))
@@ -643,7 +645,7 @@ def test_v2390(app, root):
     try:
         ref, back, rig, t = measure("sans choke", local=22, seed=1)
         check("Mesure : 26 fréquences en deux tours, P.AMP 1 et gain au maximum, réglages de départ remis, rien d'émis",
-              ref is not None and len(ref["releves"]) == 52 and ref["conditions"]["preampli"] == 1
+              ref is not None and len([x for x in ref["releves"] if x["type"] != "marche"]) == 52 and ref["conditions"]["preampli"] == 1
               and ref["conditions"]["gain_rf"] == 255 and back == (7878100, 2, 200) and not rig.tx_seen, f"{t.message} {back}")
         same = measure("sans choke", local=22, seed=2)[0]
         good = measure("choke simple", local=12, seed=3)[0]
@@ -668,6 +670,24 @@ def test_v2390(app, root):
             a, b = (measure("a", local=18, seed=100 + 2 * s + k)[0] for k in (0, 1))
             wrong += it.compare([a], [b])["niveau"] in ("mieux", "moins", "coupure")
         check("Douze paires identiques avec fading : pas de faux verdict", wrong == 0, f"{wrong}/12")
+        # 2.39.2 — VDSL, bandes en sens contraire, mesures éloignées
+        dsl = measure("vdsl", local=2, vdsl=-86, seed=7)[0]
+        v, none = it.vdsl_check([dsl]), it.vdsl_check([ref])
+        old = {**ref, "releves": [x for x in ref["releves"] if x["type"] != "marche"]}
+        check("VDSL reconnu à ses quatre marches ; bruit ordinaire et anciennes mesures : rien d'inventé",
+              v["niveau"] == "moins" and all(x["nette"] for x in v["marches"]) and none["niveau"] == "mieux"
+              and it.vdsl_check([old]) is None, str([round(x["ecart"]) for x in v["marches"] + none["marches"]]))
+
+        def shifted(m, by, minutes=0):
+            t = datetime.fromisoformat(m["t"]) + timedelta(minutes=minutes)
+            return {**m, "t": t.isoformat(), "releves": [{**x, "raw": [max(8, min(240, r + round(by.get(x["zone"], 0) * 120 / 54)))
+                                                                    for r in x["raw"]]} for x in m["releves"]]}
+
+        mixed = it.compare([ref], [shifted(ref, {"3,8 MHz": -6, "10,1 MHz": 14})])
+        late = it.compare([ref, same], [shifted(good, {}, 150)])
+        check("Bandes en sens contraire, ou mesures à plus d'une heure : pas de conclusion",
+              "Pas de conclusion" in mixed["titre"] and late["niveau"] == "neutre" and "À confirmer" in late["titre"],
+              f"{mixed['titre']} / {late['titre']}")
     finally:
         C.serial.Serial, C.serial.tools.list_ports.comports, FR.FakeSerial.RIGS = saved
 

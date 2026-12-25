@@ -34,6 +34,17 @@ NOISE_ZONES = (
 )
 STATIONS = (("DDH3", 3855.0, "3,8 MHz"), ("DDH7", 7646.0, "7,9 MHz"), ("DDK3", 7880.0, "7,9 MHz"),
             ("DDK9", 10100.8, "10,1 MHz"), ("DDK6", 13882.5, "13,9 MHz"))
+# 2.39.2 — bords des bandes montantes / descendantes du VDSL2 (plan 998ADE17, celui autorisé en France par l'Arcep) : le
+# bruit d'une ligne VDSL y change d'un coup. (limite en kHz, côté fort, fréquences à gauche, à droite) ; de chaque côté on
+# garde la plus calme : deux de ces limites tombent dans des bandes de radiodiffusion. 3,75 MHz écarté (bande des 80 m).
+# Trouvé le 25/12 chez F4NMK : S9+9 à 5,3 MHz, S9 à 7,9, S5 à 10,1, S9+3 à 13,9 et S1 à 18 MHz.
+VDSL_EDGES = (
+    (5200.0, "droite", (5120.0, 5145.0, 5165.0), (5235.0, 5255.0, 5275.0)),
+    (8500.0, "gauche", (8425.0, 8445.0, 8465.0), (8535.0, 8555.0, 8575.0)),
+    (12000.0, "droite", (11922.0, 11942.0, 11962.0, 11982.0), (12018.0, 12105.0, 12125.0, 12145.0)),
+    (17664.0, "gauche", (17607.0, 17622.0, 17632.0, 17642.0), (17687.0, 17702.0, 17912.0, 17932.0)),
+)
+STEP_DB = 8.0  # marche nette ; le bruit naturel ne change pas en 100 à 300 kHz
 ROUNDS = 2
 FLOOR_RAW = 7  # en dessous (S0), le S-mètre ne descend plus : le vrai niveau peut être plus bas
 HEARD_DB = 6.0  # une station « sort du bruit » à partir d'un point S
@@ -73,15 +84,20 @@ class InstallTest(RigCheck):
             r.set_rf_gain(255)
             jobs = [("bruit", z, "", k) for z, ks in NOISE_ZONES for k in ks] + [("station", z, i, k) for i, k, z in STATIONS]
             jobs.sort(key=lambda j: j[3])
+            edges = [("marche", f"{e / 1000:.1f} MHz", side, k) for e, _s, lo, hi in VDSL_EDGES
+                     for side, ks in (("gauche", lo), ("droite", hi)) for k in ks]
+            total, done = ROUNDS * len(jobs) + len(edges), 0
             for n in range(ROUNDS):
-                for i, (kind, zone, sid, khz) in enumerate(jobs if n % 2 == 0 else jobs[::-1]):
+                todo = jobs if n % 2 == 0 else jobs[::-1] + edges  # les marches : un seul passage, à la fin
+                for kind, zone, sid, khz in todo:
                     if self.cancelled:
                         break
                     arb = getattr(self.st, "hybrid_arbiter", None)
                     if arb is not None:  # le chien de garde des scans (70 s) ne doit pas couper la mesure
                         arb.scan_started_mono = time.monotonic()
                     readings.append(self._spot(n + 1, kind, zone, sid, khz))
-                    self.progress = (n * len(jobs) + i + 1) / (ROUNDS * len(jobs))
+                    done += 1
+                    self.progress = done / total
                     self.message = f"Mesure en cours : {100 * self.progress:.0f} % ({khz:.0f} kHz)"
             conditions = {"preampli": int(r.actual_preamp), "attenuateur": bool(r.actual_att), "nr": False,
                           "gain_rf": int(getattr(r, "actual_rf_gain", 255) or 0), "mode": str(r.actual_mode_str),
@@ -174,6 +190,39 @@ def summary(measures):
             "n": len(measures), "t": [m["t"] for m in measures]}
 
 
+def vdsl_check(measures):
+    """Marches de bruit aux limites du VDSL2. Renvoie None si la mesure ne les contient pas (avant 2.39.2).
+
+    {"marches": [{khz, gauche, droite, ecart (> 0 dans le sens du VDSL), nette}], "niveau", "titre", "texte"}"""
+    lev = {}
+    for m in measures:
+        for x in m["releves"]:
+            if x["type"] == "marche" and x["raw"]:
+                lev.setdefault((x["zone"], x["id"], x["khz"]), []).append(raw_to_dbm(median(x["raw"]), m.get("s9", 120)))
+    if not lev:
+        return None
+    steps = []
+    for edge, strong, lo, hi in VDSL_EDGES:
+        z = f"{edge / 1000:.1f} MHz"
+        a, b = ([median(lev[z, side, k]) for k in ks if (z, side, k) in lev] for side, ks in (("gauche", lo), ("droite", hi)))
+        if a and b:
+            d = (min(a) - min(b)) * (1 if strong == "gauche" else -1)
+            steps.append({"khz": edge, "gauche": min(a), "droite": min(b), "ecart": d, "nette": d >= STEP_DB, "fort": strong})
+    n, wrong = sum(s["nette"] for s in steps), sum(s["ecart"] <= -STEP_DB for s in steps)
+    if n >= 3 and not wrong:
+        level, title = "moins", "Bruit de type VDSL très probable"
+        text = (f"Le bruit change d'un coup à {n} des {len(steps)} limites de bande du VDSL2 (Internet par fil téléphonique), dans le "
+                "bon sens. La source peut être votre ligne ou celle d'un voisin. Pour le savoir : débranchez votre box du "
+                "téléphone et remesurez.")
+    elif n >= 2 and not wrong:
+        level, title = "neutre", "Bruit de type VDSL possible"
+        text = f"{n} marches sur {len(steps)} dans le sens attendu. À remesurer à une autre heure, ou à regarder sur le spectre du poste."
+    else:
+        level, title = "mieux", "Pas de signature VDSL"
+        text = "Le bruit ne change pas d'un coup aux limites de bande du VDSL2. Un bruit fort viendrait alors d'autre chose."
+    return {"marches": steps, "niveau": level, "titre": title, "texte": text}
+
+
 def compare(ref, new):
     """Écart « new » moins « ref » (listes de mesures) et verdict en clair."""
     a, b = summary(ref), summary(new)
@@ -200,6 +249,14 @@ def compare(ref, new):
     gap_min = abs(tb - ta) / 60.0
     level, title, text = _verdict(a, b, dn, ds, dm, limit)
     notes = []
+    # 2.39.2 — la médiane cache des bandes qui vont en sens contraire (25/12 : −5 dB à 3,8 MHz, +15 à 10,1 : « inchangé »)
+    if level != "coupure" and not (a["mort"] or b["mort"]) and dz and min(dz) <= -limit and max(dz) >= limit:
+        down, up = (f((v, z) for z, v in zones.items() if v is not None) for f in (min, max))
+        level, title = "neutre", "Pas de conclusion : le bruit ne change pas dans le même sens partout"
+        text = (f"Il baisse à {down[1]} ({down[0]:+.0f} dB) et monte à {up[1]} ({up[0]:+.0f} dB). Un choke, un câble ou un contrepoids "
+                "agit plutôt dans le même sens sur des bandes voisines : c'est sans doute l'effet de l'heure ou d'un parasite.")
+    elif gap_min > 60 and level in ("mieux", "moins") and not (a["mort"] or b["mort"]):
+        level, title = "neutre", f"À confirmer, mesures trop éloignées. {title}"
     if gap_min > 60 and level != "coupure":
         notes.append(f"Les deux installations ont été mesurées à {_hours(gap_min)} d'écart : la propagation et le bruit naturel "
                      "changent dans l'intervalle, surtout au lever et au coucher du soleil.")
@@ -347,4 +404,7 @@ def measure_text(m):
         L.append(f"{kind:<8} {zone:<9} {sid or '—':<8} {khz:>8.1f}  {v[0]:>7} {v[1]:>7}  "
                  + " | ".join(" ".join(map(str, t[n]["raw"])) for n in (1, 2) if n in t) + (f"  [{extra}]" if extra else ""))
     L += ["", f"Écart habituel entre les deux tours : {s['dispersion']:.1f} dB"]
+    v = vdsl_check([m])
+    if v:
+        L += [f"{v['titre']} : " + " ; ".join(f"{x['khz'] / 1000:.3f} MHz {x['ecart']:+.0f} dB" for x in v["marches"])]
     return "\n".join(L)

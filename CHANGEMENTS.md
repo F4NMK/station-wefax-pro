@@ -1,3 +1,9 @@
+# Version 2.39.2 (25/12/2026) — premières mesures réelles : verdict corrigé, recherche du VDSL
+
+- **Verdict trompeur** sur les deux premières mesures de F4NMK (IC-705, 2 h 30 d'écart) : « Bruit inchangé » alors que le bruit baissait de 5 dB à 3,8 MHz et montait de 15 dB à 10,1 MHz. Des bandes en sens contraire, ou plus d'une heure entre les mesures, ne donnent plus de conclusion.
+- **Recherche du VDSL** dans chaque mesure : bruit comparé de part et d'autre de 5,2, 8,5, 12 et 17,664 MHz, limites du plan de fréquences VDSL2 autorisé en France. Idée venue de ces mesures : bruit fort à 5,3, 7,9 et 13,9 MHz, plus faible à 10,1, presque nul à 18 MHz. Vérifié sur poste simulé ; à confirmer sur le terrain.
+- Durée réelle constatée sur l'IC-705 : 54 s pour les deux tours ; environ 1 min 20 avec cette recherche.
+
 # Version 2.39.1 (25/12/2026) — essais de l'installation : mesurer au bon moment
 
 - La mesure était refusée moins de 4 minutes avant une carte : pendant les séries du DWD (une carte toutes les 12 minutes), aucun créneau. Marge ramenée à 3 minutes.

@@ -50,6 +50,12 @@ def single_html(m):
     H.append("<p><b>Émetteurs du DWD</b></p>" + _table(("Station", "kHz", "S-mètre", "Au-dessus du bruit"), [
         (E(k), f"{v['khz']:.1f}", it.s_text(v["dbm"]), (f"{v['marge']:+.0f} dB" if v["marge"] is not None else "—")
          + ("" if v["entendue"] else f" <span style='{GREY}'>(non reçue)</span>")) for k, v in s["stations"].items()]))
+    v = it.vdsl_check([m])
+    if v:
+        H.append(f"<p><b>Internet par fil téléphonique (VDSL)</b> : <span style='color:{COLORS[v['niveau']]}'><b>{E(v['titre'])}</b></span>"
+                 f"<br>{E(v['texte'])}</p>" + _table(("Limite", "Juste avant", "Juste après", "Marche attendue"), [
+                     (f"{x['khz'] / 1000:.3f} MHz".replace(".", ","), it.s_text(x["gauche"]), it.s_text(x["droite"]),
+                      f"{x['ecart']:+.0f} dB {'✓' if x['nette'] else ''}") for x in v["marches"]]))
     H.append(f"<p style='{GREY}'>{E(m['label'])}, {m['t'][11:16]} UTC. Entre les deux tours, le bruit a varié de "
              f"{s['dispersion']:.1f} dB. L'échelle du S-mètre n'est pas étalonnée : les dB sont indicatifs.</p>")
     return "".join(H)
@@ -152,7 +158,7 @@ class InstallDialog(QDialog):
         self.b_go = button(f"▶ Mesurer ({it.InstallTest.DURATION})", self.measure, "#0e7490")
         row.addWidget(self.b_go)
         lay.addLayout(row)
-        lay.addWidget(note("Réception seule. La mesure parcourt 26 fréquences deux fois, en P.AMP 1 et sans NR, puis remet vos réglages. "
+        lay.addWidget(note("Réception seule. La mesure parcourt 26 fréquences deux fois, puis cherche un bruit de VDSL, en P.AMP 1 et sans NR, puis remet vos réglages. "
                            "À lancer entre deux cartes. Ne changez qu'une chose à la fois, et mesurez avant et après sans attendre."))
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
