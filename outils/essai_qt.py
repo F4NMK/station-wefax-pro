@@ -416,6 +416,45 @@ def exercise_all(st, win, app):
 
     run("essai du poste", rig_check_window)
 
+    def install_window():
+        # 2.39.0 — essais de l'installation : montage noté après coup, refus clair sans poste, comparaison affichée
+        from datetime import datetime, timezone
+        from wefax_station.qt.install_view import parse_since
+        from wefax_station.radio import install_test as it
+
+        def fake(label, minute, noise):
+            rel = [{"tour": n, "type": k, "zone": z, "id": i, "khz": f, "raw": [v] * 6} for n in (1, 2) for k, z, i, f, v in
+                   [("bruit", z, "", f, noise) for z, fs in it.NOISE_ZONES for f in fs]
+                   + [("station", z, i, f, 125) for i, f, z in it.STATIONS]]
+            return {"t": f"2026-12-25T10:{minute:02d}:00+00:00", "label": label, "poste": "IC-705", "version": "x", "s9": 120,
+                    "conditions": {"preampli": 1, "gain_rf": 255, "mode": "USB-D", "filtre": "FIL1"}, "releves": rel}
+
+        t = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
+        expect(parse_since("11h05", t).hour == 11 and parse_since("24/12 15:20", t).day == 24
+               and parse_since("23:00", t).day == 24 and parse_since("") is None, "heure de pose comprise")
+        d = win.open_install_tests()
+        d.label.setEditText("sans choke")
+        d.since.setText("00:01")
+        d.declare()
+        expect(st.install_label() == "sans choke" and not d.since.text(), "montage noté avec son heure")
+        d.measure()
+        expect("non commencé" in d.status.text() and not st.carrier_scan_active, "mesure refusée sans poste")
+        for m in (fake("sans choke", 5, 80), fake("choke simple", 20, 55)):
+            st.add_install_measure(m)
+        d.reload()
+        for i in range(4):
+            d.tabs.setCurrentIndex(i)
+            app.processEvents()
+        d.tabs.setCurrentIndex(1)
+        app.processEvents()
+        expect("Gain réel" in d.v_cmp.toPlainText() and d.list.count() == 2 and "DDK3" in d.v_raw.toPlainText()
+               and "Bruit" in d.v_one.toPlainText(), "comparaison de deux montages")
+        d.close()
+        st._install_path().unlink(missing_ok=True)
+        st.__dict__.pop("_install_cache", None)
+
+    run("essais de l'installation", install_window)
+
     def text_layout():
         # 2.27.4 — bulletin texte en cours : le téléscripteur s'agrandit, puis reprend sa hauteur
         arb = st.hybrid_arbiter

@@ -135,6 +135,9 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `weather/grib.py` | Décodeur GRIB 1 sans bibliothèque externe | nouveau (2.8.7) |
 | `weather/local_model.py` | IA embarquée : réseau de neurones en numpy, climat des stations voisines, choix des questions (`assets/ia_meteo.npz`) | nouveau (2.38.0) |
 | `weather/local_forecast.py` | Prévision à terre 0-12 h : questions, données reçues, mémoire du lieu, lignes du bulletin | nouveau (2.38.0) |
+| `radio/install_test.py` | Essais de l'installation : mesure à réglages fixes, comparaison de deux montages, verdict | nouveau (2.39.0) |
+| `app/install_watch.py` | Mémoire des montages et des mesures, suivi continu du signal, zip à envoyer | nouveau (2.39.0) |
+| `qt/install_view.py` | Fenêtre « Essais de l'installation » | nouveau (2.39.0) |
 | `app/local_ai.py` | Lien entre la station et la prévision locale (réponses, calcul, contrôle périodique) | nouveau (2.38.0) |
 | `qt/local_forecast_view.py` | Onglet « Chez vous (IA) » | nouveau (2.38.0) |
 | `weather/nowcast.py` | Situation actuelle et prévision 3-6 h du secteur, indice de fiabilité (faits / prévisions reçues / estimation séparés) | nouveau (2.10.0) |

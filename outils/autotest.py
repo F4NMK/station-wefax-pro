@@ -582,6 +582,161 @@ def test_yaesu(app, root):
         C.serial.Serial, C.serial.tools.list_ports.comports = saved
 
 
+class _RfRig:
+    """Poste simulé au bout d'une antenne : bruit par fréquence, émetteurs avec fading, perte, bruit local, coupure."""
+
+    @staticmethod
+    def make(FR, local=0.0, loss=0.0, cut=False, seed=1, model="IC-705"):
+        rng = np.random.default_rng(seed)
+        carriers = {3855000: -80, 7646000: -72, 7880000: -66, 10100800: -75, 13882500: -84}
+
+        class Rig(FR.FakeIcom):
+            @property
+            def smeter(self):
+                hz = self.vfo_hz + 1900
+                p = [10 ** ((-104 - 12 * np.log10(hz / 4e6) + local - loss) / 10)]
+                for f, lev in carriers.items():
+                    if abs(f - hz) < 1500:
+                        p.append(10 ** ((lev - loss + 4 * rng.normal()) / 10))
+                dbm = -140 if cut else 10 * np.log10(sum(p)) + 10 * (self.preamp > 0) + rng.normal() * 0.7
+                raw = (dbm + 127) / 54 * 120 if dbm < -73 else 120 + (dbm + 73) / 60 * 121
+                return int(max(0, min(241, raw)))
+
+            @smeter.setter
+            def smeter(self, v):
+                pass
+
+        return Rig(model)
+
+
+def test_v2390(app, root):
+    print("2.39.0 — essais de l'installation : mesure à réglages fixes, comparaison de deux montages, suivi du signal")
+    import zipfile as _zip
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from wefax_station.app.install_watch import InstallWatchMixin
+    from wefax_station.radio import controller as C
+    from wefax_station.radio import install_test as it
+    from wefax_station.sim import fake_rigs as FR
+
+    saved = (C.serial.Serial, C.serial.tools.list_ports.comports, FR.FakeSerial.RIGS)
+    rng = np.random.default_rng(3)
+
+    def measure(label, **kw):
+        rig = _RfRig.make(FR, **kw)
+        FR.FakeSerial.RIGS = {"COM4": rig}
+        C.serial.Serial = FR.FakeSerial
+        C.serial.tools.list_ports.comports = lambda: [FR.FakePortInfo("COM4", "Silicon Labs CP210x USB to UART Bridge (COM4)", 0x10C4)]
+        r = C.UnifiedRadioController(log_callback=lambda _m: None)
+        r.auto_detect_port_and_connect("AUTO (Icom puis Yaesu)")
+        r.set_wefax_frequency(7880.0, True)
+        r.set_preamp(2)
+        r.set_rf_gain(200)
+        fake = SimpleNamespace(radio=r, audio_live_connected=True, audio_fs=12000, audio_ring=rng.normal(0, 0.05, 24000))
+        t = it.InstallTest(fake, label, pause=lambda s: None)
+        t.run()
+        back = (rig.vfo_hz, rig.preamp, rig.rf_gain)
+        r.disconnect() if hasattr(r, "disconnect") else None
+        return t.result, back, rig, t
+
+    try:
+        ref, back, rig, t = measure("sans choke", local=22, seed=1)
+        check("Mesure : 26 fréquences en deux tours, P.AMP 1 et gain au maximum, réglages de départ remis, rien d'émis",
+              ref is not None and len(ref["releves"]) == 52 and ref["conditions"]["preampli"] == 1
+              and ref["conditions"]["gain_rf"] == 255 and back == (7878100, 2, 200) and not rig.tx_seen, f"{t.message} {back}")
+        same = measure("sans choke", local=22, seed=2)[0]
+        good = measure("choke simple", local=12, seed=3)[0]
+        loss = measure("coax long", local=22, loss=7, seed=4)[0]
+        bad = measure("chargeur branché", local=32, seed=5)[0]
+        cut = measure("choke double", cut=True, seed=6)[0]
+        got = {n: it.compare([ref, same], [m]) for n, m in (("bon", good), ("perte", loss), ("parasite", bad), ("coupure", cut))}
+        got["pareil"] = it.compare([ref], [same])
+        check("Choke efficace : le bruit baisse d'environ 10 dB, les stations gardent leur niveau, verdict « gain réel »",
+              got["bon"]["niveau"] == "mieux" and -13 < got["bon"]["bruit"] < -6 and got["bon"]["marge"] > 4,
+              f"{got['bon']['bruit']:.1f} {got['bon']['marge']:.1f} {got['bon']['titre']}")
+        check("Même montage mesuré deux fois : aucune différence annoncée", got["pareil"]["niveau"] == "neutre"
+              and "Pas de différence" in got["pareil"]["titre"], got["pareil"]["titre"])
+        check("Simple perte (câble) : dite sans gain, même si le bruit baisse", got["perte"]["niveau"] == "neutre"
+              and "Tout baisse" in got["perte"]["titre"], got["perte"]["titre"])
+        check("Parasite nouveau : signalé", got["parasite"]["niveau"] == "moins" and "Plus de bruit" in got["parasite"]["titre"],
+              got["parasite"]["titre"])
+        check("S-mètre à zéro partout : coupure ou court-circuit, ne pas émettre", got["coupure"]["niveau"] == "coupure"
+              and "ne pas émettre" in got["coupure"]["texte"] and it.single_verdict(it.summary([cut]))[0] == "coupure")
+        wrong = 0
+        for s in range(12):  # fading seul : le hasard ne doit pas fabriquer un gain
+            a, b = (measure("a", local=18, seed=100 + 2 * s + k)[0] for k in (0, 1))
+            wrong += it.compare([a], [b])["niveau"] in ("mieux", "moins", "coupure")
+        check("Douze paires identiques avec fading : pas de faux verdict", wrong == 0, f"{wrong}/12")
+    finally:
+        C.serial.Serial, C.serial.tools.list_ports.comports, FR.FakeSerial.RIGS = saved
+
+    path = app._install_path()
+    old = path.read_bytes() if path.is_file() else None
+    path.unlink(missing_ok=True)
+    app.__dict__.pop("_install_cache", None)
+    try:
+        now = datetime.now(timezone.utc)
+        app.set_installation("sans choke", now - timedelta(hours=5))
+        app.set_installation("choke simple", now - timedelta(hours=2))
+        for m in (ref, good):
+            app.add_install_measure(m)
+        app.__dict__.pop("_install_cache", None)
+        check("Montages et mesures relus du disque ; comparaison par nom ; heure à venir refusée",
+              app.install_label() == "choke simple" and app.install_label(now - timedelta(hours=3)) == "sans choke"
+              and app.install_compare("sans choke", "choke simple")["niveau"] == "mieux"
+              and _raises(lambda: app.set_installation("x", now + timedelta(hours=1))))
+        def meta(h, sn):
+            return {"utc_reception_fin": (now - timedelta(hours=h)).isoformat(), "lines": 1200, "carrier_khz": 7880.0,
+                    "snr_proxy_db": sn, "pixels_fiables_pct": 60 + sn}
+
+        g = it.charts_by_label([meta(4, 12), meta(3, 14), meta(1.95, 40), meta(1, 18)], app.install_data()["installations"])[7880.0]
+        check("Cartes rangées par montage, celle reçue pendant le changement écartée",
+              g["sans choke"]["n"] == 2 and g["sans choke"]["sn"] == 13 and g["choke simple"]["n"] == 1, str(g)[:200])
+        r = app.radio
+        keep = {k: getattr(r, k, None) for k in ("port_open", "handshake_ok", "s_meter_valid", "actual_nr", "actual_att", "actual_rf_gain",
+                                                  "actual_preamp")}
+        try:
+            r.port_open = r.handshake_ok = r.s_meter_valid = True
+            r.actual_nr, r.actual_att, r.actual_rf_gain, r.actual_preamp = False, False, 255, 1
+            row = app.signal_row(now)
+            rows = [{k: str(v) for k, v in row.items()} for _ in range(8)]
+            app.carrier_scan_active, scan = True, app.carrier_scan_active
+            busy = app.signal_row(now)
+            app.carrier_scan_active = scan
+        finally:
+            for k, v in keep.items():
+                setattr(r, k, v)
+        noisy = [{**x, "nr": "1"} for x in rows]
+        check("Suivi continu : une ligne complète avec le montage, rien pendant un scan, lignes avec NR écartées",
+              row["installation"] == "choke simple" and busy is None and len(it.log_by_label(rows)) == 1
+              and not it.log_by_label(noisy), str(row)[:200])
+        z = app.export_install_zip()
+        with _zip.ZipFile(z) as f:
+            names = f.namelist()
+            ok = "mesures.json" in names and "DDK3" in f.read("mesures.txt").decode("utf-8")
+        z.unlink()
+        check("Zip à envoyer : mesures en clair et en données", ok, str(names)[:150])
+        path.write_text('{"installations": 3', encoding="utf-8")
+        app.__dict__.pop("_install_cache", None)
+        check("Fichier abîmé mis de côté, pas écrasé", app.install_data()["mesures"] == []
+              and path.with_suffix(".abime.json").is_file() and issubclass(type(app), InstallWatchMixin))
+    finally:
+        path.with_suffix(".abime.json").unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+        if old is not None:
+            path.write_bytes(old)
+        app.__dict__.pop("_install_cache", None)
+
+
+def _raises(fn, kind=ValueError):
+    try:
+        fn()
+    except kind:
+        return True
+    return False
+
+
 def test_v2380(app, root):
     print("2.38.0 — IA embarquée : prévision à terre 0-12 h, questions simples, mémoire du lieu, bulletins")
     import json as _json
@@ -8252,6 +8407,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2390,
             test_v2380,
             test_v2370,
             test_v2360,

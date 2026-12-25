@@ -1,3 +1,15 @@
+# Version 2.39.0 (25/12/2026) — essais de l'installation : antenne, câble, choke
+
+Demande de F4NMK en posant ses chokes : « quelque chose pour tester l'installation et avoir disponible toutes les données du signal permettant d'en déduire quelque chose ». Des captures d'écran prises à des réglages différents ne se comparaient pas.
+
+- **Réception › Essais › « Antenne, câble, choke : mesurer et comparer… »** (`radio/install_test.py`, `app/install_watch.py`, `qt/install_view.py`). On nomme le montage en place, on mesure (≈ 1 min 30), on change une chose, on mesure de nouveau.
+- **Mesure toujours identique** : P.AMP 1, atténuateur et NR coupés, gain RF au maximum. S-mètre sur 21 fréquences libres de 3,8 à 24,6 MHz (le bruit) puis sur cinq émetteurs du DWD (le signal), deux fois. Réglages de départ remis ; réception seule.
+- **Comparaison en clair** : gain réel, simple perte, bruit nouveau, fading probable, aucune différence mesurable, ou coupure / court-circuit. L'écart entre les deux tours fixe le plus petit écart retenu.
+- **Cartes et suivi** : les cartes archivées sont rangées selon le montage en place à leur heure (une pose oubliée se déclare après coup) ; suivi continu du signal, une ligne toutes les 20 s (`journaux/signal_AAAA-MM-JJ.csv`, 30 jours gardés).
+- **Toutes les données** : valeurs brutes du S-mètre à l'écran, et un zip unique à envoyer.
+- **Limites** : dB indicatifs, l'échelle d'un S-mètre n'est pas étalonnée. Vérifié sur poste simulé (choke efficace, perte, parasite, coupure, douze paires identiques avec fading sans faux verdict) ; pas encore sur un vrai poste. Durée estimée, à confirmer. Les fréquences dites libres peuvent être occupées par moments : la médiane de trois l'atténue.
+- Autotest : test_v2390 (12 vérifications).
+
 # Version 2.38.0 (25/12/2026) — le temps chez vous, par une IA embarquée
 
 Demande de F4NMK (« un moteur IA embarqué capable d'aider à la prévision météo à quelques heures du secteur de l'opérateur », qui pose des questions simples, fiable et peu gourmand).

@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from wefax_station.app.aprs_watch import AprsWatchMixin
+from wefax_station.app.install_watch import InstallWatchMixin
 from wefax_station.app.local_ai import LocalAiMixin
 from wefax_station.app.second_receiver import SecondReceiverMixin
 from wefax_station.app.archive_access import ArchiveAccessMixin
@@ -753,6 +754,7 @@ class StationWindow(QMainWindow):
         rec.addSeparator()
         act(rec, "rec_dir", "Ouvrir le dossier des enregistrements", lambda: st.open_path(st._recordings_dir()))
         tests = m.addMenu("Essais (entre deux cartes)")  # 2.34.0 — menus allégés : essais regroupés
+        act(tests, "install_tests", "Antenne, câble, choke : mesurer et comparer…", self.open_install_tests)
         act(tests, "nr_ab", "Réducteur de bruit du poste (A/B, 2 min)", st.nr_ab_test)
         act(tests, "aprs_test", "Réception APRS en VHF (10 min)", st.aprs_test)
 
@@ -943,6 +945,12 @@ class StationWindow(QMainWindow):
             buttons=(("🧪 Lancer l'essai", launch), ("📂 Dossier des rapports", folder)),
         ))
         return dlg
+
+    def open_install_tests(self):
+        """2.39.0 — antenne, câble, choke : mesurer et comparer deux montages (qt/install_view.py)."""
+        from wefax_station.qt.install_view import InstallDialog
+
+        return self._dialog("install_tests", lambda: InstallDialog(self.station, self))
 
     def open_settings(self, tab="RADIO"):
         from wefax_station.qt.settings import SettingsDialog
@@ -1180,6 +1188,7 @@ class QtStationApp(
     WinlinkLinkMixin,
     AprsWatchMixin,
     LocalAiMixin,
+    InstallWatchMixin,
     SecondReceiverMixin,
     QtViewMixin,
 ):

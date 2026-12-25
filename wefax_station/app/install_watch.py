@@ -1,0 +1,234 @@
+"""Essais de l'installation : mémoire des mesures, installation en place et suivi continu du signal (2.39.0).
+
+Commun à toute interface. Trois sources, réunies par radio/install_test.py pour comparer deux montages :
+* les mesures demandées par l'opérateur (profil/essais_installation.json) ;
+* les cartes archivées, rangées d'après l'installation en place à leur heure ;
+* le suivi continu : une ligne toutes les 20 s pendant la réception (receptions/<jour>/journaux/signal_<jour>.csv).
+Lecture seule : aucun réglage du poste n'est changé hors d'une mesure demandée.
+"""
+
+import csv
+import json
+import zipfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from wefax_station.core.errors import note_swallowed
+from wefax_station.radio import install_test as it
+from wefax_station.storage.atomic import atomic_json
+
+LOG_FIELDS = ("utc", "installation", "khz", "station", "mode", "etape", "ligne", "s_raw", "s_metre", "preampli", "att", "nr",
+              "gain_rf", "sn_bande_db", "pic_db", "pic_hz", "snr_bandeau_db", "stabilite_pct", "creux_pct")
+LOG_KEEP_DAYS = 30
+MAX_MEASURES = 200
+
+
+class InstallWatchMixin:
+    SIGNAL_LOG_MS = 20000
+
+    # ------------------------------------------------------------------ mémoire
+    def _install_path(self):
+        ws = getattr(self, "portable_ws", None)
+        return None if ws is None else Path(ws.profile_dir()) / "essais_installation.json"
+
+    def install_data(self):
+        """{"installations": [{t, label}], "mesures": [...]} ; un fichier abîmé est mis de côté, jamais écrasé."""
+        path = self._install_path()
+        cached = self.__dict__.get("_install_cache")
+        if cached is not None and cached[0] == path:
+            return cached[1]
+        data = {"version": 1, "installations": [], "mesures": []}
+        if path is not None and path.is_file():
+            try:
+                got = json.loads(path.read_text(encoding="utf-8"))
+                data["installations"] = sorted((p for p in got["installations"] if datetime.fromisoformat(p["t"]).tzinfo and p["label"]),
+                                               key=lambda p: p["t"])
+                for m in got["mesures"]:
+                    it.summary([m])
+                    datetime.fromisoformat(m["t"]).timestamp()
+                    data["mesures"].append(m)
+            except Exception as exc:
+                note_swallowed("app.install_watch:lecture", exc)
+                try:
+                    path.replace(path.with_suffix(".abime.json"))
+                except OSError as exc2:
+                    note_swallowed("app.install_watch:mise_de_cote", exc2)
+                data = {"version": 1, "installations": [], "mesures": []}
+        self._install_cache = (path, data)
+        return data
+
+    def _install_save(self):
+        path = self._install_path()
+        if path is not None:
+            atomic_json(path, self.install_data())
+
+    def install_label(self, when=None):
+        return it.label_at(self.install_data()["installations"], when or datetime.now(timezone.utc))
+
+    def install_labels(self):
+        """Étiquettes connues, la plus récente d'abord."""
+        d = self.install_data()
+        seen = [x["label"] for x in sorted(d["installations"] + d["mesures"], key=lambda x: x["t"], reverse=True)]
+        return list(dict.fromkeys(seen))
+
+    def set_installation(self, label, since=None):
+        """« Ce montage est en place depuis… » : sert à ranger les cartes et le suivi, y compris déjà reçus."""
+        label = " ".join(str(label).split())[:60]
+        if not label:
+            raise ValueError("donnez un nom à l'installation")
+        now = datetime.now(timezone.utc)
+        since = since or now
+        if since > now + timedelta(minutes=1):
+            raise ValueError("cette heure n'est pas encore passée")
+        d = self.install_data()
+        if it.label_at(d["installations"], since) != label:
+            t = since.isoformat(timespec="seconds")
+            keep = [p for p in d["installations"] if p["t"] != t]
+            d["installations"] = sorted(keep + [{"t": t, "label": label}], key=lambda p: p["t"])[-300:]
+            self._install_save()
+        return label
+
+    def add_install_measure(self, result):
+        d = self.install_data()
+        d["mesures"] = (d["mesures"] + [result])[-MAX_MEASURES:]
+        self._install_save()
+
+    def drop_install_measure(self, t):
+        d = self.install_data()
+        d["mesures"] = [m for m in d["mesures"] if m["t"] != t]
+        self._install_save()
+
+    def new_install_test(self, label):
+        """Prépare une mesure ; start() la lance hors du fil de l'interface, le résultat est gardé dans ce fil."""
+        return it.InstallTest(self, label, on_done=lambda r: self.run_on_ui_thread(lambda: self.add_install_measure(r)))
+
+    def install_compare(self, ref_label, new_label, hours=6.0):
+        """Compare deux installations avec leurs mesures les plus proches dans le temps (fenêtre de `hours`)."""
+        ms = self.install_data()["mesures"]
+        a = [m for m in ms if m["label"] == ref_label]
+        b = [m for m in ms if m["label"] == new_label]
+        if not a or not b:
+            return None
+
+        def ts(m):
+            return datetime.fromisoformat(m["t"]).timestamp()
+
+        end = ts(b[-1])
+        b = [m for m in b if end - ts(m) <= hours * 3600]
+        near = [m for m in a if abs(ts(m) - end) <= hours * 3600]
+        return it.compare(near or [min(a, key=lambda m: abs(ts(m) - end))], b)
+
+    # ------------------------------------------------------------------ cartes et suivi continu
+    def _reception_days(self, days):
+        root = Path(self.portable_ws.operator_dir()) / "receptions"
+        first = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+        return [d for d in sorted(root.glob("20??-??-??")) if d.name >= first]
+
+    def install_charts(self, days=7):
+        from wefax_station.core.reception_history import is_derived_chart
+
+        metas = []
+        for d in self._reception_days(days):
+            for f in sorted((d / "cartes").glob("2*_*.json")):
+                if is_derived_chart(f):
+                    continue
+                try:
+                    metas.append(json.loads(f.read_text(encoding="utf-8")))
+                except (OSError, ValueError) as exc:
+                    note_swallowed("app.install_watch:carte", exc)
+        return it.charts_by_label(metas, self.install_data()["installations"])
+
+    def install_log(self, days=3):
+        """Suivi continu relu ; l'installation est celle déclarée pour l'heure de la ligne, même après coup."""
+        rows, periods = [], self.install_data()["installations"]
+        for d in self._reception_days(days):
+            for f in (d / "journaux").glob("signal_*.csv"):
+                try:
+                    with f.open(encoding="utf-8-sig", newline="") as fh:
+                        for r in csv.DictReader(fh, delimiter=";"):
+                            try:
+                                r["installation"] = it.label_at(periods, datetime.fromisoformat(r["utc"]))
+                            except (KeyError, TypeError, ValueError):
+                                continue
+                            rows.append(r)
+                except OSError as exc:
+                    note_swallowed("app.install_watch:suivi", exc)
+        return it.log_by_label(rows)
+
+    def signal_row(self, now=None):
+        """Une ligne du suivi, ou None s'il n'y a rien à noter (poste absent, scan, veille APRS, relecture…)."""
+        r = self.radio
+        arb = getattr(self, "hybrid_arbiter", None)
+        if not (r.port_open and r.handshake_ok and r.s_meter_valid) or any(
+                getattr(self, k, False) for k in ("carrier_scan_active", "connection_busy", "aprs_session_active", "replay_active",
+                                                  "winlink_session_active")):
+            return None
+        now = now or datetime.now(timezone.utc)
+        info = getattr(self, "_candidate_dashboard_info", None) or {}
+        st = self._stability_summary() or {}
+        mode = str(getattr(arb, "active_pipeline", "") or "WEFAX")
+        drawing = str(getattr(self, "current_wefax_stage", "")) == "IMAGE"
+
+        def num(v, nd=1):
+            return "" if v is None else round(float(v), nd)
+
+        return dict(zip(LOG_FIELDS, (
+            now.isoformat(timespec="seconds"), self.install_label(now), round(float(r.actual_freq_khz), 1), r.active_station_id, mode,
+            ("image" if drawing else "porteuse") if mode == "WEFAX" else "texte", int(getattr(self, "rx_current_line", 0) or 0),
+            int(r.s_meter_raw), r.s_meter_label, int(r.actual_preamp), int(bool(r.actual_att)), int(bool(getattr(r, "actual_nr", False))),
+            int(getattr(r, "actual_rf_gain", 255) or 0), num(info.get("proxy_db")), num(info.get("peak_contrast_db")),
+            num(info.get("peak_hz"), 0), num(getattr(self, "raw_snr_db", None)),
+            num(100 * st["share"], 0) if st else "", num(100 * st["low"], 0) if st else "")))
+
+    def _signal_log_loop(self):
+        """Une ligne toutes les 20 s (≈ 0,4 Mo par jour), dans le dossier du jour de l'opérateur."""
+        if getattr(self, "closing", False):
+            return
+        try:
+            row = self.signal_row()
+            if row is not None:
+                day = row["utc"][:10]
+                folder = Path(self.portable_ws.operator_dir()) / "receptions" / day / "journaux"
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f"signal_{day}.csv"
+                new = not path.exists()
+                with path.open("a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+                    w = csv.DictWriter(f, LOG_FIELDS, delimiter=";")
+                    if new:
+                        w.writeheader()
+                    w.writerow(row)
+                if new:
+                    self._signal_log_prune()
+        except Exception as exc:
+            self.report_loop_error("suivi du signal", exc)
+        finally:
+            self.call_later(self.SIGNAL_LOG_MS, self._signal_log_loop)
+
+    def _signal_log_prune(self):
+        limit = (datetime.now(timezone.utc) - timedelta(days=LOG_KEEP_DAYS)).strftime("%Y-%m-%d")
+        for f in (Path(self.portable_ws.operator_dir()) / "receptions").glob("20??-??-??/journaux/signal_*.csv"):
+            if f.stem[7:] < limit:
+                f.unlink(missing_ok=True)
+
+    # ------------------------------------------------------------------ données à envoyer
+    def install_raw_text(self):
+        d = self.install_data()
+        L = ["ESSAIS DE L'INSTALLATION — toutes les mesures, la plus récente d'abord", ""]
+        L += ["Installations déclarées :"] + [f"  depuis {p['t'][:16].replace('T', ' ')} UTC : {p['label']}" for p in d["installations"]] + [""]
+        for m in reversed(d["mesures"]):
+            L += [it.measure_text(m), "", "-" * 100, ""]
+        return "\n".join(L)
+
+    def export_install_zip(self):
+        """Un seul fichier avec tout : mesures (JSON et texte), suivi continu et fiches des cartes des 7 derniers jours."""
+        now = datetime.now(timezone.utc)
+        folder = Path(self.portable_ws.operator_dir()) / "essais_installation"
+        folder.mkdir(parents=True, exist_ok=True)
+        out = folder / f"essais_installation_{now:%Y%m%d_%H%M%S}.zip"
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("mesures.json", json.dumps(self.install_data(), ensure_ascii=False, indent=1))
+            z.writestr("mesures.txt", self.install_raw_text())
+            for d in self._reception_days(7):
+                for f in [*(d / "journaux").glob("signal_*.csv"), *(d / "cartes").glob("2*_*.json")]:
+                    z.write(f, f"{d.name}/{f.name}")
+        return out

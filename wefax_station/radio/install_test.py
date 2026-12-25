@@ -1,0 +1,349 @@
+"""Essai de l'installation (2.39.0) : antenne, câble, choke, contrepoids… mesurés à réglages toujours identiques.
+
+Demande de F4NMK le 25/12/2026, en posant ses chokes : des captures d'écran ne se comparent pas (préampli, NR, porteuse
+ou carte en cours, fading). Ici, chaque mesure fait la même chose : P.AMP 1, atténuateur et NR coupés, gain RF au maximum,
+filtre 3 kHz ; niveau du S-mètre sur des fréquences libres (le BRUIT, de 3,8 à 24,6 MHz), puis sur cinq émetteurs du DWD
+(le SIGNAL). Les émissions WEFAX et RTTY sont à amplitude constante : le S-mètre y est le même avec ou sans carte, ce que
+le S/N audio ne permet pas. Deux tours : l'écart entre eux dit de combien une mesure varie toute seule.
+
+L'échelle d'un S-mètre n'est pas étalonnée : les dB sont indicatifs, seul l'écart entre deux mesures du même poste compte.
+Aucune émission. Ce module n'a pas d'interface ; l'analyse (compare, single_report…) ne touche pas au poste.
+"""
+
+import math
+import time
+from datetime import datetime, timedelta, timezone
+from statistics import median
+
+import numpy as np
+
+from wefax_station.core.errors import note_swallowed
+from wefax_station.dsp.scan_diagnostics import assess_scan_audio
+from wefax_station.radio.rig_check import RigCheck
+from wefax_station.version import SOFTWARE_VERSION
+
+# zone : fréquences à l'écart des émissions connues ; la médiane des trois écarte une station inattendue
+NOISE_ZONES = (
+    ("3,8 MHz", (3843.0, 3861.0, 3868.0)),
+    ("5,3 MHz", (5290.0, 5320.0, 5425.0)),
+    ("7,9 MHz", (7812.0, 7846.0, 7894.0)),
+    ("10,1 MHz", (10060.0, 10075.0, 10088.0)),
+    ("13,9 MHz", (13893.0, 13908.0, 13921.0)),
+    ("18 MHz", (18020.0, 18035.0, 18050.0)),
+    ("24,6 MHz", (24550.0, 24610.0, 24700.0)),
+)
+STATIONS = (("DDH3", 3855.0, "3,8 MHz"), ("DDH7", 7646.0, "7,9 MHz"), ("DDK3", 7880.0, "7,9 MHz"),
+            ("DDK9", 10100.8, "10,1 MHz"), ("DDK6", 13882.5, "13,9 MHz"))
+ROUNDS = 2
+FLOOR_RAW = 7  # en dessous (S0), le S-mètre ne descend plus : le vrai niveau peut être plus bas
+HEARD_DB = 6.0  # une station « sort du bruit » à partir d'un point S
+MIN_DB = 3.0  # plus petit écart retenu, même quand les deux tours sont identiques
+
+
+def raw_to_dbm(raw, s9=120):
+    """Échelle nominale (6 dB par point S), sans l'arrondi au point S de l'affichage."""
+    raw = float(raw)
+    return -127.0 + 54.0 * raw / s9 if raw <= s9 else -73.0 + 60.0 * (raw - s9) / max(1, 241 - s9)
+
+
+def s_text(dbm):
+    if dbm is None:
+        return "—"
+    return f"S{max(0, round((dbm + 127.0) / 6.0))}" if dbm < -72.5 else f"S9+{dbm + 73.0:.0f}"
+
+
+# --------------------------------------------------------------------------------------------- mesure
+class InstallTest(RigCheck):
+    WHAT, DURATION = "Mesure de l'installation", "≈ 1 min 30"
+
+    def __init__(self, station, label, pause=time.sleep, on_done=None):
+        super().__init__(station, pause)
+        self.label, self.on_done, self.result, self.progress = label, on_done, None, 0.0
+        self.cancelled = False
+
+    def run(self):
+        r = self.r
+        start = (float(r.actual_freq_khz), int(r.actual_preamp), bool(r.actual_att), int(getattr(r, "actual_rf_gain", 255) or 255))
+        saved_cb, r.log_cb = r.log_cb, None  # une cinquantaine de changements de fréquence : pas dans le journal
+        readings = []
+        try:
+            r.set_attenuator(False)
+            r.set_preamp(1)
+            r.set_rf_gain(255)
+            jobs = [("bruit", z, "", k) for z, ks in NOISE_ZONES for k in ks] + [("station", z, i, k) for i, k, z in STATIONS]
+            jobs.sort(key=lambda j: j[3])
+            for n in range(ROUNDS):
+                for i, (kind, zone, sid, khz) in enumerate(jobs if n % 2 == 0 else jobs[::-1]):
+                    if self.cancelled:
+                        break
+                    arb = getattr(self.st, "hybrid_arbiter", None)
+                    if arb is not None:  # le chien de garde des scans (70 s) ne doit pas couper la mesure
+                        arb.scan_started_mono = time.monotonic()
+                    readings.append(self._spot(n + 1, kind, zone, sid, khz))
+                    self.progress = (n * len(jobs) + i + 1) / (ROUNDS * len(jobs))
+                    self.message = f"Mesure en cours : {100 * self.progress:.0f} % ({khz:.0f} kHz)"
+            conditions = {"preampli": int(r.actual_preamp), "attenuateur": bool(r.actual_att), "nr": False,
+                          "gain_rf": int(getattr(r, "actual_rf_gain", 255) or 0), "mode": str(r.actual_mode_str),
+                          "filtre": str(r.actual_filter_str)}
+        finally:
+            try:
+                r.set_wefax_frequency(start[0], True)
+                r.set_rf_gain(start[3])
+                r.set_attenuator(start[2])
+                if not start[2]:
+                    r.set_preamp(start[1])
+            except Exception as exc:
+                note_swallowed("radio.install_test:restore", exc)
+            r.log_cb = saved_cb
+        if self.cancelled:
+            self.message = "Mesure arrêtée : rien n'est gardé."
+            return
+        if sum(1 for x in readings if x["raw"]) < 0.8 * len(readings):
+            self.message = "Mesure non gardée : le S-mètre du poste ne répond pas assez. Vérifiez la liaison CAT."
+            return
+        self.result = {"t": datetime.now(timezone.utc).isoformat(timespec="seconds"), "label": self.label,
+                       "poste": str(r.rig_name), "version": SOFTWARE_VERSION, "s9": 130 if "YAESU" in r.protocol else 120,
+                       "conditions": conditions, "releves": readings}
+        self.message = f"Mesure « {self.label} » terminée."
+        if self.on_done is not None:
+            self.on_done(self.result)
+
+    def _s_raw(self):
+        r = self.r
+        if "ICOM" in r.protocol:  # une seule question : dix fois plus rapide que la lecture complète du poste
+            rep = r._civ_transaction([0x15, 0x02])
+            if rep and len(rep) >= 4 and rep[0] == 0x15 and rep[1] == 0x02:
+                txt = f"{rep[2]:02x}{rep[3]:02x}"
+                return int(txt) if txt.isdigit() else None
+            return None
+        return int(r.s_meter_raw) if r.poll_hardware_state() and r.s_meter_valid else None
+
+    def _spot(self, turn, kind, zone, sid, khz):
+        ok = bool(self.r.set_wefax_frequency(khz, True))
+        self.pause(0.35)
+        n, gap = (12, 0.16) if kind == "station" else (6, 0.05)  # station : ≈ 2 s, le fading compte
+        raw = []
+        for _ in range(n):
+            v = self._s_raw() if ok else None
+            if v is not None:
+                raw.append(v)
+            self.pause(gap)
+        row = {"tour": turn, "type": kind, "zone": zone, "id": sid, "khz": khz, "raw": raw}
+        if getattr(self.st, "audio_live_connected", False) and kind == "station":
+            a = assess_scan_audio(np.asarray(self.st.audio_ring).copy(), self.st.audio_fs)
+            for key, name in (("proxy_db", "sn_audio_db"), ("peak_contrast_db", "pic_db"), ("peak_hz", "pic_hz"),
+                              ("rms_dbfs", "audio_dbfs")):
+                if a.get(key) is not None:
+                    row[name] = round(float(a[key]), 1)
+        return row
+
+
+# --------------------------------------------------------------------------------------------- analyse
+def _spots(measures):
+    """{(type, zone, id, khz): [niveau en dBm de chaque tour de chaque mesure]} et indication « sous l'échelle »."""
+    out, low = {}, {}
+    for m in measures:
+        for x in m["releves"]:
+            if x["raw"]:
+                k = (x["type"], x["zone"], x["id"], float(x["khz"]))
+                v = median(x["raw"])
+                out.setdefault(k, []).append(raw_to_dbm(v, m.get("s9", 120)))
+                low.setdefault(k, []).append(v < FLOOR_RAW)
+    return out, {k: sum(v) * 2 > len(v) for k, v in low.items()}
+
+
+def summary(measures):
+    """Niveaux d'une installation (une ou plusieurs mesures) : bruit par zone, signal et marge par station."""
+    sp, low = _spots(measures)
+    zones, stations, spread = {}, {}, []
+    for zone, ks in NOISE_ZONES:
+        keys = [("bruit", zone, "", k) for k in ks if ("bruit", zone, "", k) in sp]
+        if keys:
+            zones[zone] = {"dbm": median(median(sp[k]) for k in keys), "bas": sum(low[k] for k in keys) * 2 > len(keys)}
+            spread += [max(sp[k]) - min(sp[k]) for k in keys if len(sp[k]) > 1]
+    for sid, khz, zone in STATIONS:
+        k = ("station", zone, sid, khz)
+        if k in sp:
+            v = median(sp[k])
+            margin = v - zones[zone]["dbm"] if zone in zones else None
+            stations[sid] = {"khz": khz, "dbm": v, "marge": margin, "entendue": margin is not None and margin >= HEARD_DB,
+                             "varie": max(sp[k]) - min(sp[k])}
+    return {"zones": zones, "stations": stations, "dispersion": median(spread) if spread else 0.0,
+            "mort": bool(zones) and all(z["bas"] for z in zones.values()) and not any(s["entendue"] for s in stations.values()),
+            "n": len(measures), "t": [m["t"] for m in measures]}
+
+
+def compare(ref, new):
+    """Écart « new » moins « ref » (listes de mesures) et verdict en clair."""
+    a, b = summary(ref), summary(new)
+    sa, la = _spots(ref)
+    sb, lb = _spots(new)
+    zones = {}
+    for zone, ks in NOISE_ZONES:
+        d = [median(sb[k]) - median(sa[k]) for k in (("bruit", zone, "", f) for f in ks)
+             if k in sa and k in sb and not (la[k] and lb[k])]
+        zones[zone] = median(d) if d else None  # None : sous l'échelle du S-mètre des deux côtés
+    stations = {}
+    for sid, _k, _z in STATIONS:
+        x, y = a["stations"].get(sid), b["stations"].get(sid)
+        if x and y and (x["entendue"] or y["entendue"]):
+            stations[sid] = {"signal": y["dbm"] - x["dbm"],
+                             "marge": None if x["marge"] is None or y["marge"] is None else y["marge"] - x["marge"]}
+    dz = [v for v in zones.values() if v is not None]
+    dn = median(dz) if dz else None
+    ds = median(s["signal"] for s in stations.values()) if stations else None
+    gm = [s["marge"] for s in stations.values() if s["marge"] is not None]
+    dm = median(gm) if gm else None
+    limit = max(MIN_DB, 1.5 * max(a["dispersion"], b["dispersion"]))
+    ta, tb = (median(datetime.fromisoformat(t).timestamp() for t in x["t"]) for x in (a, b))
+    gap_min = abs(tb - ta) / 60.0
+    level, title, text = _verdict(a, b, dn, ds, dm, limit)
+    notes = []
+    if gap_min > 60 and level != "coupure":
+        notes.append(f"Les deux installations ont été mesurées à {_hours(gap_min)} d'écart : la propagation et le bruit naturel "
+                     "changent dans l'intervalle, surtout au lever et au coucher du soleil.")
+    if min(a["n"], b["n"]) < 2 and level != "coupure":
+        notes.append("Une seule mesure d'un des deux côtés. Pour être sûr : remesurer, remettre l'ancien montage, remesurer "
+                     "(A, B, A, B), à quelques minutes d'intervalle.")
+    if len(dz) < len(zones):
+        notes.append("Certaines zones sont sous l'échelle du S-mètre (S0) des deux côtés : leur bruit ne se compare pas.")
+    return {"a": a, "b": b, "zones": zones, "stations": stations, "bruit": dn, "signal": ds, "marge": dm, "seuil": limit,
+            "ecart_min": gap_min, "niveau": level, "titre": title, "texte": text, "notes": notes}
+
+
+def _hours(minutes):
+    return f"{minutes:.0f} min" if minutes < 90 else f"{minutes / 60:.0f} h"
+
+
+def _verdict(a, b, dn, ds, dm, lim):
+    if b["mort"] and not a["mort"]:
+        return ("coupure", "Plus rien n'arrive au poste",
+                "S-mètre à zéro partout, bruit compris. Même un mauvais choke laisse passer du bruit : il s'agit plutôt d'une "
+                "coupure ou d'un court-circuit dans ce qui vient d'être changé (soudure, fiche, coax). À vérifier à "
+                "l'ohmmètre avant tout le reste, et ne pas émettre.")
+    if a["mort"] and not b["mort"]:
+        return "mieux", "Le signal est revenu", "La référence ne recevait rien ; cette installation reçoit."
+    if a["mort"] and b["mort"]:
+        return "coupure", "Rien n'arrive, ni avant ni après", "La panne est ailleurs que dans ce qui vient d'être changé."
+    if dn is None:
+        return "neutre", "Comparaison impossible", "Le bruit est sous l'échelle du S-mètre dans toutes les zones."
+    if dm is None:
+        if abs(dn) < lim:
+            return "neutre", "Pas de différence mesurable", "Le bruit n'a pas changé et aucune station n'est assez forte pour juger."
+        return ("neutre", f"Bruit {'en baisse' if dn < 0 else 'en hausse'} de {abs(dn):.0f} dB, sans station pour juger",
+                "Aucune station n'est assez forte : impossible de dire si le signal utile a suivi. À refaire à une meilleure heure.")
+    if dn <= -lim and dm >= MIN_DB:
+        return ("mieux", f"Gain réel : le bruit baisse de {-dn:.0f} dB, les stations sortent mieux",
+                f"Les stations dépassent le bruit de {dm:.0f} dB de plus qu'avant. C'est l'effet attendu d'un choke, d'un meilleur "
+                "contrepoids ou d'une antenne éloignée des parasites.")
+    if dn <= -lim and dm <= -MIN_DB:
+        return ("moins", "Perte de signal", f"Les stations perdent {-ds:.0f} dB, plus que le bruit ({-dn:.0f} dB). Contact douteux, "
+                "coax abîmé, ou antenne moins bien couplée : à vérifier.")
+    if dn <= -lim:
+        return ("neutre" if dn > -10 else "moins", f"Tout baisse d'autant : bruit {dn:+.0f} dB, stations {ds:+.0f} dB",
+                "Ce n'est pas un gain : le niveau général a baissé, la réception reste la même. "
+                + ("Une baisse de plus de 10 dB fait penser à un contact douteux ou à une perte dans le câble."
+                   if dn <= -10 else "Une petite perte comme celle-ci ne gêne pas la réception."))
+    if dn >= lim and dm <= -MIN_DB:
+        return ("moins", f"Plus de bruit : {dn:+.0f} dB", f"Les stations dépassent le bruit de {-dm:.0f} dB de moins. Parasite "
+                "nouveau (alimentation, chargeur, éclairage) ou câble qui ramasse du bruit.")
+    if dn >= lim:
+        return ("neutre" if dm < MIN_DB else "mieux", f"Tout monte : bruit {dn:+.0f} dB, stations {ds:+.0f} dB",
+                "L'antenne capte plus. " + ("Les stations y gagnent." if dm >= MIN_DB else "La réception reste la même."))
+    if dm >= MIN_DB or dm <= -MIN_DB:
+        return ("neutre", f"Bruit inchangé, stations {ds:+.0f} dB",
+                "Le bruit n'a pas bougé : l'écart vient sans doute de la propagation (fading). À confirmer en remettant "
+                "l'ancien montage pour une mesure de plus.")
+    return ("neutre", "Pas de différence mesurable", f"Bruit {dn:+.0f} dB, stations {ds:+.0f} dB : c'est moins que ce qu'une "
+            f"mesure varie toute seule (± {lim:.0f} dB).")
+
+
+def single_verdict(s):
+    """(niveau, titre, texte) d'une installation seule."""
+    if s["mort"]:
+        return _verdict({"mort": False}, s, None, None, None, 0)
+    heard = [k for k, v in s["stations"].items() if v["entendue"]]
+    known = [z["dbm"] for z in s["zones"].values()]
+    dbm = median(known) if known else -127.0
+    word = "faible" if dbm < -106 else "moyen" if dbm < -88 else "fort"
+    if not heard:
+        return ("moins", f"Bruit {word}, aucune station au-dessus du bruit",
+                "L'antenne est bien reliée (elle capte du bruit), mais aucun des cinq émetteurs du DWD n'en sort. Heure "
+                "défavorable, bruit local trop fort, ou antenne qui rend peu.")
+    return ("mieux" if len(heard) >= 3 else "neutre", f"Bruit {word}, {len(heard)} émetteur{'s' if len(heard) > 1 else ''} sur {len(s['stations'])} au-dessus du bruit",
+            f"Reçues : {', '.join(heard)}. Pour savoir si un changement apporte quelque chose, il faut une mesure avant et une après.")
+
+
+# --------------------------------------------------------------------------------------------- périodes et cartes
+def label_at(periods, when):
+    """Installation en place à `when` ; periods = [{"t": iso, "label": texte}] triées."""
+    cur = ""
+    for p in periods:
+        if datetime.fromisoformat(p["t"]) <= when:
+            cur = p["label"]
+    return cur
+
+
+def charts_by_label(metas, periods):
+    """{fréquence: {installation: {n, sn, pixels, debut, fin}}} ; une carte à cheval sur un changement est écartée."""
+    raw = {}
+    for m in metas:
+        try:
+            end = datetime.fromisoformat(m["utc_reception_fin"])
+            lines = int(m.get("lines") or 0)
+            khz = round(float(m["carrier_khz"]), 1)
+        except (KeyError, TypeError, ValueError):
+            continue
+        lab = label_at(periods, end)
+        if lines < 200 or not lab or lab != label_at(periods, end - timedelta(minutes=lines / 120.0)):
+            continue
+        g = raw.setdefault(khz, {}).setdefault(lab, {"sn": [], "pixels": [], "t": []})
+        g["t"].append(end)
+        for key, name in (("snr_proxy_db", "sn"), ("pixels_fiables_pct", "pixels")):
+            v = m.get(key)
+            if isinstance(v, (int, float)) and math.isfinite(v):
+                g[name].append(float(v))
+    return {k: {lab: {"n": len(g["t"]), "sn": median(g["sn"]) if g["sn"] else None,
+                      "pixels": median(g["pixels"]) if g["pixels"] else None, "debut": min(g["t"]), "fin": max(g["t"])}
+                for lab, g in v.items()} for k, v in raw.items()}
+
+
+def log_by_label(rows):
+    """Suivi continu : médianes par fréquence, étape (porteuse / image) et préampli, pour chaque installation."""
+    raw = {}
+    for r in rows:
+        try:
+            if r["nr"] == "1" or r["att"] == "1" or not r["installation"] or not r["s_raw"] \
+                    or int(r["gain_rf"]) < 200:  # gain RF réduit : le S-mètre monte tout seul
+                continue
+            key = (float(r["khz"]), r["etape"], int(r["preampli"]))
+            g = raw.setdefault(key, {}).setdefault(r["installation"], {"s": [], "sn": []})
+            g["s"].append(raw_to_dbm(float(r["s_raw"])))
+            if r["sn_bande_db"]:
+                g["sn"].append(float(r["sn_bande_db"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return {k: {lab: {"n": len(g["s"]), "s": median(g["s"]), "sn": median(g["sn"]) if g["sn"] else None}
+                for lab, g in v.items() if len(g["s"]) >= 6} for k, v in raw.items()}
+
+
+# --------------------------------------------------------------------------------------------- texte
+def measure_text(m):
+    """Toutes les valeurs d'une mesure, à lire ou à envoyer."""
+    s = summary([m])
+    c = m.get("conditions", {})
+    L = [f"{m['t'][:16].replace('T', ' ')} UTC — {m['label']}",
+         f"{m.get('poste', '')} · P.AMP {c.get('preampli')} · ATT {'marche' if c.get('attenuateur') else 'arrêt'} · gain RF "
+         f"{c.get('gain_rf')} · {c.get('mode')} {c.get('filtre')} · version {m.get('version')}", "",
+         f"{'type':<8} {'zone':<9} {'station':<8} {'kHz':>8}  {'tour 1':>7} {'tour 2':>7}  valeurs brutes du S-mètre"]
+    by = {}
+    for x in m["releves"]:
+        by.setdefault((x["type"], x["zone"], x["id"], x["khz"]), {})[x["tour"]] = x
+    for (kind, zone, sid, khz), t in sorted(by.items(), key=lambda kv: (kv[0][0], kv[0][3])):
+        v = [s_text(raw_to_dbm(median(t[n]["raw"]), m.get("s9", 120))) if n in t and t[n]["raw"] else "—" for n in (1, 2)]
+        extra = "  ".join(f"S/N audio {t[n]['sn_audio_db']:+.0f}, pic {t[n].get('pic_db', 0):+.0f} dB à {t[n].get('pic_hz', 0):.0f} Hz"
+                          for n in (1, 2) if n in t and "sn_audio_db" in t[n])
+        L.append(f"{kind:<8} {zone:<9} {sid or '—':<8} {khz:>8.1f}  {v[0]:>7} {v[1]:>7}  "
+                 + " | ".join(" ".join(map(str, t[n]["raw"])) for n in (1, 2) if n in t) + (f"  [{extra}]" if extra else ""))
+    L += ["", f"Écart habituel entre les deux tours : {s['dispersion']:.1f} dB"]
+    return "\n".join(L)

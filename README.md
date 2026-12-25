@@ -55,6 +55,8 @@ s'ouvre sans Internet. Aide intégrée : touche F1. Historique des versions : `C
 
 ## 4. Options
 
+* **Essais de l'installation** (Réception › Essais) : mesurer le bruit et le signal à réglages fixes, comparer deux
+  montages (choke, câble, antenne), repérer une coupure ; suivi continu du signal en CSV. Réception seule.
 * **Le temps chez vous (IA)**, onglet du bulletin météo : prévision à terre de 0 à 12 h par un petit modèle embarqué
   (156 Ko, sans Internet), d'après les bulletins reçus et vos réponses à des questions simples. France
   métropolitaine ; prévision non officielle. Méthode et scores : `outils/ia_meteo/LISEZ-MOI.md`. Données

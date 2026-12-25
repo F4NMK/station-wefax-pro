@@ -7,6 +7,7 @@ cascade de constructeurs (V2.0 → 2.1 → 2.3 → 2.4 → 2.5 → bandeau → s
 from wefax_station.core.errors import note_swallowed
 import tkinter as tk
 from wefax_station.app.aprs_watch import AprsWatchMixin
+from wefax_station.app.install_watch import InstallWatchMixin
 from wefax_station.app.local_ai import LocalAiMixin
 from wefax_station.app.second_receiver import SecondReceiverMixin
 from wefax_station.app.archive_access import ArchiveAccessMixin
@@ -66,6 +67,7 @@ class StationWefaxApp(
     SpectralWatchMixin,
     AprsWatchMixin,
     LocalAiMixin,
+    InstallWatchMixin,
     SecondReceiverMixin,
     LayoutMixin,
     SettingsTabsMixin,

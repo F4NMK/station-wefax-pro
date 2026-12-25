@@ -21,6 +21,8 @@ TEST_KHZ = (3855.0, 7880.0, 10100.8, 13882.5)
 
 
 class RigCheck:
+    WHAT, DURATION = "Essai", "≈ 40 s"  # 2.39.0 — repris par radio/install_test.py
+
     def __init__(self, station, pause=time.sleep):
         self.st, self.r, self.pause = station, station.radio, pause
         self.rows, self.notes, self.log = [], [], []
@@ -43,9 +45,9 @@ class RigCheck:
 
         why = self.blocked()
         if why:
-            self.message = f"Essai non commencé : {why}."
+            self.message = f"{self.WHAT} : non commencé, {why}." if self.WHAT != "Essai" else f"Essai non commencé : {why}."
             return False
-        self.running, self.message = True, "Essai en cours (≈ 40 s)…"
+        self.running, self.message = True, f"{self.WHAT} en cours ({self.DURATION})…"
         st, arb = self.st, getattr(self.st, "hybrid_arbiter", None)
         if arb is not None:
             arb.veille_active = True
