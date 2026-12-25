@@ -833,6 +833,8 @@ class RadioLinkMixin:
 
         if self.radio.port_open and int(getattr(self.radio, "preamp_max", 2)) == 0:
             return  # 2.35.0 — FT-817/857/897 : ni préampli, ni atténuateur, ni gain RF en CAT
+        if getattr(self, "antenna_cut", False):
+            return  # 2.39.3 — antenne coupée : un préampli n'y peut rien
         ap = getattr(self, "auto_preamp", None)
         if ap is None:
             ap = self.auto_preamp = AutoPreamp()

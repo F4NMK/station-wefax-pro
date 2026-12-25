@@ -385,6 +385,67 @@ def log_by_label(rows):
                 for lab, g in v.items() if len(g["s"]) >= 6} for k, v in raw.items()}
 
 
+# --------------------------------------------------------------------------------------------- coupures
+class CutWatch:
+    """2.39.3 — antenne coupée par moments (soudure, fiche, coax) : le S-mètre tombe à zéro absolu, bruit compris.
+
+    Un fading laisse le bruit de bande ; une coupure l'emporte. Jugé seulement si la même fréquence, au même préampli, donnait
+    au moins S4 dans le quart d'heure : sur une bande calme, S0 est normal. Mis au point sur les journaux du 25/12 de F4NMK :
+    câbles manipulés pendant la carte de 14:25, trois coupures prises pour du fading par la relève automatique."""
+
+    ZERO, ALIVE, FLOOR, MEMORY_S = 3, 30, 50, 900.0
+
+    def __init__(self, confirm=2, history=8):
+        self.confirm, self.need = confirm, history
+        self.hist, self.first, self.n, self.back, self.cut = {}, None, 0, 0, None
+
+    def feed(self, t, khz, preamp, raw):
+        """(« début » | « fin », instant du début, durée en s) ou None ; t en secondes."""
+        key = (round(float(khz)), int(preamp))
+        if self.cut is not None:
+            self.back = self.back + 1 if raw >= self.ALIVE else 0
+            if self.back >= self.confirm:
+                start, self.cut, self.first, self.n, self.back = self.cut, None, None, 0, 0
+                return "fin", start, t - start
+            return None
+        if raw > self.ZERO:
+            h = self.hist.setdefault(key, [])
+            h.append((t, raw))
+            del h[:-150]
+            self.first, self.n = None, 0
+            return None
+        if self.first is None:
+            h = [v for at, v in self.hist.get(key, ()) if t - at <= self.MEMORY_S]
+            if len(h) < self.need or sorted(h)[len(h) // 10] < self.FLOOR:
+                return None
+            self.first = t
+        self.n += 1
+        if self.n >= self.confirm:
+            self.cut = self.first
+            return "début", self.first, t - self.first
+        return None
+
+
+def cuts_in_log(rows):
+    """Coupures retrouvées dans le suivi continu (une ligne toutes les 20 s : durées à 20 s près)."""
+    w, out, last = CutWatch(confirm=1, history=5), [], None
+    for r in rows:
+        try:
+            t = datetime.fromisoformat(r["utc"]).timestamp()
+            if r["att"] == "1" or int(r["gain_rf"]) < 200:
+                continue
+            ev = w.feed(t, float(r["khz"]), int(r["preampli"]), int(r["s_raw"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if last is not None and t - last > 120 and w.cut is not None:  # station arrêtée pendant la coupure
+            w.cut = w.first = None
+            w.n = 0
+        last = t
+        if ev and ev[0] == "fin":
+            out.append({"debut": datetime.fromtimestamp(ev[1], timezone.utc), "duree_s": max(20.0, ev[2])})
+    return out
+
+
 # --------------------------------------------------------------------------------------------- texte
 def measure_text(m):
     """Toutes les valeurs d'une mesure, à lire ou à envoyer."""

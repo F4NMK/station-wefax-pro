@@ -1,3 +1,11 @@
+# Version 2.39.3 (25/12/2026) — antenne coupée et son à zéro : dits clairement
+
+D'après les journaux du 25/12 après-midi.
+
+- **Antenne coupée** : S-mètre à zéro, bruit compris, alors que la même fréquence donnait au moins S4 dans le quart d'heure. Bandeau d'alerte, durée au journal, liste des coupures des 3 derniers jours dans « Essais de l'installation › Cartes et suivi ». Mis au point sur les coupures de 14:28 à 14:35 UTC (câbles manipulés par l'opérateur) : la station les avait prises pour du fading et essayé DDH3 puis DDK6 pour rien. Pendant une coupure, la relève et le préampli automatiques attendent.
+- **Son du poste à zéro** : après le redémarrage de 14:17 UTC, l'audio est resté à zéro exact pendant 3 minutes alors que le poste répondait ; le scan entier a été fait sur du silence, sans un mot. La station le signale maintenant au bout de 12 s et rouvre l'entrée audio (trois essais). La cause de ce silence n'est pas connue, et la réouverture n'est vérifiée que sur poste simulé.
+- Autotest : test_v2393.
+
 # Version 2.39.2 (25/12/2026) — premières mesures réelles : verdict corrigé, recherche du VDSL
 
 - **Verdict trompeur** sur les deux premières mesures de F4NMK (IC-705, 2 h 30 d'écart) : « Bruit inchangé » alors que le bruit baissait de 5 dB à 3,8 MHz et montait de 15 dB à 10,1 MHz. Des bandes en sens contraire, ou plus d'une heure entre les mesures, ne donnent plus de conclusion.

@@ -86,9 +86,14 @@ def compare_html(c, ref, new):
     return "".join(H)
 
 
-def history_html(charts, log, labels, ref, new):
+def history_html(charts, log, labels, ref, new, cuts=()):
     keep = [x for x in (ref, new) if x] or labels
-    H = ["<p><b>Cartes archivées des 7 derniers jours</b>, selon le montage en place à leur heure</p>"]
+    H = ["<p><b>Coupures d'antenne des 3 derniers jours</b> (S-mètre à zéro, bruit compris)</p>"]
+    H.append(_table(("Début UTC", "Durée environ", "Montage"), [
+        (f"{c['debut']:%d/%m %H:%M:%S}", f"{c['duree_s']:.0f} s", E(c.get("installation") or "non noté")) for c in reversed(cuts)][:20])
+        + "<p style='color:#fca5a5'>Si vous ne touchiez pas aux câbles à ces heures-là : faux contact (fiche, soudure, coax). Ne pas "
+        "émettre avant de l'avoir trouvé.</p>" if cuts else f"<p style='{GREY}'>Aucune coupure relevée.</p>")
+    H += ["<p><b>Cartes archivées des 7 derniers jours</b>, selon le montage en place à leur heure</p>"]
     rows = [(f"{khz:.1f}", E(lab), g["n"], "—" if g["sn"] is None else f"{g['sn']:.0f} dB",
              "—" if g["pixels"] is None else f"{g['pixels']:.0f} %", f"{g['debut']:%d/%m %H:%M} → {g['fin']:%d/%m %H:%M}")
             for khz, v in sorted(charts.items()) for lab, g in v.items() if lab in keep]
@@ -359,8 +364,8 @@ class InstallDialog(QDialog):
             c = self.station.install_compare(ref, new) if ref and new and ref != new else None
             self.v_cmp.setHtml(compare_html(c, ref, new))
         elif tab == 2:
-            self.v_hist.setHtml(history_html(self.station.install_charts(), self.station.install_log(),
-                                             self.station.install_labels(), ref, new))
+            log, cuts = self.station.install_log()
+            self.v_hist.setHtml(history_html(self.station.install_charts(), log, self.station.install_labels(), ref, new, cuts))
         elif tab == 3:
             self.v_raw.setPlainText(self.station.install_raw_text())
 

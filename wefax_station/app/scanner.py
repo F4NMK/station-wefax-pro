@@ -582,6 +582,8 @@ class ScannerMixin:
                 self.log_event(f"🛟 Relève abandonnée : pas de réponse du poste en 30 s — retour sur {probe['origin']['id']}.")
                 self._relief_qsy(probe["origin"], None)
             return None
+        if getattr(self, "antenna_cut", False):  # 2.39.3 — antenne coupée : aucune autre fréquence ne fera mieux
+            return None
         ok, st = self._relief_conditions()
         hist = self.__dict__.setdefault("_relief_snr", [])
         fhist = self.__dict__.setdefault("_relief_fade_hist", [])

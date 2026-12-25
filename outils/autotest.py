@@ -749,6 +749,61 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2393(app, root):
+    print("2.39.3 — antenne coupée (bruit disparu) distinguée du fading ; son du poste à zéro signalé et rouvert")
+    from wefax_station.radio import install_test as it
+
+    def play(raws, khz=7880.0, pre=1, step=6, **kw):
+        w = it.CutWatch(**kw)
+        return [e for e in (w.feed(i * step, khz, pre, v) for i, v in enumerate(raws)) if e]
+
+    ok = [125, 132, 121, 118, 129, 126, 110, 131, 127, 124]
+    cut = play(ok + [0] * 13 + [129, 131, 128])
+    check("Coupure de 80 s : début et fin trouvés", [e[0] for e in cut] == ["début", "fin"] and 70 <= cut[1][2] <= 90, str(cut))
+    check("Fading profond, bande calme, fréquence jamais mesurée, un seul zéro isolé : pas de coupure",
+          not play(ok + [80, 60, 45, 40, 62, 90]) and not play([12, 8, 0, 5, 14, 9, 3, 11, 0, 0, 0, 0])
+          and not play([0] * 20) and not play(ok + [0] + ok))
+    r, saved, logs, banners = app.radio, {}, [], []
+    names = ("port_open", "handshake_ok", "s_meter_valid", "actual_att", "actual_rf_gain", "actual_preamp", "actual_freq_khz", "s_meter_raw")
+    saved = {k: getattr(r, k, None) for k in names}
+    mine = {k: app.__dict__.get(k) for k in ("log_event", "show_alert_banner", "audio_ring", "last_audio_callback", "audio_live_connected",
+                                             "_on_audio_device_selected", "carrier_scan_active", "connection_busy", "_cut_watch")}
+    try:
+        r.port_open = r.handshake_ok = r.s_meter_valid = True
+        r.actual_att, r.actual_rf_gain, r.actual_preamp, r.actual_freq_khz = False, 255, 1, 7880.0
+        app.carrier_scan_active = app.connection_busy = False
+        app.log_event, app.show_alert_banner = logs.append, lambda t, notify=False: banners.append(t)
+        app.__dict__.pop("_cut_watch", None)
+        flags = []
+        for i, v in enumerate(ok + [0, 0, 0] + ok[:3]):
+            r.s_meter_raw = v
+            app._antenna_guard(now=1000.0 + 6 * i)
+            flags.append(app.antenna_cut)
+        check("Dans l'application : alerte pendant la coupure, levée au retour, automatismes en attente entre les deux",
+              True in flags and flags[-1] is False and len(banners) == 2 and "Ne pas émettre" in banners[0] and banners[1] is None
+              and any("Antenne revenue" in x for x in logs), str(logs)[:200])
+        opened = []
+        app._on_audio_device_selected = lambda event=None: opened.append(1)
+        app.audio_live_connected, app.audio_ring = True, np.zeros(1000, np.float32)
+        for i in range(12):
+            app.last_audio_callback = 5000.0 + 6 * i
+            app._zero_audio_guard(now=5000.0 + 6 * i)
+        n = len(opened)
+        app.audio_ring = np.full(1000, 1e-4, np.float32)
+        app._zero_audio_guard(now=5072.0)
+        check("Son à zéro exact : trois réouvertures au plus, retour noté ; un son très faible n'est pas un silence",
+              n == 3 and any("revenu" in x for x in logs) and len(opened) == 3, f"{n} {logs[-1][:90]}")
+    finally:
+        for k, v in saved.items():
+            setattr(r, k, v)
+        for k, v in mine.items():
+            if v is None:
+                app.__dict__.pop(k, None)
+            else:
+                app.__dict__[k] = v
+        app.antenna_cut = False
+
+
 def _raises(fn, kind=ValueError):
     try:
         fn()
@@ -8427,6 +8482,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2393,
             test_v2390,
             test_v2380,
             test_v2370,

@@ -138,8 +138,8 @@ class InstallWatchMixin:
                     note_swallowed("app.install_watch:carte", exc)
         return it.charts_by_label(metas, self.install_data()["installations"])
 
-    def install_log(self, days=3):
-        """Suivi continu relu ; l'installation est celle déclarée pour l'heure de la ligne, même après coup."""
+    def _log_rows(self, days=3):
+        """Lignes du suivi ; l'installation est celle déclarée pour l'heure de la ligne, même après coup."""
         rows, periods = [], self.install_data()["installations"]
         for d in self._reception_days(days):
             for f in (d / "journaux").glob("signal_*.csv"):
@@ -153,7 +153,86 @@ class InstallWatchMixin:
                             rows.append(r)
                 except OSError as exc:
                     note_swallowed("app.install_watch:suivi", exc)
-        return it.log_by_label(rows)
+        return rows
+
+    def install_log(self, days=3):
+        """(médianes par montage, coupures d'antenne) du suivi continu."""
+        rows = self._log_rows(days)
+        cuts = it.cuts_in_log(rows)
+        for c in cuts:
+            c["installation"] = self.install_label(c["debut"])
+        return it.log_by_label(rows), cuts
+
+    # ------------------------------------------------------------------ surveillance
+    GUARD_MS = 6000
+    ZERO_AUDIO_S = 12.0
+    antenna_cut = False  # vrai pendant une coupure : la relève et le préampli automatiques attendent
+
+    def _signal_guard_loop(self):
+        """2.39.3 — toutes les 6 s : coupure d'antenne, son du poste à zéro."""
+        if getattr(self, "closing", False):
+            return
+        try:
+            self._antenna_guard()
+            self._zero_audio_guard()
+        except Exception as exc:
+            self.report_loop_error("surveillance de l'antenne et du son", exc)
+        finally:
+            self.call_later(self.GUARD_MS, self._signal_guard_loop)
+
+    def _antenna_guard(self, now=None):
+        import time
+
+        r = self.radio
+        if not (r.port_open and r.handshake_ok and r.s_meter_valid) or r.actual_att or int(getattr(r, "actual_rf_gain", 255) or 255) < 200:
+            return
+        if any(getattr(self, k, False) for k in ("carrier_scan_active", "connection_busy", "aprs_session_active", "replay_active",
+                                                 "winlink_session_active")):
+            return
+        w = self.__dict__.setdefault("_cut_watch", it.CutWatch())
+        ev = w.feed(time.time() if now is None else now, r.actual_freq_khz, r.actual_preamp, int(r.s_meter_raw))
+        if ev is None:
+            return
+        when = datetime.fromtimestamp(ev[1], timezone.utc)
+        self.antenna_cut = ev[0] == "début"
+        alert = getattr(self, "show_alert_banner", None)
+        if self.antenna_cut:
+            text = (f"⚠ Antenne coupée ? S-mètre à zéro, bruit compris, depuis {when:%H:%M:%S} UTC. Faux contact probable (fiche, "
+                    "soudure, coax), sauf si vous touchez aux câbles. Ne pas émettre.")
+            self.log_event(text)
+            if alert is not None:
+                alert(text, notify=True)
+        else:
+            self.log_event(f"✅ Antenne revenue : coupure de {ev[2]:.0f} s (début {when:%H:%M:%S} UTC). Ce n'était pas du fading.")
+            if alert is not None:
+                alert(None)
+
+    def _zero_audio_guard(self, now=None):
+        """Son du poste à zéro exact alors que le poste répond : flux Windows muet. Le 25/12, 3 min de silence total après un
+        redémarrage, scan compris, sans un mot dans le journal. L'entrée audio est rouverte, trois fois au plus."""
+        import time
+
+        now = time.monotonic() if now is None else now
+        r = self.radio
+        flowing = now - float(getattr(self, "last_audio_callback", 0.0) or 0.0) < 3.0
+        if not (r.port_open and r.handshake_ok and self.audio_live_connected and flowing) or getattr(self, "replay_active", False):
+            self._zero_since = None
+            return
+        if self.audio_ring.any():
+            if getattr(self, "_zero_told", False):
+                self.log_event(f"🔊 Son du poste revenu après {now - self._zero_since:.0f} s de silence total.")
+            self._zero_since, self._zero_told, self._zero_tries = None, False, 0
+            return
+        if getattr(self, "_zero_since", None) is None:
+            self._zero_since = self._zero_last = now
+            self._zero_tries, self._zero_told = 0, False
+            return
+        if now - self._zero_last >= self.ZERO_AUDIO_S and self._zero_tries < 3:
+            self._zero_last, self._zero_told = now, True
+            self._zero_tries += 1
+            self.log_event(f"🔇 Le poste répond mais son audio est à zéro exact depuis {now - self._zero_since:.0f} s : entrée audio "
+                           f"rouverte (essai {self._zero_tries}/3). Si cela dure : volume ou micro coupé dans Windows ?")
+            self._on_audio_device_selected()
 
     def signal_row(self, now=None):
         """Une ligne du suivi, ou None s'il n'y a rien à noter (poste absent, scan, veille APRS, relecture…)."""
