@@ -226,6 +226,15 @@
 <tr><td>baisse très rapide &gt; 6 hPa</td><td>risque de coup de vent ou de tempête</td></tr>
 <tr><td>hausse rapide après une dépression</td><td>vent fort et grains possibles sur l'arrière</td></tr>
 </table>
+<h3>Le temps chez vous : questions et prévision locale par IA (2.38.0)</h3>
+<p>Onglet <b>« Chez vous (IA) »</b> du bulletin météo. Une petite intelligence artificielle contenue dans le logiciel prévoit le temps <b>à terre</b> autour de votre position, de maintenant à +12 h : pluie, vent, température, ciel, et risques de rafales (60 km/h), d'orage, de brouillard et de fortes pluies. Elle fonctionne sans Internet, en quelques millisecondes.</p>
+<ul>
+  <li><b>Données reçues</b> : observations SYNOP / SHIP des bulletins RTTY (pression et pente du champ de pression), GRIB Winlink, station météo reliée. La prévision officielle du DWD la plus proche est rappelée à côté du calcul ; en mer, c'est elle qui compte.</li>
+  <li><b>Questions à l'opérateur</b> : pluie, ciel, vent (ce qu'on voit), distance de vue, tonnerre, thermomètre, baromètre ou téléphone. Les plus utiles à cet instant sont en haut ; aucune n'est obligatoire. Deux questions se lisent sur les cartes reçues, que le logiciel n'interprète pas lui-même.</li>
+  <li><b>Fiabilité</b> : les pourcentages affichés ont été contrôlés sur 2023-2024, années non apprises, dans 39 villes. Avec toutes les réponses : pluie ou temps sec juste à 89, 86 et 80 % (0-3, 3-6, 6-12 h) contre 84, 84 et 77 % pour le climat seul ; vent à une force près 93, 90 et 87 % ; température à 2 °C près 82, 72 et 64 % à +3, +6 et +12 h.</li>
+  <li><b>Votre lieu</b> : la station compare ses prévisions à vos réponses suivantes, affiche son score chez vous et corrige le vent, la température et le brouillard.</li>
+</ul>
+<p><b>Limites</b> : France métropolitaine en dessous de 500 m ; fiabilité réduite de 120 à 300 km d'une station de référence, aucune prévision au-delà. Ce n'est pas une prévision officielle : la vigilance et les bulletins de Météo-France priment. Apprentissage : observations SYNOP de Météo-France 2012-2022 (Licence Ouverte).</p>
 <h3>Comment se calcule l'indice de fiabilité</h3>
 <p>Chaque élément ajoute ou retire des points, affichés ligne par ligne sous l'indice : prévision officielle reçue et récente, distance du point de prévision, modèle GRIB, observations, accord entre prévision et modèle, accord entre observation et prévision, lisibilité des textes reçus, carte d'analyse récente. Une situation qui évolue vite retire des points ; une seule source plafonne l'indice. <b>A</b> ≥ 80 %, <b>B</b> ≥ 62 %, <b>C</b> ≥ 42 %, <b>D</b> en dessous. Sans aucune donnée : 0 % [D] et rien n'est inventé.</p>
 
@@ -434,6 +443,15 @@
 <tr><td>falling very rapidly &gt; 6 hPa</td><td>risk of gale or storm</td></tr>
 <tr><td>rising quickly after a low</td><td>strong winds and squalls possible behind it</td></tr>
 </table>
+<h3>Weather at your place: questions and local AI forecast (2.38.0)</h3>
+<p><b>"Chez vous (IA)"</b> tab of the weather bulletin. A small artificial intelligence built into the software forecasts the weather <b>on land</b> around your position from now to +12 h: rain, wind, temperature, sky, and the risk of gusts (60 km/h), thunderstorms, fog and heavy rain. It needs no Internet and runs in a few milliseconds.</p>
+<ul>
+  <li><b>Received data</b>: SYNOP / SHIP observations from RTTY bulletins (pressure and pressure gradient), Winlink GRIB, connected weather station. The nearest official DWD forecast is shown beside the calculation; at sea, it is the one that counts.</li>
+  <li><b>Questions to the operator</b>: rain, sky, wind (from what you see), visibility, thunder, thermometer, barometer or phone. The most useful ones at that moment come first; none is mandatory. Two questions are read by you on the received charts, which the software does not interpret itself.</li>
+  <li><b>Reliability</b>: the displayed percentages were checked on 2023-2024, years not used for training, in 39 towns. With every answer given: rain or dry correct 89, 86 and 80% of the time (0-3, 3-6, 6-12 h) against 84, 84 and 77% for climate alone; wind within one Beaufort force 93, 90 and 87%; temperature within 2 °C 82, 72 and 64% at +3, +6 and +12 h.</li>
+  <li><b>Your place</b>: the station compares its forecasts with your later answers, shows its score at your place and corrects wind, temperature and fog.</li>
+</ul>
+<p><b>Limits</b>: mainland France below 500 m; reduced reliability from 120 to 300 km of a reference station, no forecast beyond. This is not an official forecast: Météo-France warnings and bulletins take precedence. Training data: Météo-France SYNOP observations 2012-2022 (Licence Ouverte).</p>
 <h3>How the reliability index is computed</h3>
 <p>Each item adds or removes points, listed line by line under the index: recent official forecast received, distance of the forecast point, GRIB model, observations, agreement between forecast and model, agreement between observation and forecast, readability of received texts, recent analysis chart. A fast-changing situation removes points; a single source caps the index. <b>A</b> ≥ 80 %, <b>B</b> ≥ 62 %, <b>C</b> ≥ 42 %, <b>D</b> below. With no data at all: 0 % [D] and nothing is made up.</p>
 

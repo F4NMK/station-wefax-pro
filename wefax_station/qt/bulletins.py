@@ -578,6 +578,11 @@ class BulletinDeskDialog(QDialog):
         row.addLayout(led_box, 2)
         pl.addLayout(row, 2)
         self.tabs.addTab(page, "⏱ Les 12 prochaines heures")
+        # 2.38.0 — à terre, chez l'opérateur : questions simples et IA embarquée
+        from wefax_station.qt.local_forecast_view import LocalForecastPanel
+
+        self.local = LocalForecastPanel(station, self)
+        self.local_tab = self.tabs.addTab(self.local, "🏠 Chez vous (IA)")
         # 1. lecture
         self.view = QTextBrowser()
         self.view.setOpenExternalLinks(False)

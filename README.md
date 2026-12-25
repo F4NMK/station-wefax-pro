@@ -55,6 +55,10 @@ s'ouvre sans Internet. Aide intégrée : touche F1. Historique des versions : `C
 
 ## 4. Options
 
+* **Le temps chez vous (IA)**, onglet du bulletin météo : prévision à terre de 0 à 12 h par un petit modèle embarqué
+  (156 Ko, sans Internet), d'après les bulletins reçus et vos réponses à des questions simples. France
+  métropolitaine ; prévision non officielle. Méthode et scores : `outils/ia_meteo/LISEZ-MOI.md`. Données
+  d'apprentissage : observations SYNOP de Météo-France 2012-2022, Licence Ouverte (Etalab).
 * **Veille APRS en VHF** (144,800 MHz) : stations météo à terre, pendant les silences du programme WEFAX.
   Seulement si le poste reçoit HF et VHF (IC-705, IC-7100, FT-991A, FT-817/818…) et qu'une antenne VHF y est
   déclarée ; essai de réception de 10 min dans le menu Réception. Les messages APRS entendus sont affichés

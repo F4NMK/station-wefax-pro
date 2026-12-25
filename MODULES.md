@@ -133,6 +133,10 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `weather/reliability.py` | `WeatherReliabilityEstimator` | hf_bulletins |
 | `weather/synop.py` | Décodeur SYNOP / navires / bouées (AAXX, BBXX) | nouveau (2.8.7) |
 | `weather/grib.py` | Décodeur GRIB 1 sans bibliothèque externe | nouveau (2.8.7) |
+| `weather/local_model.py` | IA embarquée : réseau de neurones en numpy, climat des stations voisines, choix des questions (`assets/ia_meteo.npz`) | nouveau (2.38.0) |
+| `weather/local_forecast.py` | Prévision à terre 0-12 h : questions, données reçues, mémoire du lieu, lignes du bulletin | nouveau (2.38.0) |
+| `app/local_ai.py` | Lien entre la station et la prévision locale (réponses, calcul, contrôle périodique) | nouveau (2.38.0) |
+| `qt/local_forecast_view.py` | Onglet « Chez vous (IA) » | nouveau (2.38.0) |
 | `weather/nowcast.py` | Situation actuelle et prévision 3-6 h du secteur, indice de fiabilité (faits / prévisions reçues / estimation séparés) | nouveau (2.10.0) |
 | `winlink/express.py`, `winlink/saildocs.py` | Lecture de l'installation Winlink Express / VARA (sans modification), demandes et réponses Saildocs | nouveau (2.8.7) |
 | `rtty/decoder.py` | Façade de réception texte (squelch par validité de trame, AFC, métriques) | hf_bulletins, réécrit (2.7) |

@@ -684,6 +684,7 @@ class StationCoreMixin:
         self._outlook_busy = True
         try:
             inputs = arb.nowcast_inputs()  # options et fichiers texte : lus ici, dans le fil de l'interface
+            local_tag = arb.workspace.operator_tag()
         except Exception:
             self._outlook_busy = False
             return
@@ -698,6 +699,12 @@ class StationCoreMixin:
                                     zone=inputs.get("zone"), record=True, place=inputs.get("place", ""))
             except Exception as exc:
                 self.run_on_ui_thread(lambda e=exc: self.log_event(f"Frise 12 h non calculée : {e!r}"))
+            try:  # 2.38.0 — IA locale : contrôle des prévisions passées, puis nouvelle prévision gardée
+                if hasattr(self, "local_forecast"):
+                    self.local_forecast(dossier=inputs.get("dossier"), zone=inputs.get("zone"), learn=True, ask=False,
+                                        tag=local_tag)
+            except Exception as exc:
+                self.run_on_ui_thread(lambda e=exc: self.log_event(f"Prévision locale non calculée : {e!r}"))
             self.run_on_ui_thread(lambda: self._sector_outlook_done(nc))
 
         threading.Thread(target=work, daemon=True, name="apercu-secteur").start()

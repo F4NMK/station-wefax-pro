@@ -1,3 +1,17 @@
+# Version 2.38.0 (25/12/2026) — le temps chez vous, par une IA embarquée
+
+Demande de F4NMK (« un moteur IA embarqué capable d'aider à la prévision météo à quelques heures du secteur de l'opérateur », qui pose des questions simples, fiable et peu gourmand).
+
+- **Onglet « 🏠 Chez vous (IA) »** du bulletin météo (aussi dans le menu Bulletins) : prévision à terre de maintenant à +12 h, avec pluie, vent, température, ciel et risques de rafales, d'orage, de brouillard et de fortes pluies. Refaite à chaque réponse. Reprise dans le bulletin compilé et le rapport en un clic.
+- **Le modèle** : réseau de neurones de 20 200 paramètres, fichier de 156 Ko, aucune dépendance de plus, aucun accès Internet ; quelques millisecondes par prévision. Appris sur les observations SYNOP de Météo-France 2012-2022 (39 villes, Licence Ouverte).
+- **Ce qu'il utilise** : SYNOP / SHIP des bulletins RTTY (pression, pente du champ de pression), GRIB Winlink, station météo, réponses de l'opérateur. La prévision officielle du DWD est rappelée à côté, sans entrer dans le calcul. Les images des cartes ne sont pas lues automatiquement : deux questions demandent à l'opérateur ce qu'il y voit.
+- **Les questions** : douze, sans matériel particulier, classées selon le doute qu'elles enlèvent à cet instant. Une réponse remplit aussi « Observations locales ».
+- **Mémoire du lieu** : chaque prévision est comparée aux réponses suivantes ; score affiché, vent, température et brouillard corrigés, de façon bornée.
+- **Contrôles** sur 2023-2024, années non apprises, 39 villes, toutes réponses données : pluie ou temps sec juste à 89 / 86 / 80 % (0-3, 3-6, 6-12 h), contre 84 / 84 / 77 % pour le climat seul ; vent à une force près 93 / 90 / 87 % ; température à 2 °C près 82 / 72 / 64 %. Les fiabilités annoncées sont tenues à 2 points près. Deux ans rejoués à travers le code de l'application, avec cinq réponses toutes les 3 h.
+- **Corrigé avant publication** : la première version du modèle reconnaissait les villes à leur climat et se trompait entre deux stations (26 à 30 % de risque de rafales au Cannet sans aucune donnée, contre 5 % attendus). Réappris avec des climats volontairement variés.
+- **Limites** : France métropolitaine sous 500 m, rien au-delà de 300 km ; rafales sans doute un peu sous-estimées (relevés toutes les 3 h). Vérifié sur des observations passées, pas encore en usage réel.
+- GRIB : pente du champ de pression calculée autour de la position. Autotest : test_v2380 (12 vérifications), 515 au total. Un premier passage s'était arrêté sur un plantage natif du banc d'essai, non reproduit au second (déjà vu une fois le 22/12, avant cette version) ; la trace native est désormais gardée à chaque essai. Apprentissage reproductible : `outils/ia_meteo/`.
+
 # Version 2.37.1 (23/12/2026) — « Offrir un café » dans À propos
 
 - Aide › À propos : bouton « Offrir un café (PayPal) », demandé par F4NMK. Le lien s'ouvre dans le navigateur seulement au clic ; rien d'autre ne change.

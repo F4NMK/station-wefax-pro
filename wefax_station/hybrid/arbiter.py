@@ -530,6 +530,9 @@ class HybridModeArbiter(FrequencyChoiceMixin):
 
         bar = "=" * 78
         nowcast_block = self._nowcast_block(dossier)
+        # 2.38.0 — prévision à terre par l'IA embarquée (app/local_ai.py)
+        local_block = self.app.local_forecast_block(dossier) if hasattr(self.app, "local_forecast_block") else []
+        local_block = [*local_block, ""] if local_block else []
         extra = self._adrasec_sections(dossier, it, now_utc) if adrasec else {}
         L = [
             bar,
@@ -549,6 +552,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             plain,
             "",
             *nowcast_block,
+            *local_block,
             "-" * 78,
             "CARTES MÉTÉO REÇUES (fac-similé radio)",
             (

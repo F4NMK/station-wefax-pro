@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from wefax_station.app.aprs_watch import AprsWatchMixin
+from wefax_station.app.local_ai import LocalAiMixin
 from wefax_station.app.second_receiver import SecondReceiverMixin
 from wefax_station.app.archive_access import ArchiveAccessMixin
 from wefax_station.app.audio_recording import AudioRecordingMixin
@@ -810,6 +811,7 @@ class StationWindow(QMainWindow):
 
         m = bar.addMenu("Bulletins")
         act(m, "desk", "Bulletin météo (12 prochaines heures, analyse, rédaction)", self.open_bulletin_desk, "Ctrl+B")
+        act(m, "local_ai", "Le temps chez vous : questions et prévision locale (IA)", self.open_local_forecast)
         act(m, "teleprinter", "Téléscripteur RTTY / NAVTEX (direct et bulletins reçus)", self.open_teleprinter)
         act(m, "report", st.report_label() + " (1 clic)", self.one_click_report)
         act(m, "aprs_messages", "Messages APRS reçus…", st.aprs_messages_show)
@@ -961,6 +963,13 @@ class StationWindow(QMainWindow):
         from wefax_station.qt.bulletins import BulletinDeskDialog
 
         return self._dialog("desk", lambda: BulletinDeskDialog(self.station, self))
+
+    def open_local_forecast(self):
+        """2.38.0 — prévision à terre par l'IA embarquée : onglet « Chez vous » du bulletin météo."""
+        d = self.open_bulletin_desk()
+        d.tabs.setCurrentIndex(d.local_tab)
+        d.local.refresh()
+        return d
 
     def open_winlink(self):
         from wefax_station.qt.winlink import WinlinkDialog
@@ -1170,6 +1179,7 @@ class QtStationApp(
     BulletinComposeMixin,
     WinlinkLinkMixin,
     AprsWatchMixin,
+    LocalAiMixin,
     SecondReceiverMixin,
     QtViewMixin,
 ):

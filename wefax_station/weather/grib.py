@@ -221,6 +221,15 @@ def summarize(fields, qth, radius_km=150):
             j = int(np.argmin(abs(lats - qth[0])))
             i = int(np.argmin(abs(lons - qth[1])))
             row["pressure_hpa"] = float(pr["values"][j, i]) / 100.0
+            # 2.38.0 — pente du champ de pression autour du QTH (hPa pour 500 km, vers l'est et vers le nord)
+            la, lo = np.meshgrid(lats, lons, indexing="ij")
+            x = (lo - qth[1]) * 111.2 * math.cos(math.radians(qth[0])) / 500.0
+            y = (la - qth[0]) * 111.2 / 500.0
+            near = (np.hypot(x, y) <= 1.0) & np.isfinite(pr["values"])
+            if near.sum() >= 6 and min(x[near].std(), y[near].std()) > 0.15:
+                A = np.c_[np.ones(int(near.sum())), x[near], y[near]]
+                b, *_ = np.linalg.lstsq(A, np.asarray(pr["values"])[near] / 100.0, rcond=None)
+                row["grad"] = (float(b[1]), float(b[2]))
         if "HTSGW" in d:
             w = d["HTSGW"]
             lats, lons = w["lats"], w["lons"]

@@ -155,6 +155,10 @@ class QtViewMixin:
         keys = ("Date UTC", "Pression hPa", "Tendance 3 h", "Vent", "Force du vent", "Mer")
         return {k: obs.get(k, "") for k in keys} if obs else {}
 
+    def note_operator_observation(self, values):
+        """2.38.0 — réponse donnée dans l'onglet « Chez vous » : reportée ici, pas de double saisie."""
+        self.__dict__.setdefault("_qt_obs", {}).update(values)
+
     def _qt_dialog(self, key):
         """Fenêtre secondaire ouverte et visible, sinon None."""
         w = getattr(self, "window", None)

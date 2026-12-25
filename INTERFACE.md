@@ -77,6 +77,7 @@ logique manque dans ce tableau ou dans l'application.
 | `save_preferences()` | réglages de l'opérateur enregistrés | `operator_profile` |
 | `clear_safety_checkpoint()` | sauvegarde de sécurité de la carte en cours effacée | socle (`station_core`) |
 | `recording_chart_started()`, `recording_chart_ended(raison)` | enregistrement audio automatique (option `auto_record_var`) | socle (`audio_recording`) |
+| `local_forecast(…)`, `local_forecast_block(dossier)` | prévision à terre par l'IA embarquée, et ses lignes pour les bulletins | socle (`local_ai`) |
 | `refresh_sector_outlook(force)` | situation et prévision 3-6 h recalculées | socle (`station_core`) |
 
 ### Réglages saisis (lecture)

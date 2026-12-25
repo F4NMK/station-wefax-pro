@@ -287,6 +287,9 @@ class BulletinComposeMixin:
                 L += [""] + outlook_lines(arb.compute_outlook(dossier=dos))
             except Exception as exc:
                 L += ["", f"(frise 0-12 h non calculée : {exc!r})"]
+        if arb is not None and hasattr(self, "local_forecast_block"):  # 2.38.0 — à terre, par l'IA embarquée
+            block = self.local_forecast_block(dos)
+            L += ([""] + block) if block else []
         L += ["", "=" * 72, "A. CARTES WEFAX REÇUES"]
         if charts:
             for d in sorted(charts, key=lambda x: x["start"]):

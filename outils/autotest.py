@@ -582,6 +582,112 @@ def test_yaesu(app, root):
         C.serial.Serial, C.serial.tools.list_ports.comports = saved
 
 
+def test_v2380(app, root):
+    print("2.38.0 — IA embarquée : prévision à terre 0-12 h, questions simples, mémoire du lieu, bulletins")
+    import json as _json
+    import time as _t
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.weather import local_forecast as lf
+    from wefax_station.weather.local_model import LocalModel
+    from wefax_station.weather.position import UNSET_TEXT
+
+    m = LocalModel.shared()
+    now, cannet = datetime(2026, 12, 25, 12, tzinfo=timezone.utc), (43.576, 7.019)
+
+    def fc_of(answers, when=now, qth=cannet, mem=None, obs=()):
+        mem = mem or lf.LocalMemory()
+        for k, v in answers.items():
+            mem.add_answer(k, v, when)
+        inp, src = lf.gather(when, qth, mem.current(when), None, None, obs, None)
+        return lf.build_forecast(when, qth, inp, src, mem), mem
+
+    blank = fc_of({})[0]
+    clim = m.climate(*cannet, now)
+    near = max(abs(blank["p"][k] - clim(k)) for k in ("pluie_3_6", "raf60_0_6", "raf60_6_12", "brouillard_6"))
+    check("Sans aucune réponse : le climat du lieu, même entre deux stations (rafales du Cannet : pas d'invention)",
+          near < 0.08, f"écart max {near:.3f}")
+    fine = fc_of({"pression": 1034.0, "tendance": 0.5, "ciel": 0, "vent": (1, 0.0), "pluie": 0, "humidite": 45.0})[0]
+    bad = fc_of({"pression": 994.0, "tendance": -5.0, "ciel": 4, "vent": (6, 135.0), "pluie": 3, "humidite": 95.0})[0]
+    check("Beau temps stable et dépression qui se creuse : pluie, vent et niveau de danger dans le bon ordre",
+          fine["p"]["pluie_0_3"] < 0.05 < 0.6 < bad["p"]["pluie_0_3"] and bad["wind"][6]["bft"] > fine["wind"][6]["bft"]
+          and bad["level"] > fine["level"], f"{fine['p']['pluie_0_3']:.2f} / {bad['p']['pluie_0_3']:.2f}")
+    check("Chaque réponse rend la prévision plus sûre ; une question répondue n'est plus posée",
+          fine["score"] > blank["score"] and len(blank["ask"]) > len(fine["ask"]) and "ciel" not in fine["ask"],
+          f"{blank['score']} -> {fine['score']} %")
+    t = _t.perf_counter()
+    for _ in range(50):
+        fc_of({"ciel": 2})
+    ms = (_t.perf_counter() - t) * 20
+    check("Légère : quelques millisecondes de calcul, fichier de moins de 300 Ko", ms < 60 and m is LocalModel.shared()
+          and (app_assets() / "ia_meteo.npz").stat().st_size < 300_000, f"{ms:.1f} ms")
+    refused = 0
+    for k, v in (("pression", 700.0), ("temperature", 80.0), ("humidite", 0.0), ("temperature", float("nan"))):
+        try:
+            lf.answer_to_inputs(k, v)
+        except ValueError:
+            refused += 1
+    check("Valeurs impossibles refusées ; pression de téléphone ramenée au niveau de la mer",
+          refused == 4 and abs(lf.sea_level(1003.0, 80, 12) - 1012.6) < 0.4, f"{refused} {lf.sea_level(1003.0, 80, 12):.1f}")
+    far, sea = fc_of({}, qth=(28.1, -15.4))[0], fc_of({}, qth=(41.9, 8.7))[0]
+    check("Hors du domaine appris (Canaries) : pas de prévision, et c'est dit", not far["available"] and bool(far["why"])
+          and sea["available"])
+    mem = lf.LocalMemory()
+    for i in range(80):  # huit relevés par jour, un lieu 2,5 °C plus froid que calculé
+        when = now + timedelta(hours=3 * i)
+        fc, _ = fc_of({"temperature": 5.0, "ciel": 2, "pluie": 0, "vent": (2, 0.0)}, when, mem=mem)
+        mem.verify(when, *lf.gather(when, cannet, mem.current(when), None, None, (), None))
+        mem.record(when, fc)
+    check("Mémoire du lieu : contrôle ses prévisions, corrige la température de façon bornée, s'efface si l'on déménage",
+          mem.score_text() != "" and -3.0 <= mem.corrections()["temp"] < -0.3 and len(mem.d["forecasts"]) <= 500
+          and (mem.set_place(*cannet), mem.set_place(48.5, -4.4), mem.score_text())[2] == "", str(mem.d["temp"]))
+
+    damaged = Path(tempfile.mkdtemp()) / "ia_meteo.json"
+    damaged.write_text('{"version":1,"answers":[{"t":"zz"}],"forecasts":[{}],"wind":[1]}', encoding="utf-8")
+    check("Fichier mémoire abîmé : lignes illisibles écartées, la prévision sort",
+          fc_of({"ciel": 1}, mem=lf.LocalMemory(damaged))[0]["available"])
+
+    arb = app.hybrid_arbiter
+    saved_zone = arb.__dict__.get("_qth_zone")
+    path = Path(app.portable_ws.profile_dir(app.portable_ws.operator_tag())) / "ia_meteo.json"
+    try:
+        z = arb._qth_zone()
+        info = dict(z[3]) if len(z) > 3 and isinstance(z[3], dict) else {}
+        arb._qth_zone = lambda *a, **k: (cannet, z[1], "essai", {**info, "set": False})
+        nopos = app.local_forecast()
+        check("Position non déclarée : aucune prévision inventée, bulletin sans ce bloc",
+              not nopos["available"] and nopos["why"] == UNSET_TEXT and app.local_forecast_block() == [])
+        arb._qth_zone = lambda *a, **k: (cannet, z[1], "essai", {**info, "set": True})
+        app.local_answer("vent", (3, 180.0))
+        app.local_answer("ciel", 3)
+        app.local_answer("pluie", 0)
+        rep = "\n".join(app.local_forecast_block())
+        app.local_forecast(learn=True, ask=False, tag=app.portable_ws.operator_tag())
+        kept = _json.loads(path.read_text(encoding="utf-8"))
+        check("Dans l'application : réponses gardées dans le profil de l'opérateur, bloc du bulletin daté et prudent",
+              {a["k"] for a in kept["answers"]} >= {"vent", "ciel", "pluie"} and len(kept["forecasts"]) == 1
+              and "À TERRE" in rep and "PAS une prévision officielle" in rep, rep[:200])
+        full = arb.generate_adrasec_orsec_report_1click()
+        full = full if isinstance(full, str) else Path(full[0] if isinstance(full, (tuple, list)) else full).read_text(encoding="utf-8")
+        if len(full) < 300 and Path(full).is_file():
+            full = Path(full).read_text(encoding="utf-8")
+        check("Bulletin compilé et rapport en un clic : prévision à terre comprise",
+              "CHEZ VOUS, À TERRE" in full and "CHEZ VOUS, À TERRE" in str(app.compose_desk_bulletin([])), full[:120])
+    finally:
+        if saved_zone is None:
+            arb.__dict__.pop("_qth_zone", None)
+        else:
+            arb._qth_zone = saved_zone
+        path.unlink(missing_ok=True)
+        app.__dict__.pop("_local_ai_memory", None)
+
+
+def app_assets():
+    import wefax_station
+
+    return Path(wefax_station.__file__).parent / "assets"
+
+
 def test_v2370(app, root):
     print("2.37.0 — messages APRS lus (réception seule) : pour l'opérateur, bulletins, passerelles, répétitions, accents")
     from wefax_station.aprs.ax25 import encode_frame, frame_to_raw_bits
@@ -8146,6 +8252,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2380,
             test_v2370,
             test_v2360,
             test_plain_language,
@@ -8238,6 +8345,7 @@ def main():
         if not ONLY or t.__name__ in ONLY
     ]
     for test in tests:
+        faulthandler.enable()  # certains essais dirigent la trace native vers un fichier : la remettre sur la console
         try:
             test(app, root)
         except Exception as exc:

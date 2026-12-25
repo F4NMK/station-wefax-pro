@@ -734,6 +734,28 @@ def exercise_all(st, win, app):
         app.processEvents()
         expect(dk.tabs.tabText(0).endswith("Les 12 prochaines heures") and dk.strip.grab().width() > 0
                and dk.msg.toPlainText().strip().endswith("Pas un avis officiel."), "frise 12 h et message de secours")
+        # 2.38.0 — onglet « Chez vous » : questions, réponse au clavier et à la liste, prévision refaite aussitôt
+        arb_, z_ = st.hybrid_arbiter, st.hybrid_arbiter._qth_zone()
+        arb_._qth_zone = lambda *a, **k: ((43.576, 7.019), z_[1], "essai", {"set": True})
+        dk = win.open_local_forecast()
+        loc = dk.local
+        loc.cards["ciel"].boxes[0].setCurrentIndex(3)
+        loc.cards["ciel"].send()
+        loc.cards["pression"].edits[0].setText("1003,5")
+        loc.cards["pression"].boxes[0].setCurrentIndex(1)
+        loc.cards["pression"].send()
+        no_alt = not loc.cards["pression"].error.isHidden()
+        loc.cards["pression"].edits[1].setText("80")
+        loc.cards["pression"].send()
+        app.processEvents()
+        expect(no_alt and loc.cards["pression"].error.isHidden() and abs(loc.fc["inputs"]["pression"] - 1013.1) < 0.6
+               and loc.fc["inputs"]["ciel"] == 1 and "Pluie" in loc.view.toPlainText()
+               and st._qt_obs.get("Pression hPa") == "1013" and dk.tabs.currentIndex() == dk.local_tab,
+               "prévision chez vous : questions et calcul")
+        w_ = loc.scroll.widget()
+        expect(w_.minimumSizeHint().width() <= loc.scroll.viewport().width() + 2, "questions entières, sans coupure à droite")
+        del arb_._qth_zone
+        st._qt_obs.clear()
         dk.close()
         win.vfo.callsign = saved_call
         win.set_presentation("standard", save=False)
