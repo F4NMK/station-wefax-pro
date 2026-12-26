@@ -165,6 +165,11 @@ class InstallDialog(QDialog):
         lay.addLayout(row)
         lay.addWidget(note("Réception seule. La mesure parcourt 26 fréquences deux fois, puis cherche un bruit de VDSL, en P.AMP 1 et sans NR, puis remet vos réglages. "
                            "À lancer entre deux cartes. Ne changez qu'une chose à la fois, et mesurez avant et après sans attendre."))
+        # Rappel seulement : l'état de l'accordeur passe par la commande CI-V 1C, que le garde-fou d'émission refuse
+        self.tuner = note("⚠ Accordeur automatique dans la ligne (mAT-705, AH-705…) ? Mettez-le en BYPASS avant de mesurer. Il garde son "
+                          "dernier accord, même éteint : hors de cette fréquence, il peut fausser la mesure. Sur l'IC-705 : écran FUNCTION, "
+                          "appui BREF sur [TUNER] ; un appui long lance un accord et fait émettre le poste.", "#fcd34d")
+        lay.addWidget(self.tuner)
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
         self.bar.setMaximumHeight(18)

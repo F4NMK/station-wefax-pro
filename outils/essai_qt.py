@@ -433,6 +433,7 @@ def exercise_all(st, win, app):
         expect(parse_since("11h05", t).hour == 11 and parse_since("24/12 15:20", t).day == 24
                and parse_since("23:00", t).day == 24 and parse_since("") is None, "heure de pose comprise")
         d = win.open_install_tests()
+        expect(d.tuner.isVisible() and "BYPASS" in d.tuner.text(), "rappel de l'accordeur en BYPASS")
         d.label.setEditText("sans choke")
         d.since.setText("00:01")
         d.declare()
