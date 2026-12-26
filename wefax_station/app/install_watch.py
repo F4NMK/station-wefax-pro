@@ -73,7 +73,7 @@ class InstallWatchMixin:
 
     def set_installation(self, label, since=None):
         """« Ce montage est en place depuis… » : sert à ranger les cartes et le suivi, y compris déjà reçus."""
-        label = " ".join(str(label).split())[:60]
+        label = " ".join(str(label).split())[:120].strip()
         if not label:
             raise ValueError("donnez un nom à l'installation")
         now = datetime.now(timezone.utc)

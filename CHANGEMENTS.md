@@ -1,6 +1,7 @@
 # Prochaine version — en attente
 
 - **Essais de l'installation** : rappel de mettre l'accordeur automatique en BYPASS avant de mesurer. Simple texte : la station ne commande pas l'accordeur (commande CI-V 1C, refusée par le garde-fou d'émission).
+- **Nom du montage** : coupé à 60 caractères, il perdait la fin des descriptions longues (« … + choke s ») ; 120 désormais.
 
 # Version 2.39.3 (25/12/2026) — antenne coupée et son à zéro : dits clairement
 
