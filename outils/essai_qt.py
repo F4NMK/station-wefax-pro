@@ -895,6 +895,35 @@ def exercise_all(st, win, app):
 
     run("affichage condensé : barre, journal, qualité, téléscripteur, façade radioamateur (2.32.0)", condensed)
 
+    def stations_window():
+        from wefax_station.qt.dialogs import STATION_COLUMNS, StationsDialog, short_station_cell
+
+        arb = st.hybrid_arbiter
+        saved = dict(arb.prop.entries)
+        arb.prop.update("DDH3", 3855.0, "WEFAX", 50, True, "relevé 3 passages : 52 % utile, creux 8 %", source="veille")
+        d = StationsDialog(st, win)
+        d.show()
+        app.processEvents()
+        try:
+            t = d.table
+            for width in (1480, 1240, 1000):
+                d.resize(width, d.height())
+                app.processEvents()
+                used = sum(t.columnWidth(c) for c in range(len(STATION_COLUMNS)))
+                expect(t.horizontalScrollBar().maximum() == 0 and used <= t.viewport().width(), f"dix colonnes visibles à {width} px")
+                last = len(STATION_COLUMNS) - 1
+                expect(t.columnViewportPosition(last) + t.columnWidth(last) <= t.viewport().width(), f"colonne Spectre à {width} px")
+            expect(t.item(0, 1).text() != "" and all(t.item(r, 3).toolTip() for r in range(t.rowCount())), "texte complet en infobulle")
+        finally:
+            d.close()
+            arb.prop.entries.clear()
+            arb.prop.entries.update(saved)
+        expect(short_station_cell("station", "DWD Pinneberg (HF 4.5 MHz · Soir/Nuit Europe)") == "DWD Pinneberg (Soir/Nuit Europe)"
+               and short_station_cell("forecast", "🔴 fermée (au-dessus de la MUF) · MUF 5.3 MHz · abs. 0 dB") == "🔴 fermée · MUF 5.3"
+               and short_station_cell("forecast", "🟠 absorbée · MUF 9.0 MHz · abs. 12 dB").endswith("abs. 12 dB"), "textes raccourcis")
+
+    run("résultats du scan : toutes les colonnes visibles sans défiler (2.42.0)", stations_window)
+
     def exit_guard():
         import subprocess
 

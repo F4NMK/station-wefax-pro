@@ -39,7 +39,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from wefax_station.qt.textfit import RoomyDelegate
 from wefax_station.version import SOFTWARE_BRAND, SOFTWARE_VERSION
 
 TAG_COLORS = {"good": "#86efac", "mid": "#fde68a", "bad": "#fca5a5", "none": "#94a3b8"}
@@ -113,10 +112,29 @@ class TextDialog(QDialog):
 
 # ------------------------------------------------------------------ stations
 STATION_COLUMNS = (
-    ("mode", "Mode"), ("id", "Indicatif"), ("station", "Émetteur"), ("freq", "kHz"), ("prog", "Programme / période"),
-    ("forecast", "Prévision (propagation)"),  # 2.26.0
-    ("qual", "Qualité"), ("state", "État"), ("age", "Mesure"), ("spec", "Vu sur le spectre"),
+    ("mode", "Mode"), ("id", "Indicatif"), ("freq", "kHz"), ("station", "Émetteur"), ("prog", "Programme"),
+    ("forecast", "Prévision"),  # 2.26.0
+    ("qual", "Qualité"), ("state", "État"), ("age", "Mesurée il y a"), ("spec", "Spectre"),
 )
+# 2.42.0 — colonnes qui passent sur deux lignes quand la fenêtre est étroite ; les autres gardent leur largeur
+STATION_WRAP = ("station", "prog", "forecast", "state", "age", "spec")
+
+
+def short_station_cell(key, text):
+    """Texte raccourci d'une case, sans rien perdre d'utile (le texte complet reste dans l'infobulle)."""
+    text = str(text)
+    if key == "station":  # « (HF 4.5 MHz · Soir/Nuit Europe) » : la fréquence a déjà sa colonne
+        return re.sub(r"\((?:HF|LF|MF) [\d.,]+ [kM]Hz · ", "(", text).replace(" (All.)", "").replace(" (Grèce)", "")
+    if key == "prog":
+        return text.replace("Programme ", "Prog. ")
+    if key == "forecast":
+        text = text.replace(" (au-dessus de la MUF)", "").replace(" (près de la MUF)", "").replace(" (jour)", "")
+        return re.sub(r" · abs\. 0 dB$", "", text).replace(" MHz", "")
+    if key == "state":
+        return text.replace("✓ émission reconnue", "✓ reconnue")
+    if key == "age":
+        return text.replace("il y a ", "")
+    return text
 
 
 class MessageDialog(QDialog):
@@ -178,13 +196,13 @@ class StationTable(QTableWidget):
         super().__init__(0, len(STATION_COLUMNS), parent)
         self.station = station
         self.setHorizontalHeaderLabels([c[1] for c in STATION_COLUMNS])
-        self.setItemDelegate(RoomyDelegate(self))
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setWordWrap(True)
         self.verticalHeader().setVisible(False)
-        self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.horizontalHeader().setSectionResizeMode(7, QHeaderView.Stretch)  # colonne « État »
+        self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)  # largeurs calculées par fit_columns
+        self.horizontalHeader().setMinimumSectionSize(30)
         self.cellDoubleClicked.connect(lambda r, _c: self.station.tune_station(self.item(r, 1).text()))
         self.fill()
 
@@ -194,14 +212,55 @@ class StationTable(QTableWidget):
         self.setRowCount(len(rows))
         for r, row in enumerate(rows):
             for c, (key, _t) in enumerate(STATION_COLUMNS):
-                it = QTableWidgetItem(str(row[key]))
+                it = QTableWidgetItem(short_station_cell(key, row[key]))
+                it.setToolTip(str(row[key]))
                 it.setForeground(QColor(TAG_COLORS.get(row["tag"], "#e2e8f0")))
                 if row["current"]:
                     it.setBackground(QColor("#155e75"))
                 self.setItem(r, c, it)
             if row["id"] in keep:
                 self.selectRow(r)
-        self.resizeColumnsToContents()
+        self.fit_columns()
+
+    PAD = 18  # marges de la case
+
+    def fit_columns(self):
+        """2.42.0 (F4NMK : « que tout puisse être lu sans devoir faire défiler ») — les dix colonnes tiennent dans la
+        largeur visible : si elle manque, les colonnes de texte passent à la ligne, celle qui dépasse le plus d'abord."""
+        if not self.rowCount():
+            return
+        fm, hm = self.fontMetrics(), self.horizontalHeader().fontMetrics()
+        want, least = [], []
+        for c, (_key, title) in enumerate(STATION_COLUMNS):
+            texts = [self.item(r, c).text() for r in range(self.rowCount())]
+            head = hm.horizontalAdvance(title) + self.PAD + 6
+            want.append(max([head] + [fm.horizontalAdvance(t) + self.PAD for t in texts]))
+            least.append(max([head] + [fm.horizontalAdvance(w) + self.PAD for t in texts for w in t.split()])
+                         if _key in STATION_WRAP else want[-1])
+        room = self.viewport().width()
+        width = list(want)
+        while sum(width) > room:
+            c = max(range(len(width)), key=lambda i: width[i] - least[i])
+            if width[c] <= least[c]:
+                break  # fenêtre vraiment trop étroite : la barre de défilement reste
+            width[c] = max(least[c], width[c] - 4)
+        width[[k for k, _t in STATION_COLUMNS].index("state")] += max(0, room - sum(width))
+        for c, w in enumerate(width):
+            if self.columnWidth(c) != w:
+                self.setColumnWidth(c, w)
+        for r in range(self.rowCount()):
+            lines = [fm.boundingRect(0, 0, max(20, self.columnWidth(c) - self.PAD), 2000, int(Qt.TextWordWrap),
+                                     self.item(r, c).text()).height() for c in range(len(STATION_COLUMNS))]
+            self.setRowHeight(r, max(lines) + 12)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_columns()
+
+    def full_height(self):
+        """Hauteur qui montre toutes les lignes sans défiler."""
+        return (self.horizontalHeader().height() + sum(self.rowHeight(r) for r in range(self.rowCount()))
+                + 2 * self.frameWidth() + 2)
 
     def selected_ids(self):
         return [self.item(i.row(), 1).text() for i in self.selectionModel().selectedRows()] if self.rowCount() else []
@@ -241,8 +300,9 @@ class StationsDialog(QDialog):
         lay.addWidget(note(
             "Dernière mesure de chaque fréquence (scan complet, veille automatique ou réception). Double-clic ou "
             "« Accorder » : le poste passe sur la station choisie sans nouveau scan. « Mesurer » : mesure rapide des "
-            "seules lignes sélectionnées (Ctrl+clic). « Vu sur le spectre » : niveau lu sur l'écran de spectre du "
-            "poste (±250 kHz autour de la fréquence écoutée), sans interrompre la réception."
+            "seules lignes sélectionnées (Ctrl+clic). « Spectre » : niveau lu sur l'écran de spectre du "
+            "poste (±250 kHz autour de la fréquence écoutée), sans interrompre la réception. « Prévision » : trajet "
+            "ouvert, incertain ou fermé, avec la fréquence maximale (MUF, en MHz) et l'absorption s'il y en a."
         ))
         self.table = StationTable(station)
         lay.addWidget(self.table, 1)
@@ -250,6 +310,23 @@ class StationsDialog(QDialog):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.table.fill)
         self._timer.start(5000)
+        self._sized = False
+
+    def showEvent(self, event):
+        """2.42.0 — à l'ouverture, fenêtre assez grande pour toutes les lignes, sans dépasser l'écran."""
+        super().showEvent(event)
+        if self._sized:
+            return
+        self._sized = True
+        area = self.screen().availableGeometry()
+        self.resize(min(1480, area.width() - 40), self.height())
+        self.layout().activate()
+        self.table.fit_columns()
+        missing = self.table.full_height() - self.table.height()
+        self.resize(self.width(), min(area.height() - 60, self.height() + max(0, missing)))
+        frame = self.frameGeometry()
+        self.move(max(area.left(), min(frame.left(), area.right() - frame.width())),
+                  max(area.top(), min(frame.top(), area.bottom() - frame.height() - 30)))
 
 
 # ------------------------------------------------------------------ géométrie

@@ -1,3 +1,7 @@
+# Version 2.42.0 (en préparation)
+
+- **« Résultats du dernier scan »** (demande de F4NMK) : les dix colonnes tiennent dans la fenêtre, sans défilement horizontal. Textes raccourcis (la fréquence n'est plus répétée dans l'émetteur, l'absorption nulle n'est plus écrite), retour à la ligne si la fenêtre est étroite, fenêtre ouverte assez grande pour toutes les lignes quand l'écran le permet. Le texte complet de chaque case est dans son infobulle. Même tableau dans Réglages › plan de réception.
+
 # Version 2.41.2 (27/12/2026) — un plantage possible du programme supprimé
 
 - **Cause** : la surveillance de blocage (2.14.7) relevait l'état de tous les fils par `faulthandler.dump_traceback_later`, sans tenir le verrou de Python. Quand l'interface restait occupée plus de 30 s pendant que d'autres fils travaillaient, ce relevé pouvait faire planter tout le programme. Le contrôle GitHub de la 2.41.1 s'est arrêté ainsi. Reproduit isolément : 3 plantages sur 3 avec, 0 sur 2 sans.
