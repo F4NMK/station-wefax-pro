@@ -1692,6 +1692,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         d = self.scheduler.decide(st)
         if d.action == "GO_WEFAX" and self.maybe_rtty_relief(st, d.reason, now, mono):
             return
+        if d.action == "STAY" and self.maybe_rtty_quality_relief(st, now, mono):
+            return
         hold = self.manual_hold_active(mono)  # évalué à chaque tour : la limite de 45 min libère à l'heure
         if d.action != "STAY" and hold:
             # 2.11.0 — choix opérateur (bouton « Stations ») : pas de changement de fréquence automatique
@@ -2030,7 +2032,12 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             )
         else:
             # 2.8.9 — station vue forte sur le spectre il y a moins de 5 min : pas besoin de scan
-            hint = self.app.spectral_best(ids) if hasattr(self.app, "spectral_best") else None
+            # 2.40.1 — « net » ne suffit plus. Le 27/12 à 10:18, DDH7 pris sans mesure sur un seul relevé à +16, alors
+            # que ses relevés allaient de -6 à +22 : bulletin reçu à 43 %, et DDK9, hors du spectre affiché, mesurée à
+            # 100 % dix minutes plus tard. Il faut une porteuse forte ET régulière ; sinon on compare les fréquences.
+            hint = self.app.spectral_best(ids, min_contrast=20) if hasattr(self.app, "spectral_best") else None
+            if hint is not None and not self._spectral_steady(hint[0]):
+                hint = None
             if hint is not None:
                 sid, r = hint
                 self.switch_to_rtty_pipeline(
@@ -2043,6 +2050,12 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             self.app.log_event(f"📠 {reason} — mesure des fréquences du programme avant la bascule.")
             self.trigger_rtty_frequency_scan(station_ids=ids)
         self._reset_rtty_tracking()
+
+    def _spectral_steady(self, sid, now=None):
+        """2.40.1 — station régulière sur le spectre : médiane des relevés du dernier quart d'heure ≥ 15."""
+        now = time.time() if now is None else now
+        vals = [c for ts, c in (getattr(self.app, "spectral_hist", {}) or {}).get(sid, []) if now - ts <= 900]
+        return not vals or float(np.median(vals)) >= 15.0
 
     def _weak_program_pick(self, ids, now=None):
         """Toutes les fréquences d'un programme mesurées faibles : la nuit (17-07 UTC) la plus basse passe le mieux,
@@ -2101,7 +2114,62 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         self.run_rtty_relief(ids, it, n + 1)
         return True
 
-    def run_rtty_relief(self, ids, item, attempt):
+    # 2.40.1 — bulletin reçu mais abîmé : même idée. Au banc HF, plus de 8 % de caractères douteux correspond à 8 %
+    # d'erreurs ou plus. L'essai coûte une dizaine de secondes de texte : deux au plus, à 3 min d'écart, et le poste
+    # ne reste ailleurs que si l'autre fréquence est nettement meilleure.
+    RTTY_POOR_PCT = 8.0
+    RTTY_POOR_WINDOW_S = 60.0
+    RTTY_POOR_MIN_CHARS = 150
+    RTTY_POOR_MAX = 2
+    RTTY_POOR_GAP_S = 180.0
+    RTTY_POOR_GAIN = 15  # points de qualité
+
+    def rtty_doubt_pct(self, mono):
+        """Part de caractères douteux sur la dernière minute (None si trop peu de texte ou décodeur réinitialisé)."""
+        acc, unc = int(self.rtty.accepted_chars), int(self.rtty.uncertain_chars)
+        hist = self.__dict__.setdefault("_rtty_doubt", [])
+        key = self.active_rtty_station["id"]
+        if hist and (hist[-1][3] != key or acc < hist[-1][1]):
+            hist.clear()
+        hist.append((mono, acc, unc, key))
+        while len(hist) > 2 and mono - hist[1][0] >= self.RTTY_POOR_WINDOW_S:
+            hist.pop(0)
+        n = acc - hist[0][1]
+        return 100.0 * (unc - hist[0][2]) / n if n >= self.RTTY_POOR_MIN_CHARS else None
+
+    def maybe_rtty_quality_relief(self, st, now, mono):
+        """Bulletin d'intérêt très abîmé : comparaison des fréquences du programme (même texte au même instant)."""
+        it = st.current_item
+        if self.active_pipeline != "RTTY" or it is None or it.is_navtex or it.program == "OPERATEUR":
+            self.__dict__.pop("_rtty_doubt", None)
+            return False
+        doubt = self.rtty_doubt_pct(mono)
+        if (
+            doubt is None
+            or doubt < self.RTTY_POOR_PCT
+            or st.rtty_end_marker
+            or (it.end - now).total_seconds() < 120
+            or self.manual_hold_active(mono)
+            or getattr(self.app, "connection_busy", False)
+            or getattr(self.app, "carrier_scan_active", False)
+        ):
+            return False
+        key, n, last = self.__dict__.get("_rtty_poor", (None, 0, -1e9))
+        n = n if key == it.key else 0
+        if n >= self.RTTY_POOR_MAX or mono - last < self.RTTY_POOR_GAP_S:
+            return False
+        nxt = self._next_family_slot(self.upcoming_wefax_family(), now)
+        if nxt is not None and (nxt - now).total_seconds() < self.RTTY_RELIEF_CHART_GAP_S:
+            return False
+        ids = self.program_station_ids(programs=(it.program,))
+        if len(ids) < 2:
+            return False
+        self._rtty_poor = (it.key, n + 1, mono)
+        self.__dict__.pop("_rtty_doubt", None)
+        self.run_rtty_relief(ids, it, n + 1, doubt=doubt)
+        return True
+
+    def run_rtty_relief(self, ids, item, attempt, doubt=None):
         origin = self.active_rtty_station
         if origin["id"] not in ids:
             ids = [origin["id"]] + list(ids)
@@ -2109,9 +2177,11 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         self.veille_active = True
         self.app.carrier_scan_active = True
         self.scan_started_mono = time.monotonic()
+        why, limit = ("Silence", self.RTTY_RELIEF_MAX) if doubt is None else (
+            f"Texte abîmé ({doubt:.0f} % de caractères douteux)", self.RTTY_POOR_MAX)
         self.app.log_event(
-            f"🛟 Silence sur {origin['id']} pendant le bulletin de {item.start:%H:%M} UTC : mesure de {', '.join(ids)} "
-            f"(même texte au même instant ; essai {attempt}/{self.RTTY_RELIEF_MAX})."
+            f"🛟 {why} sur {origin['id']} pendant le bulletin de {item.start:%H:%M} UTC : mesure de {', '.join(ids)} "
+            f"(même texte au même instant ; essai {attempt}/{limit})."
         )
         todo = list(ids)
 
@@ -2130,7 +2200,13 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             best = self.prop.best(ids, max_age_s=60)
             e = self.prop.get(best) if best else None
             found = e is not None and e.active
-            sid = best if found else (self._weak_program_pick(ids) or origin["id"])
+            if doubt is None:
+                sid = best if found else (self._weak_program_pick(ids) or origin["id"])
+            else:
+                here = self.prop.get(origin["id"])
+                base = here.quality if here is not None and here.active else 0
+                found = found and best != origin["id"] and e.quality >= base + self.RTTY_POOR_GAIN
+                sid = best if found else origin["id"]
             target = self._rtty_station(sid) or origin
             self.app.radio.set_wefax_frequency(target["freq"], apply_usb_offset=True)
             self.flush_audio_backlogs()
@@ -2141,6 +2217,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             self.app.log_event(
                 f"🛟 Relève du bulletin : {detail} → " + (
                     f"{sid} porte, le bulletin continue sur {target['freq']:.1f} kHz." if found
+                    else f"rien de nettement meilleur, retour sur {sid} ({target['freq']:.1f} kHz)." if doubt is not None
                     else f"rien de reconnu, attente sur {sid} ({target['freq']:.1f} kHz) : aucune carte à venir."
                 )
             )

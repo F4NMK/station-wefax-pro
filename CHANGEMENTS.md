@@ -1,3 +1,13 @@
+# Version 2.40.1 (27/12/2026) — bulletin abîmé : la station cherche une meilleure fréquence
+
+D'après le journal de F4NMK du 27/12, 08:45 à 11:24 UTC. À 10:18, bulletin Méditerranée pris sur DDH7 (7 646 kHz) après un seul relevé « net » du spectre (+16) : reçu à 43 %, texte haché pendant dix minutes. DDK9 (10 100,8 kHz), qui diffuse le même texte, était hors du spectre affiché ; mesurée à 100 % à 10:28.
+
+- **Choix au départ** : une fréquence n'est prise sans mesure que si elle est forte (+20) et régulière (médiane du dernier quart d'heure d'au moins +15). Sinon les fréquences du programme sont comparées, une dizaine de secondes.
+- **Pendant le bulletin** : si plus de 8 % des caractères de la dernière minute sont douteux, les autres fréquences du programme sont mesurées et la station passe sur l'une d'elles si elle est nettement meilleure. Le texte déjà reçu est gardé. Deux essais au plus par bulletin, une dizaine de secondes de texte perdue à chacun ; aucun si une carte arrive ou si l'opérateur a choisi la fréquence. Seuil de 8 % réglé au banc HF simulé.
+- Jusqu'ici, seul un silence complet déclenchait cette recherche (2.34.0).
+- **Limites** : vérifié sur simulateur et sur les relevés de ce journal, pas encore en réception réelle.
+- Autotest : test_v2401.
+
 # Version 2.40.0 (27/12/2026) — bulletins bien moins abîmés, AGC adaptée aux cartes
 
 Demande de F4NMK : « obtenir les images et bulletins météo reçus en HF de la meilleure qualité possible », et sa question : « lorsqu'il y a du fading, peut-être configurer AGC à medium ? ».

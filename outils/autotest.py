@@ -749,6 +749,121 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2401(app, root):
+    print("2.40.1 — bulletin abîmé : comparaison des fréquences du programme ; plus de choix sur un seul relevé moyen")
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.hybrid.scheduler import RttyItem
+
+    arb, r = app.hybrid_arbiter, app.radio
+    now, mono = datetime.now(timezone.utc), time.monotonic()
+    names = ("active_pipeline", "current_item", "active_rtty_station", "rtty_segment", "manual_hold")
+    saved = {n: getattr(arb, n) for n in names}
+    entries = dict(arb.prop.entries)
+    hist, seen = getattr(app, "spectral_hist", {}), getattr(app, "spectral_seen", {})
+    sr = (r.port_open, r.handshake_ok, r.actual_freq_khz, app.audio_live_connected, app.carrier_scan_active,
+          app.connection_busy, arb.rtty.accepted_chars, arb.rtty.uncertain_chars)
+    qual = {"DDH7": (55, True), "DDK9": (100, True), "DDK2": (5, False)}
+
+    def quick(sid, done, label=""):
+        st_ = arb._rtty_station(sid)
+        r.actual_freq_khz = st_["freq"]
+        arb.prop.update(sid, st_["freq"], "RTTY", *qual[sid], "test", source="veille")
+        app.call_later(20, done)
+
+    def settle(limit=10):
+        t0 = time.monotonic()
+        while arb.veille_active and time.monotonic() - t0 < limit:
+            root.update()
+            time.sleep(0.01)
+
+    class _St:
+        rtty_end_marker = False
+
+    def play(item, doubt_pct, minutes, start):
+        """Texte reçu à 6 car./s ; rend le nombre d'essais lancés."""
+        n = 0
+        for i in range(int(minutes * 20)):
+            arb.rtty.accepted_chars += 18
+            arb.rtty.uncertain_chars = int(arb.rtty.accepted_chars * doubt_pct / 100)
+            if arb.maybe_rtty_quality_relief(_St, now, start + 3 * i):
+                n += 1
+                settle()
+        return n
+
+    try:
+        r.port_open = r.handshake_ok = app.audio_live_connected = True
+        app.carrier_scan_active = app.connection_busy = False
+        r.set_wefax_frequency = lambda f, **k: setattr(r, "actual_freq_khz", float(f)) or True
+        arb.measure_quick = quick
+        arb.program_station_ids = lambda programs=None, is_day=None: ["DDK2", "DDH7", "DDK9"]
+        arb.manual_hold_active = lambda m: False
+        arb._next_family_slot = lambda fam, n: now + timedelta(minutes=11)
+        item = RttyItem(now - timedelta(minutes=3), now + timedelta(minutes=12), 1, "MED", "Bulletin Méditerranée occidentale")
+        _St.current_item = arb.current_item = item
+
+        def reset(sid="DDH7"):
+            arb.active_pipeline, arb.active_rtty_station = "RTTY", arb._rtty_station(sid)
+            r.actual_freq_khz = arb.active_rtty_station["freq"]
+            arb.rtty_segment = "CENTRAL MEDITERRANEAN SEA MISTRAL " * 3
+            arb.rtty.accepted_chars = arb.rtty.uncertain_chars = 0
+            arb.__dict__.pop("_rtty_poor", None)
+            arb.__dict__.pop("_rtty_doubt", None)
+            LOG.clear()
+
+        reset()
+        text = arb.rtty_segment
+        n = play(item, 20, 1.5, mono)
+        check("Bulletin abîmé sur DDH7 (27/12 à 10:18) : fréquences comparées, passage sur DDK9, texte déjà reçu gardé",
+              n == 1 and arb.active_rtty_station["id"] == "DDK9" and abs(r.actual_freq_khz - 10100.8) < 0.1
+              and arb.rtty_segment == text and any("Texte abîmé" in x for x in LOG) and any("DDK9 porte" in x for x in LOG),
+              f"{n} {arb.active_rtty_station['id']} {LOG[-1][:170] if LOG else ''}")
+        reset()
+        clean = play(item, 2, 5, mono)
+        check("Bulletin lisible (2 % de caractères douteux) : aucun essai", clean == 0)
+        qual["DDK9"], qual["DDH7"] = (60, True), (55, True)
+        reset()
+        n = play(item, 20, 12, mono)
+        check("Aucune fréquence nettement meilleure : retour sur celle de départ, deux essais au plus",
+              n == 2 and arb.active_rtty_station["id"] == "DDH7" and abs(r.actual_freq_khz - 7646.0) < 0.1
+              and any("rien de nettement meilleur" in x for x in LOG), f"{n} {LOG[-1][:170] if LOG else ''}")
+        reset()
+        arb._next_family_slot = lambda fam, n: now + timedelta(seconds=100)
+        soon = play(item, 20, 3, mono)
+        arb._next_family_slot = lambda fam, n: None
+        reset()
+        arb.manual_hold_active = lambda m: True
+        held = play(item, 20, 3, mono)
+        check("Pas d'essai si une carte arrive ou si l'opérateur a choisi la fréquence", soon == 0 and held == 0)
+        # --- choix au départ : relevés réels de DDH7, 27/12 de 10:02 à 10:17
+        arb.__dict__.pop("manual_hold_active", None)
+        picked = []
+        arb.prop.best = lambda *a, **k: None
+        arb.switch_to_rtty_pipeline = lambda st, reason="": picked.append(st["id"])
+        arb.trigger_rtty_frequency_scan = lambda *a, **k: picked.append("SCAN")
+        arb.prop.entries.clear()
+        t = time.time()
+        for last, vals in ((16, (0, 20, 14, 12, 16)), (22, (0, 6, 13, 0, 22)), (30, (28, 24, 33, 26, 30))):
+            app.spectral_hist = {"DDH7": [(t - 60 * (2 * (5 - i)) + 60, v) for i, v in enumerate(vals)]}
+            app.spectral_seen = {"DDH7": {"ts": t - 60, "contrast": last, "label": "fort" if last >= 20 else "net"}}
+            arb.start_rtty_item(item, "Bulletin RTTY d'intérêt")
+        check("Bulletin : fréquence prise sans mesure seulement si elle est forte et régulière sur le spectre",
+              picked == ["SCAN", "SCAN", "DDH7"], str(picked))
+    finally:
+        for n in ("measure_quick", "program_station_ids", "manual_hold_active", "_next_family_slot", "_rtty_poor", "_rtty_doubt",
+                  "switch_to_rtty_pipeline", "trigger_rtty_frequency_scan"):
+            arb.__dict__.pop(n, None)
+        arb.prop.__dict__.pop("best", None)
+        r.__dict__.pop("set_wefax_frequency", None)
+        (r.port_open, r.handshake_ok, r.actual_freq_khz, app.audio_live_connected, app.carrier_scan_active,
+         app.connection_busy, arb.rtty.accepted_chars, arb.rtty.uncertain_chars) = sr
+        app.spectral_hist, app.spectral_seen = hist, seen
+        arb.prop.entries.clear()
+        arb.prop.entries.update(entries)
+        for n, v in saved.items():
+            setattr(arb, n, v)
+
+
 def test_v2400(app, root):
     print("2.40.0 — AGC MID pour les cartes et FAST pour les bulletins, relue ; RTTY décodé par séquence complète")
     import json
@@ -8577,6 +8692,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2401,
             test_v2400,
             test_v2393,
             test_v2390,
