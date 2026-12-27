@@ -1,3 +1,15 @@
+# Version 2.43.0 (27/12/2026) — échos de propagation : les deux trajets sont séparés, puis additionnés
+
+Demande de F4NMK : « il faut comprendre la physique derrière tout cela et ne pas faire seulement des ajustements à la louche ». Nouveau module `dsp/multipath.py`.
+
+- **Modèle** : l'émetteur envoie une amplitude constante et deux fréquences. L'ionosphère en rend plusieurs copies décalées de 0,5 à 2 ms, dont la force et la phase varient lentement. À chaque trait, un démodulateur FM suit la copie la plus forte ; quand elles se relaient, le bord du trait saute de la valeur du retard (1 ms = 3,6 points). Aucune AGC et aucun filtre ne peut corriger cela.
+- **Mesuré sur les vrais sons du 27/12** : excursion du DWD 421 Hz (425 annoncés) ; la voie de propagation fait flotter la fréquence de 0,3 Hz (DDK3) à 0,5 Hz (DDH3). Un écho d'environ 1,5 ms apparaît sur une partie de la carte DDH3 de 19:15, trop faible pour gagner à être séparé ; aucun écho net sur les autres sons du soir.
+- **Méthode** : fréquence exacte retrouvée ; retard le plus vraisemblable cherché de 0,7 à 2 ms ; suite de points noirs et blancs la plus probable compte tenu des deux trajets (Viterbi, chaque hypothèse suit son propre canal) ; chaque trajet isolé en retranchant l'autre ; remise à l'heure et en phase ; addition en proportion des forces ; décodage habituel ensuite.
+- **Banc** (vraies cartes, fréquence et retard inconnus du décodeur, deux trajets à fading indépendant), détails retrouvés, 1 = tous : 12 situations avec écho, moyenne 0,71 → 0,82 (0,93 sans aucun écho) ; 11 améliorées, 1 un peu moins bonne (0,69 → 0,67, S/N 12 dB). **Aucune vraie carte fortement brouillée par un écho n'a encore été essayée** : leur son n'était pas gardé.
+- **Emploi** : en arrière-plan après chaque carte, seulement si le modèle n'explique le signal qu'à un retard précis (creux de vraisemblance d'au moins 5 % ; banc : 6 à 35 % avec écho, 1 à 2 % sans) et si le S/N dépasse environ 4 dB. Sur les vrais sons du 27/12 au soir : 1 à 4 %, donc rien n'est changé à ces cartes. La carte recombinée est rangée à côté de la première (« 2e passe » de l'historique) et sert de base à la fusion. Le journal donne le retard et la part de puissance. Cartes au trait à 120 lignes/min seulement, pas les images satellite.
+- **Fusion** : les copies précédentes étaient encore prises dans leur ancienne seconde passe, moins bonne (oubli de la 2.42.0). Corrigé.
+- Trois trajets : essayé au banc avec le même modèle à deux trajets, 0,68 → 0,75. test_v2430.
+
 # Version 2.42.0 (27/12/2026) — cartes faibles bien plus propres, réglées sur de vrais sons
 
 Analyse des sept sons de cartes envoyés par F4NMK le 27/12 au soir. **Première mesure sur un vrai signal** : la carte DDH3 de 19:15 (S/N 2 à 7 dB) est la rediffusion d'une carte reçue nette sur DDK6 à 13:43. Les deux ont été superposées, et la carte propre sert de modèle pour noter chaque réglage (1 = tous les détails retrouvés).

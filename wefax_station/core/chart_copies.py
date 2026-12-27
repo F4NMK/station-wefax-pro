@@ -62,10 +62,21 @@ def product_key(meta):
     return ("diffusion", code, ts.date().isoformat(), ts.hour, ts.minute)
 
 
+def _echoes_separated(stem, suffix):
+    try:
+        meta = json.loads((stem.parent / f"{stem.name}{suffix}.json").read_text(encoding="utf-8"))
+        return bool((meta.get("seconde_passe") or {}).get("echos"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _best_version(stem):
-    """Décodée et confiance d'une carte archivée : celles de la seconde passe si elle a été gardée."""
+    """Décodée et confiance d'une carte archivée. 2.43.0 — la seconde passe n'est prise que si les échos y ont été séparés :
+    l'ancienne (boucle à verrouillage de phase) est moins bonne que la première à tous les niveaux mesurés (2.42.0)."""
     det = stem.parent / "details"
     for suffix in ("_2e_passe", ""):
+        if suffix and not _echoes_separated(stem, suffix):
+            continue
         img = det / f"{stem.name}{suffix}_decodee.png"
         if img.exists():
             conf = det / f"{stem.name}{suffix}_confiance.png"

@@ -749,6 +749,92 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2430(app, root):
+    """2.43.0 — échos de propagation : les deux trajets séparés puis additionnés (dsp/multipath.py)."""
+    print("2.43.0 — échos : trajets séparés, remis à l'heure et additionnés")
+    import json
+
+    import cv2
+
+    from wefax_station.core.chart_copies import _best_version
+    from wefax_station.dsp import multipath as MP
+    from wefax_station.dsp.chart_restore import restore_chart
+    from wefax_station.dsp.second_pass import build_second_pass, follow_crop
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.sim.hf_channel import _rayleigh_process
+
+    fs, w, h = 11025, 1809, 100
+    chart = np.full((h, w), 255, np.uint8)
+    rng = np.random.default_rng(3)
+    for k in range(24):
+        yy = np.arange(0, h + 10, 5)
+        xx = 60 + k * 70 + 30 * np.sin(yy / 50.0 + 0.2 * k) + yy * (0.4 if k % 2 else -0.4)
+        cv2.polylines(chart, [np.c_[xx, yy].astype(np.int32)], False, 0, 2)
+    for y0 in range(22, h - 4, 30):
+        for x0 in range(40, w - 90, 130):
+            cv2.rectangle(chart, (x0 - 2, y0 - 15), (x0 + 46, y0 + 3), 255, -1)
+            cv2.putText(chart, str(rng.integers(950, 1045)), (x0, y0), cv2.FONT_HERSHEY_SIMPLEX, 0.5, 0, 2)
+    t = np.arange(int(h * fs / 2)) / fs
+    pos = t / 0.5
+    line = np.minimum(pos.astype(int), h - 1)
+    col = np.minimum(((pos - line) * w).astype(int), w - 1)
+    base = np.exp(2j * np.pi * np.cumsum(421.0 * np.where(chart[line, col] > 128, 1.0, -1.0) + 2.5) / fs)
+
+    def on_air(delay_ms, power, snr, seed):
+        r = np.random.default_rng(seed)
+        z = _rayleigh_process(len(base), fs, 0.3, r) * base
+        if delay_ms:
+            k = int(round(delay_ms * fs / 1000.0))
+            z = z + np.sqrt(power) * _rayleigh_process(len(base), fs, 0.3, r) * np.concatenate([np.zeros(k), base[:-k]])
+        z = z / np.sqrt(np.mean(np.abs(z) ** 2))
+        z = z + (r.standard_normal(len(z)) + 1j * r.standard_normal(len(z))) * np.sqrt(0.5 * fs / 3000.0 * 10 ** (-snr / 10))
+        y = 0.15 * np.real(z * np.exp(2j * np.pi * 1900.0 * t))
+        cuts = [int(round(i * fs / 2)) for i in range(h + 1)]
+        return [np.clip(y[a:b] * 32767, -32768, 32767).astype(np.int16) for a, b in zip(cuts[:-1], cuts[1:])]
+
+    def detail(im):
+        hp = lambda a: a.astype(np.float32) - cv2.GaussianBlur(a.astype(np.float32), (0, 0), 6)  # noqa: E731
+        a, b = hp(np.asarray(im))[4:-4], hp(chart)
+        return max(float(np.corrcoef(a.ravel(), np.roll(b, s, 1)[4 : len(im) - 4].ravel())[0, 1]) for s in range(-20, 21))
+
+    def first(lines):
+        dem = WefaxStreamDemodulator(fs)
+        out = [dem.process_line(a / 32768.0, center=1900.0, shift=850.0, line_width=w) for a in lines]
+        rows = np.array([o[0] for o in out], np.uint8)
+        return rows, restore_chart(rows, np.array([o[2] for o in out]))
+
+    air = on_air(1.3, 0.9, 22, 4)
+    raw, seen = first(air)
+    res = build_second_pass(raw, air, float(fs), 850.0, 0.0)
+    echo = res["bilan"].get("echos") or {}
+    before, after = detail(seen), detail(res["corps"])
+    check("Écho de 1,3 ms retrouvé dans le son, sans rien savoir d'avance",
+          abs(echo.get("retard_ms", 0) - 1.3) < 0.2 and 0.2 < echo.get("part_echo", 0) < 0.8 and res["bilan"]["retenue"], str(echo))
+    check("… trajets additionnés : la carte retrouve nettement plus de détails", after > before + 0.05, f"{before:.3f} → {after:.3f}")
+    calm = on_air(0, 0, 22, 5)
+    res0 = build_second_pass(first(calm)[0], calm, float(fs), 850.0, 0.0)
+    check("Sans écho : la carte n'est pas recombinée", res0["bilan"].get("echos") is None, str(res0["bilan"]))
+    faint = on_air(1.3, 0.9, -3, 6)
+    ok = MP.separate(np.concatenate(faint), fs, 850, only_if_worthwhile=True)
+    check("Signal noyé : pas de reconstruction hasardeuse", ok[0] is None, str(ok[1]))
+    check("Image en gris (satellite) : méthode non applicable, laissée telle quelle",
+          not MP.two_tone(np.tile(np.linspace(60, 200, w).astype(np.uint8), (h, 1))) and MP.two_tone(raw))
+    check("Arrêt du logiciel pendant le calcul : abandon propre", MP.separate(np.concatenate(air), fs, 850, cancel=lambda: True)[0] is None)
+    moved = np.roll(chart, 37, axis=1)
+    moved[40:42] = np.roll(moved[40:42], 5, axis=1)
+    back, _ = follow_crop(moved, chart)
+    check("Cadrage suivi, petits sauts de l'écho non repris", np.array_equal(back, np.roll(chart, 37, axis=1)))
+    d = TMP / "copies_echo"
+    (d / "details").mkdir(parents=True, exist_ok=True)
+    for suffix in ("", "_2e_passe"):
+        cv2.imwrite(str(d / "details" / f"x{suffix}_decodee.png"), chart)
+    picks = []
+    for meta in ({"seconde_passe": {"avant_arriere": True}}, {"seconde_passe": {"echos": {"retard_ms": 1.3}}}):
+        (d / "x_2e_passe.json").write_text(json.dumps(meta), encoding="utf-8")
+        picks.append(_best_version(d / "x")[2])
+    check("Fusion : la seconde passe d'une copie n'est prise que si ses échos ont été séparés", picks == [False, True])
+
+
 def test_v2420(app, root):
     print("2.42.0 — fermeture gelée coupée par le gardien ; cartes faibles")
     import json as _json
@@ -8969,6 +9055,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2430,
             test_v2420,
             test_v2412,
             test_v2410,

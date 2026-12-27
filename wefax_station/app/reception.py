@@ -1534,8 +1534,8 @@ class ReceptionMixin:
             restore=(bool(self.fft_notch_var.get()), bool(self.tensor_var.get()), bool(self.adapt_bin_var.get())),
             cancel=lambda: bool(getattr(self, "closing", False)),
         )
-        self.log_event(f"🔁 Seconde passe lancée ({n} lignes, en arrière-plan) : accord et suivi de fréquence "
-                       "affinés sur toute la carte.")
+        self.log_event(f"🔁 Seconde passe lancée ({n} lignes, en arrière-plan) : recherche d'échos, accord et suivi de "
+                       "fréquence affinés sur toute la carte.")
 
         def work():
             try:
@@ -1570,7 +1570,9 @@ class ReceptionMixin:
                     "seconde_passe": b,
                     "pixels_fiables_pct": reliable_pixels_pct(res["confiance"]),
                     **self._readability_meta(res["decodee"], reliable_pixels_pct(res["confiance"])),
-                    "source": "seconde passe : audio de la carte redémodulé (accord final, boucle avant + arrière)",
+                    "source": "échos séparés : les trajets reçus ont été isolés, remis à l'heure et additionnés, puis redécodés"
+                    if b.get("echos")
+                    else "seconde passe : audio de la carte redémodulé (accord final, boucle avant + arrière)",
                 }
             )
             files, _ = write_chart_files(
@@ -1578,15 +1580,23 @@ class ReceptionMixin:
                 on_warning=self.log_event,
             )
             self.last_second_pass_path = files[-1]
-            self.log_event(
-                f"🔁 Seconde passe terminée en {b.get('duree_s', 0):.0f} s : bruit du fond de carte "
-                f"{b.get('bruit_fond_passe1', 0):.1f} → {b.get('bruit_fond_passe2', 0):.1f} (plus bas = plus propre), "
-                f"{b.get('lignes_boucle', 0)} lignes sur {b.get('lignes', 0)} suivies par la boucle"
-                + (f", {b['lignes_reprises_passe1']} reprises de la première passe" if b.get("lignes_reprises_passe1") else "")
-                + f". Carte : {files[-1].name} (historique)."
-            )
+            echo = b.get("echos")
+            if echo:
+                self.log_event(
+                    f"👥 Échos séparés en {b.get('duree_s', 0):.0f} s : second trajet {echo['retard_ms']:.2f} ms après le premier, "
+                    f"{echo['part_echo'] * 100:.0f} % de la puissance. Les deux ont été remis ensemble et la carte redécodée : "
+                    f"{files[-1].name} (historique, à comparer avec la première)."
+                )
+            else:
+                self.log_event(
+                    f"🔁 Seconde passe terminée en {b.get('duree_s', 0):.0f} s : bruit du fond de carte "
+                    f"{b.get('bruit_fond_passe1', 0):.1f} → {b.get('bruit_fond_passe2', 0):.1f} (plus bas = plus propre), "
+                    f"{b.get('lignes_boucle', 0)} lignes sur {b.get('lignes', 0)} suivies par la boucle"
+                    + (f", {b['lignes_reprises_passe1']} reprises de la première passe" if b.get("lignes_reprises_passe1") else "")
+                    + f". Carte : {files[-1].name} (historique)."
+                )
             pend = (getattr(self, "_pending_fusions", None) or {}).get(str(stem))
-            if pend is not None and float(b.get("clics_pct", 0.0)) >= CLICKS_PREFER_PCT:
+            if pend is not None and (echo or float(b.get("clics_pct", 0.0)) >= CLICKS_PREFER_PCT):
                 pend["decodee"], pend["confiance"] = res["decodee"], res["confiance"]
                 pend["seconde_passe"] = True
         except Exception as exc:

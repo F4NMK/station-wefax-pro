@@ -351,6 +351,32 @@ def align_to(reference, image, conf=None, block=40, max_shift=None):
 
 
 align_to.rows_from_reference = 0
+
+
+def follow_crop(reference, image, conf=None, block=40):
+    """Met `image` au cadrage de `reference` (phasage, bande blanche) sans suivre ses petits sauts : le décalage de chaque
+    bloc n'est repris que s'il s'écarte durablement (médiane de 9 blocs)."""
+    ref, img = np.asarray(reference), np.asarray(image)
+    n, w = min(len(ref), len(img)), img.shape[1]
+    starts = range(0, n, block)
+    found = []
+    for b0 in starts:
+        a = ref[b0 : b0 + block][: n - b0].astype(np.float64)
+        b = img[b0 : b0 + block][: n - b0].astype(np.float64)
+        a, b = a - a.mean(axis=1, keepdims=True), b - b.mean(axis=1, keepdims=True)
+        xc = np.fft.irfft((np.fft.rfft(a, axis=1) * np.conj(np.fft.rfft(b, axis=1))).sum(axis=0), n=w)
+        s = int(np.argmax(xc))
+        found.append(s - w if s > w // 2 else s)
+    out = img[:n].copy()
+    cout = None if conf is None else np.asarray(conf)[:n].copy()
+    for i, b0 in enumerate(starts):
+        s = int(np.median(found[max(0, i - 4) : i + 5]))
+        out[b0 : b0 + block] = np.roll(out[b0 : b0 + block], s, axis=1)
+        if cout is not None:
+            cout[b0 : b0 + block] = np.roll(cout[b0 : b0 + block], s, axis=1)
+    return out, cout
+
+
 REF_COHERENCE = 0.6
 
 
@@ -368,6 +394,24 @@ def paper_noise(img):
     return float(np.std(f[white] - blur[white]))
 
 
+def separate_echoes(raw, audio, fs, shift, cancel=None):
+    """2.43.0 — (lignes audio à un seul trajet, mesure de l'écho) si un écho net est présent, sinon None (dsp/multipath.py)."""
+    from wefax_station.dsp import multipath
+
+    if int(round(float(shift))) not in multipath.DEVIATION or not multipath.two_tone(raw):
+        return None
+    sizes = [len(a) for a in audio]
+    if not sizes or abs(np.median(sizes) / float(fs) - multipath.LINE_S) > 0.002:  # 120 lignes par minute seulement
+        return None
+    y = np.concatenate([np.asarray(a) for a in audio])
+    y = y / 32768.0 if y.dtype == np.int16 else y.astype(np.float64)
+    out, info = multipath.separate(y, float(fs), shift, cancel=cancel, only_if_worthwhile=True)
+    if out is None:
+        return None
+    ends = np.cumsum(sizes)
+    return [out[e - n : e] for n, e in zip(sizes, ends)], info
+
+
 def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rotation_quarters=0,
                       qrn_blanker=True, conditioner=True, sharpness="AUTO", restore=(True, True, False),
                       pause_s=0.003, cancel=None):
@@ -378,14 +422,25 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
     appliquées comme pour la première passe), bilan.
     """
     t0 = time.monotonic()
-    res = redecode(audio, fs, shift, afc_hz=afc_hz, qrn_blanker=qrn_blanker, conditioner=conditioner,
-                   sharpness=sharpness, pause_s=pause_s, cancel=cancel, min_clicks_pct=CLICKS_KEEP_PCT)
+    echo, res = separate_echoes(raw, audio, fs, shift, cancel=cancel), None
+    if cancel is not None and cancel():
+        return None
+    if echo is not None:  # 2.43.0 — échos : trajets séparés puis remis ensemble, et décodage habituel
+        res = redecode(echo[0], fs, shift, qrn_blanker=False, conditioner=False, sharpness=sharpness, pause_s=pause_s,
+                       cancel=cancel, min_clicks_pct=float("inf"))
+    if res is None:
+        res = redecode(audio, fs, shift, afc_hz=afc_hz, qrn_blanker=qrn_blanker, conditioner=conditioner,
+                       sharpness=sharpness, pause_s=pause_s, cancel=cancel, min_clicks_pct=CLICKS_KEEP_PCT)
+        echo = None
     if res is None:
         return None
     rows, conf, stats = res
     conf_u8 = np.clip(np.asarray(conf) * 255.0, 0, 255).astype(np.uint8)
-    rows, conf_u8 = align_to(raw, rows, conf_u8)
-    stats["lignes_reprises_passe1"] = int(align_to.rows_from_reference)
+    if echo is not None:
+        rows, conf_u8 = follow_crop(raw, rows, conf_u8)  # pas de recalage ligne à ligne : il remettrait les sauts de l'écho
+    else:
+        rows, conf_u8 = align_to(raw, rows, conf_u8)
+        stats["lignes_reprises_passe1"] = int(align_to.rows_from_reference)
     body = render_body(rows, conf_u8, slope_px_per_line, rotation_quarters, restore)
     n = min(len(raw), len(rows))
     stats.update(
@@ -393,7 +448,9 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
         bruit_fond_passe1=round(paper_noise(np.asarray(raw)[:n]), 1),
         bruit_fond_passe2=round(paper_noise(rows[:n]), 1),
     )
-    stats["retenue"] = worth_keeping(stats)
+    if echo is not None:
+        stats["echos"] = echo[1]
+    stats["retenue"] = echo is not None or worth_keeping(stats)
     return {"decodee": rows, "confiance": conf_u8, "corps": body, "bilan": stats}
 
 
