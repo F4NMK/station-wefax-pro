@@ -223,6 +223,8 @@ class QtViewMixin:
         """2.28.0 — fermeture propre (comme le bouton de la fenêtre) puis sortie avec `code`."""
         from PySide6.QtWidgets import QApplication
 
+        if getattr(self, "exit_guard", False):
+            self.start_exit_guard(int(code), "mise a jour")
         w = getattr(self, "window", None)
         if w is not None:
             try:
@@ -232,6 +234,39 @@ class QtViewMixin:
         if not getattr(self, "closing", False):
             self.close_station("mise a jour")
         QApplication.exit(int(code))
+
+    EXIT_GUARD_S = 20.0
+
+    def start_exit_guard(self, code, reason, delay_s=None, leave=None):
+        """2.41.1 — sortie garantie. Chez F4NMK, 3 redémarrages de mise à jour sur 8 sont restés bloqués à la fermeture
+        (le 27/12, station arrêtée de 14:07 à 15:41 UTC) : dernière ligne du journal juste avant la fermeture de l'audio
+        et du port série. Si le programme n'est pas sorti après 20 s, il est arrêté avec le même code, et le gardien le
+        relance. L'état des fils est écrit dans configuration/demarrage/fermeture_bloquee.txt."""
+        import os
+        import threading
+        import time
+
+        def guard():
+            time.sleep(self.EXIT_GUARD_S if delay_s is None else delay_s)
+            try:
+                import faulthandler
+
+                from wefax_station.launcher import _diagnostic_dir
+
+                with open(_diagnostic_dir() / "fermeture_bloquee.txt", "w", encoding="utf-8") as f:
+                    f.write(f"Fermeture bloquée ({reason}), sortie forcée, code {code}\n")
+                    f.flush()
+                    faulthandler.dump_traceback(file=f, all_threads=True)
+                marker = getattr(self, "_session_marker", None)
+                if marker is not None:
+                    marker.closed(reason)
+            except Exception as _exc:
+                note_swallowed("qt.view:garde", _exc)
+            (leave or os._exit)(int(code))
+
+        t = threading.Thread(target=guard, daemon=True, name="garde-fermeture")
+        t.start()
+        return t
 
     def show_update_indicator(self, info):
         """2.31.2 — voyant « Mise à jour » de la barre d'outils (None : caché)."""

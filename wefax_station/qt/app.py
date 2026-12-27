@@ -1168,6 +1168,8 @@ class StationWindow(QMainWindow):
                     d.close()
                 except RuntimeError:
                     pass
+            if getattr(s, "exit_guard", False):
+                s.start_exit_guard(0, "operateur")
             s.close_station()
             s._qt_closed = True
         event.accept()
@@ -1261,7 +1263,7 @@ def main(argv=None):
     app = QApplication.instance() or QApplication(list(argv or sys.argv))
     app.setStyleSheet(STYLE)  # remplacé par STYLE_HAM si la présentation « radioamateur » est choisie
     win = StationWindow()
-    QtStationApp(win)
+    QtStationApp(win).exit_guard = True  # 2.41.1 — une fermeture bloquée ne laisse plus la station arrêtée
     win.show()
     return app.exec()
 

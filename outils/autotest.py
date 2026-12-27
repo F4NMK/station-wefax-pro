@@ -899,12 +899,14 @@ def test_v2410(app, root):
         sheet = app._sheet_obj()
         keep = (sheet.__dict__.get("audio"), sheet.__dict__.get("audio_fs"), sheet.line)
         sheet.audio, sheet.audio_fs, sheet.line = [np.zeros(5512, np.int16)] * 250, 11025.0, 250
+        app.KEPT_AUDIO = 6
         for i in range(8):
             app._keep_chart_audio(tmp / f"2026-12-2{i // 4}" / "cartes" / f"2026122{i // 4}_0{i}0000_DDK3")
         left = sorted(p.name for p in tmp.glob("*/audio/*.wav"))
         sheet.audio, sheet.audio_fs, sheet.line = keep
         shutil.rmtree(tmp)
-        check("Audio des 6 dernières cartes gardé, les plus anciens effacés", len(left) == 6 and "_020000_" in left[0], str(left[:1]))
+        app.__dict__.pop("KEPT_AUDIO", None)
+        check("Audio des dernières cartes gardé (12, ici 6), les plus anciens effacés", len(left) == 6 and "_020000_" in left[0], str(left[:1]))
     finally:
         _adv._CURRENT = saved["adv"]
         arb.prop.__dict__.pop("get", None)

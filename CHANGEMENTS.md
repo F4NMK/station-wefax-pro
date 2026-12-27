@@ -1,3 +1,11 @@
+# Version 2.41.1 (27/12/2026) — mise à jour : la station redémarre toujours
+
+- **Redémarrage bloqué** : le 27/12, mise à jour appliquée à 14:07 UTC, station arrêtée jusqu'à 15:41. Trois redémarrages sur huit étaient dans ce cas depuis le 25/12 (écarts de 9, 18 et 94 min, au lieu de 4 s). Le journal s'arrête juste avant la fermeture de l'audio et du port série ; la cause exacte n'est pas établie. Si le programme n'est pas sorti après 20 s, il est maintenant arrêté et le gardien le relance. L'état du blocage est écrit dans `configuration/demarrage/fermeture_bloquee.txt`.
+- **Audio gardé** : 12 dernières cartes au lieu de 6 (environ 160 Mo).
+- **Décodeur de la 2.41.0 sur un son réel** (GYA4, 27/12 à 15:47) : traits et chiffres plus fins, papier plus propre après restauration. L'ancien réglage aurait employé la boucle sur 99 % des lignes de cette carte pourtant nette. Une seule carte, jugée à l'œil.
+- **Essayé et écarté** : soustraction de l'écho estimé d'après la carte décodée. Au banc : 0,62 → 0,50 pour un écho de 1 ms. Le même calcul parti de la carte exacte donne 0,92 : l'écho est effaçable en principe, mais il manque un point de départ assez bon.
+- Essai de l'interface : fermeture bloquée simulée dans un vrai programme.
+
 # Version 2.41.0 (27/12/2026) — cartes : les échos sont mesurés, le décodeur est réglé sur les petits chiffres
 
 Demande de F4NMK : « revois complètement les AGC et les mesures de correction, car le résultat n'est pas très bon. Quelque chose doit nous échapper. » Analyse de ses 54 cartes du 25 au 27/12 et essais au banc HF.

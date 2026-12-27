@@ -894,6 +894,21 @@ def exercise_all(st, win, app):
                and win.spectrum.isVisibleTo(win), "retour à l'affichage complet")
 
     run("affichage condensé : barre, journal, qualité, téléscripteur, façade radioamateur (2.32.0)", condensed)
+
+    def exit_guard():
+        import subprocess
+
+        codes = []
+        st.start_exit_guard(75, "essai", delay_s=0.05, leave=codes.append).join(5)
+        expect(codes == [75], "sortie forcée avec le code de mise à jour")
+        expect(not getattr(st, "exit_guard", False), "garde inactive pendant les essais")
+        # programme réellement bloqué (fil principal dans un appel qui ne rend pas la main) : il sort quand même
+        prog = ("import sys, time; sys.path.insert(0, '.'); from wefax_station.qt.view import QtViewMixin as V; "
+                "s = type('S', (), {'EXIT_GUARD_S': 0.5})(); V.start_exit_guard(s, 75, 'essai'); time.sleep(60)")
+        rc = subprocess.run([sys.executable, "-c", prog], cwd=str(ROOT), timeout=40).returncode
+        expect(rc == 75, f"programme bloqué : code {rc}")
+
+    run("fermeture bloquée : sortie garantie, relance par le gardien (2.41.1)", exit_guard)
     return out
 
 

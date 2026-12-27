@@ -1446,7 +1446,7 @@ class ReceptionMixin:
                        "petits chiffres illisibles).")
         return round(px, 2)
 
-    KEPT_AUDIO = 6  # dernières cartes dont l'audio est gardé (11 kHz, 13 Mo pour 10 min) : redécodage et mise au point
+    KEPT_AUDIO = 12  # 2.41.1 (6 auparavant : une soirée effaçait la journée) — dernières cartes dont l'audio est gardé (11 kHz, 13 Mo pour 10 min) : redécodage et mise au point
 
     def _keep_chart_audio(self, stem):
         """Audio de la carte en WAV dans « audio » du jour ; seules les KEPT_AUDIO dernières sont gardées."""
