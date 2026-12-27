@@ -134,13 +134,64 @@ def auto_restart_enabled():
         return True
 
 
+CLOSING_FILE = "fermeture_demandee.json"
+CLOSING_LIMIT_S = 30.0  # la fermeture normale prend moins de 2 s ; la garde interne (qt/view.py) agit à 20 s
+
+
+def note_closing(code, reason):
+    """2.42.0 — le sous-programme annonce sa fermeture au gardien (code voulu, numéro de processus)."""
+    import os
+
+    try:
+        (_diagnostic_dir() / CLOSING_FILE).write_text(
+            json.dumps({"pid": os.getpid(), "code": int(code), "motif": str(reason)}), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
+def run_child(cmd, env, limit_s=None, poll_s=0.5):
+    """Lance la station et rend son code de sortie. 2.42.0 — si elle a annoncé sa fermeture et tourne encore après
+    30 s, elle est arrêtée d'ici, avec le code qu'elle voulait rendre. Le 27/12 à 17:43 UTC, la garde interne de la
+    2.41.1 n'a rien pu faire pendant 4 min : le blocage gardait le verrou de Python, seul un autre programme peut agir."""
+    import subprocess
+    import time
+
+    limit_s = CLOSING_LIMIT_S if limit_s is None else float(limit_s)
+    flag = _diagnostic_dir() / CLOSING_FILE
+    try:
+        flag.unlink(missing_ok=True)
+    except OSError:
+        pass
+    child = subprocess.Popen(cmd, env=env)
+    asked = None
+    while True:
+        try:
+            return child.wait(timeout=poll_s)
+        except subprocess.TimeoutExpired:
+            pass
+        except KeyboardInterrupt:
+            child.wait()
+            raise
+        if asked is None:
+            try:
+                asked = (time.monotonic(), json.loads(flag.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
+        elif time.monotonic() - asked[0] >= limit_s:
+            code = int(asked[1].get("code", 0))
+            print(f"Fermeture bloquée depuis {limit_s:.0f} s : la station est arrêtée par le gardien (code {code}).")
+            _restart_log(0, f"fermeture bloquee ({asked[1].get('motif', '?')})")
+            child.kill()
+            child.wait()
+            return code
+
+
 def supervise(script=None):
     """Gardien : lance la station comme sous-programme et la relance après un plantage (2.24.0).
 
     F4NMK, 10-11/12/2026 : deux arrêts brutaux, la station restée arrêtée 7 h puis 13 h. Renvoie le code de
     sortie final, ou None si la station doit tourner dans ce processus (sous-programme, relance désactivée)."""
     import os
-    import subprocess
     import time
 
     if CHILD_FLAG in sys.argv or not auto_restart_enabled():
@@ -153,7 +204,7 @@ def supervise(script=None):
     env = dict(os.environ)
     while True:
         try:
-            rc = subprocess.call(cmd, env=env)
+            rc = run_child(cmd, env)
         except KeyboardInterrupt:
             return 0
         except OSError as exc:

@@ -56,7 +56,7 @@ RELIEF_MUTE_DB = 3.0  # 2.36.0 — sœur muette : toutes ses mesures sous ce SNR
 RELIEF_MUTE_SAMPLES = 3  # … sur 3 mesures (≈ 5 s) : essai abandonné sans attendre la fin
 RELIEF_MUTE_MEMORY_S = 600.0  # une sœur mesurée muette n'est pas réessayée pendant 10 min
 RELIEF_FADE_MAX_PER_CHART = 2  # … et deux par carte (2.34.0 : le tracé n'est pas coupé, l'essai ne coûte rien)
-from wefax_station.dsp.echo import tremble
+from wefax_station.dsp.echo import too_noisy, tremble
 from wefax_station.dsp.wefax_signature import wefax_signature
 from wefax_station.hybrid.stability import MIN_GAIN_DRAWING, SILENT, estimate, useful_share
 
@@ -689,8 +689,8 @@ class ScannerMixin:
         self._echo_last_check = now
         px, n = tremble(self.raw_wefax_img[line - RELIEF_ECHO_LINES : line])
         arb = getattr(self, "hybrid_arbiter", None)
-        if px is None or n < 150:
-            return None
+        if px is None or n < 150 or too_noisy(getattr(self.dsp.stream, "snr_env_db", None)):
+            return None  # 2.42.0 — sous 4 dB, c'est le bruit qui fait trembler les traits
         if arb is not None:
             arb.note_echo(st["id"], px)
         if px < RELIEF_ECHO_PX or self._relief_fade_count >= RELIEF_FADE_MAX_PER_CHART or self._relief_count >= RELIEF_MAX_PER_CHART:

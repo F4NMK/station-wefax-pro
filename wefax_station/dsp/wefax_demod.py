@@ -210,7 +210,11 @@ class WefaxStreamDemodulator:
     # enlève. Finesse de la carte restaurée (boucle → discriminateur, carte avec texte, 44,1 kHz) : 10 dB 0,90 → 0,96 ;
     # 4 dB 0,83 → 0,91 ; fading moyen 14 dB 0,55 → 0,62 ; fading fort 14 dB 0,40 → 0,52. De plus un écho fait varier
     # l'amplitude, ce que l'estimation prend pour du bruit (16 dB lus 9,7) : la boucle s'enclenchait à tort.
-    PLL_SWITCH_DB = 3.0  # SNR estimé (dans 3 kHz) sous lequel la boucle remplace le discriminateur
+    # 2.42.0 — plus jamais dans la carte affichée : première mesure sur un vrai signal, la carte DDH3 du 27/12 à 19:15 jugée
+    # contre la même carte reçue nette à 13:43 sur DDK6. Détails retrouvés (boucle → discriminateur, carte restaurée) :
+    # 0,66 → 0,70 telle que reçue ; avec du bruit ajouté, 0,53 → 0,64 à 0,3 dB et 0,42 → 0,56 à −0,4 dB. La boucle
+    # continue de tourner : la seconde passe, archivée pour comparaison, s'en sert.
+    PLL_SWITCH_DB = -20.0  # SNR estimé (dans 3 kHz) sous lequel la boucle remplace le discriminateur
     PLL_WN_HZ = 250.0
     PLL_ZETA = 0.707
     PLL_RATE_HZ = 8000

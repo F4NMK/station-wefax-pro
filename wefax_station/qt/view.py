@@ -261,6 +261,9 @@ class QtViewMixin:
                 note_swallowed("qt.view:garde", _exc)
             (leave or os._exit)(int(code))
 
+        from wefax_station.launcher import note_closing
+
+        note_closing(code, reason)  # 2.42.0 — le gardien agit si ce programme est gelé en entier
         t = threading.Thread(target=guard, daemon=True, name="garde-fermeture")
         t.start()
         return t

@@ -63,3 +63,11 @@ def tremble(rows):
 def penalty(px):
     """Points de part utile (0 à 0,2) retirés à une fréquence dont les cartes récentes tremblent."""
     return 0.0 if px is None else float(np.clip(0.2 * (float(px) - 0.7), 0.0, 0.2))
+
+
+NOISY_DB = 4.0
+
+
+def too_noisy(snr_env_db):
+    """2.42.0 — sous 4 dB (S/N mesuré sur l'enveloppe), le tremblement vient du bruit et ne dit rien des échos."""
+    return snr_env_db is not None and float(snr_env_db) < NOISY_DB

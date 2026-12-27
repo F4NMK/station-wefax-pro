@@ -1,5 +1,12 @@
-# Version 2.42.0 (en préparation)
+# Version 2.42.0 (27/12/2026) — cartes faibles bien plus propres, réglées sur de vrais sons
 
+Analyse des sept sons de cartes envoyés par F4NMK le 27/12 au soir. **Première mesure sur un vrai signal** : la carte DDH3 de 19:15 (S/N 2 à 7 dB) est la rediffusion d'une carte reçue nette sur DDK6 à 13:43. Les deux ont été superposées, et la carte propre sert de modèle pour noter chaque réglage (1 = tous les détails retrouvés).
+
+- **Décodeur** : la boucle à verrouillage de phase ne sert plus du tout à la carte affichée (elle servait encore sous 3 dB). Carte restaurée, boucle → discriminateur : 0,66 → 0,70 telle que reçue ; même son avec du bruit ajouté, 0,53 → 0,64, 0,42 → 0,56 et 0,28 → 0,40. Une seule carte réelle ; le bruit des trois derniers essais est ajouté par calcul.
+- **Fusion des rediffusions** : part toujours de la première passe. La seconde passe est moins bonne à tous les niveaux essayés (0,58 contre 0,64 ; 0,48 contre 0,56 ; 0,34 contre 0,40). Elle reste archivée quand le signal est au seuil.
+- **Filtre large** : essayé à ce niveau et écarté (0,70 → 0,66, puis 0,64 pour le plus large). Le réglage étroit en dessous de 13 dB est confirmé.
+- **Message « échos de propagation » faux** : les deux cartes GYA3 de 17:11 et 17:23 étaient noyées dans le bruit (−0,2 et 1,8 dB), sans rapport avec des échos. Sous 4 dB, le journal dit maintenant « signal trop faible », et ces cartes ne comptent plus contre la fréquence.
+- **Fermeture gelée** : après la mise à jour de 17:43 UTC, la station est restée arrêtée 4 min malgré la garde de la 2.41.1. Le programme entier était gelé, sa propre garde aussi. C'est maintenant le lanceur, un programme séparé, qui l'arrête après 30 s et le relance. Actif après avoir fermé et relancé une fois l'application à la main. La cause du gel n'est pas établie.
 - **« Résultats du dernier scan »** (demande de F4NMK) : les dix colonnes tiennent dans la fenêtre, sans défilement horizontal. Textes raccourcis (la fréquence n'est plus répétée dans l'émetteur, l'absorption nulle n'est plus écrite), retour à la ligne si la fenêtre est étroite, fenêtre ouverte assez grande pour toutes les lignes quand l'écran le permet. Le texte complet de chaque case est dans son infobulle. Même tableau dans Réglages › plan de réception.
 
 # Version 2.41.2 (27/12/2026) — un plantage possible du programme supprimé

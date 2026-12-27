@@ -749,6 +749,57 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2420(app, root):
+    print("2.42.0 — fermeture gelée coupée par le gardien ; cartes faibles")
+    import json as _json
+    import tempfile
+
+    import wefax_station.launcher as L
+
+    d = Path(tempfile.mkdtemp())
+    saved = L._diagnostic_dir
+    L._diagnostic_dir = lambda: d
+    # sous-programme qui annonce sa fermeture puis ne rend jamais la main (aucun fil Python ne tourne plus)
+    frozen = ("import json, os, signal, sys, time; open(sys.argv[1], 'w').write(json.dumps({'pid': os.getpid(), 'code': 75, "
+              "'motif': 'essai'})); signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)")
+    normal = "import sys, time; time.sleep(1.5); sys.exit(7)"
+    try:
+        t0 = time.monotonic()
+        rc = L.run_child([sys.executable, "-c", frozen, str(d / L.CLOSING_FILE)], None, limit_s=1.0, poll_s=0.1)
+        took = time.monotonic() - t0
+        (d / L.CLOSING_FILE).write_text(_json.dumps({"code": 75}), encoding="utf-8")  # reste d'une session précédente
+        rc2 = L.run_child([sys.executable, "-c", normal], None, limit_s=0.3, poll_s=0.1)
+        L.note_closing(75, "essai")
+        note = _json.loads((d / L.CLOSING_FILE).read_text(encoding="utf-8"))
+    finally:
+        L._diagnostic_dir = saved
+    check("Gardien : fermeture gelée coupée, avec le code de mise à jour (la station est relancée)",
+          rc == 75 and took < 15 and "fermeture bloquee" in (d / "relances.csv").read_text(encoding="utf-8"), f"{rc}, {took:.1f} s")
+    check("Gardien : une session normale n'est jamais coupée, même avec un reste de la précédente", rc2 == 7 and note["code"] == 75)
+
+    # signal faible : le tremblement des traits n'est plus attribué aux échos
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+
+    rng = np.random.default_rng(5)
+    rows = np.full((240, 1809), 255, np.uint8)
+    for y in range(240):
+        for x in range(60, 1700, 60):
+            c = x + int(round(rng.normal(0.0, 2.5)))
+            rows[y, c : c + 5] = 0
+    lines, said, before = [], app.log_event, getattr(app.dsp.stream, "snr_env_db", None)
+    app.log_event = lines.append
+    try:
+        for level in (0.5, 15.0):
+            app.dsp.stream.snr_env_db = level
+            app._chart_tremble(rows)
+    finally:
+        app.log_event = said
+        app.dsp.stream.snr_env_db = before
+    check("Cartes : à 0,5 dB les traits brouillés sont attribués au bruit, à 15 dB aux échos",
+          len(lines) == 2 and "signal trop faible" in lines[0] and "échos de propagation" in lines[1], " | ".join(lines))
+    check("Décodeur : la boucle ne remplace plus le discriminateur dans la carte affichée", WefaxStreamDemodulator.PLL_SWITCH_DB < -10.0)
+
+
 def test_v2412(app, root):
     print("2.41.2 — surveillance de blocage sans risque de plantage")
     import io
@@ -8918,6 +8969,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2420,
             test_v2412,
             test_v2410,
             test_v2401,

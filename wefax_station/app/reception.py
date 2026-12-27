@@ -1436,12 +1436,16 @@ class ReceptionMixin:
 
     # ----------------------------------------------- échos et audio gardé (2.41.0)
     def _chart_tremble(self, raw):
-        from wefax_station.dsp.echo import tremble
+        from wefax_station.dsp.echo import too_noisy, tremble
 
         px, n = tremble(raw)
         if px is None:
             return None
-        word = "nets" if px < 0.8 else "un peu dédoublés" if px < 1.3 else "dédoublés : échos de propagation"
+        # 2.42.0 — le bruit fait trembler les traits comme les échos : sous 4 dB, on ne parle plus d'échos (cartes GYA3 du
+        # 27/12 à −0,2 et 1,8 dB : 3,0 et 1,9 px, signal trop faible ; DDH3 à 3,8 et 7,3 dB : 0,5 à 0,7 px)
+        weak = too_noisy(getattr(self.dsp.stream, "snr_env_db", None))
+        word = ("nets" if px < 0.8 else "un peu dédoublés" if px < 1.3 else
+                "brouillés par le bruit : signal trop faible" if weak else "dédoublés : échos de propagation")
         self.log_event(f"👥 Traits de la carte {word} (tremblement {px:.1f} px, {n} mesures ; 0,5 = net, 1,3 et plus = "
                        "petits chiffres illisibles).")
         return round(px, 2)

@@ -417,7 +417,9 @@ def render_body(rows, conf_u8, slope_px_per_line=0.0, rotation_quarters=0, resto
 CLICKS_KEEP_PCT = 0.15
 # 2.41.0 — la 1re passe (discriminateur) est désormais la plus fine jusqu'à 2 dB : la 2e passe reste archivée pour
 # comparaison, mais ne sert de base à la fusion des rediffusions qu'au bord du bruit (4,7 % de clics à 0 dB)
-CLICKS_PREFER_PCT = 4.0
+# 2.42.0 — plus jamais : sur la vraie carte DDH3 du 27/12, jugée contre la même carte reçue nette, la 1re passe reste
+# devant même à 4,5 %, 6,1 % et 7,0 % de clics (0,64 contre 0,58 ; 0,56 contre 0,48 ; 0,40 contre 0,34)
+CLICKS_PREFER_PCT = 101.0
 
 
 def worth_keeping(stats):
