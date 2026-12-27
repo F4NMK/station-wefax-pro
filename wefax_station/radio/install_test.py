@@ -79,6 +79,7 @@ class InstallTest(RigCheck):
         saved_cb, r.log_cb = r.log_cb, None  # une cinquantaine de changements de fréquence : pas dans le journal
         readings = []
         try:
+            r.agc_forced = "FAST"  # 2.40.0 — S-mètre lu juste après chaque QSY : une AGC lente traînerait
             r.set_attenuator(False)
             r.set_preamp(1)
             r.set_rf_gain(255)
@@ -101,8 +102,9 @@ class InstallTest(RigCheck):
                     self.message = f"Mesure en cours : {100 * self.progress:.0f} % ({khz:.0f} kHz)"
             conditions = {"preampli": int(r.actual_preamp), "attenuateur": bool(r.actual_att), "nr": False,
                           "gain_rf": int(getattr(r, "actual_rf_gain", 255) or 0), "mode": str(r.actual_mode_str),
-                          "filtre": str(r.actual_filter_str)}
+                          "filtre": str(r.actual_filter_str), "agc": "FAST"}
         finally:
+            r.agc_forced = None
             try:
                 r.set_wefax_frequency(start[0], True)
                 r.set_rf_gain(start[3])

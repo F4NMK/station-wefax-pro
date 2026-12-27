@@ -12,8 +12,9 @@ import math
 import re
 import numpy as np
 from wefax_station.rtty.codes import CCIR476_FIGS, CCIR476_LTRS, ITA2_FIGS, ITA2_LTRS
-from wefax_station.rtty.fsk import FSKDemodulator
+from wefax_station.rtty.fsk import SPS, FSKDemodulator
 from wefax_station.rtty.ita2_async import ITA2AsyncDecoder
+from wefax_station.rtty.sequence import ITA2SequenceDecoder
 from wefax_station.rtty.sitorb import SitorBDecoder
 from wefax_station.dsp.fast_psd import welch_psd
 
@@ -107,6 +108,9 @@ class RTTYITA2Decoder:
         self.cached_q_eval = None
         self.reset()
 
+    # 2.40.0 — le texte RTTY vient du décodeur par séquence (rtty/sequence.py) ; les branches asynchrones gardent leur
+    # rôle : polarité, squelch, mesures affichées. False : ancien comportement.
+    SEQUENCE = True
     RATIO_SUFFIX = "/R"
     BRANCH_HYST = 0.15  # avance de trames valides exigée pour changer de polarité
     RATIO_ONLY_BELOW = 0.75  # trames valides de l'ATC en dessous desquelles le rapport peut prendre la main
@@ -171,6 +175,8 @@ class RTTYITA2Decoder:
                 self.branches[key] = ITA2AsyncDecoder(pol, self.unshift_on_space)
             for key, pol in pols:
                 self.branches[key + self.RATIO_SUFFIX] = ITA2AsyncDecoder(pol, self.unshift_on_space)
+        self.sequence = ITA2SequenceDecoder(self.baud) if self.SEQUENCE and not self.is_navtex and not self.unshift_on_space else None
+        self._open_spans = []  # squelch ouvert : [début, fin ou None], en échantillons décimés
         self.selected = next(iter(self.branches))
         self.preroll = {k: [] for k in self.branches}
         self.squelch_open = False
@@ -443,9 +449,11 @@ class RTTYITA2Decoder:
             or (not self.is_navtex and max(self.fsk.contrast_db()) < self.CONTRAST_CLOSE_DB)
         ):  # NAVTEX : le contrôle 4B/3Y suffit à reconnaître le bruit (27 % de mots valides au hasard)
             self.squelch_open = False
+        if self.sequence is not None:
+            decoded[self.selected] = self._sequence_chars()
         out = ""
         for k, chars in decoded.items():
-            if k == self.selected and self.squelch_open:
+            if k == self.selected and (self.squelch_open or self.sequence is not None):
                 for c, conf in chars:
                     out += c
                     self.accepted_chars += 1
@@ -461,6 +469,21 @@ class RTTYITA2Decoder:
             self.navtex_messages = br.messages
         self.last_metrics = self._metrics(q)
         return out, self.last_metrics
+
+    def _sequence_chars(self):
+        """Caractères du décodeur par séquence émis pendant que le squelch était ouvert (pré-roulage compris)."""
+        seq, spans = self.sequence, self._open_spans
+        chars = seq.feed(*self.fsk.last_ms, inverted=self.polarity_name(self.selected) == "INV",
+                         fast=self.selected.endswith(self.RATIO_SUFFIX))  # rapport des voies retenu : fading très rapide
+        now = seq.now
+        if self.squelch_open and (not spans or spans[-1][1] is not None):
+            spans.append([now - int(self.PREROLL_CHARS * 7.5 * SPS), None])
+        elif not self.squelch_open and spans and spans[-1][1] is None:
+            spans[-1][1] = now
+        out = [(c, conf) for c, conf, at in chars if any(a <= at and (z is None or at < z) for a, z in spans)]
+        while spans and spans[0][1] is not None and spans[0][1] < seq.base:
+            spans.pop(0)
+        return out
 
     CONTRAST_OPEN_DB = 11.5  # bruit seul : 8,4 à 10,2 dB ; signal FSK à 0 dB de SNR : ≥ 12,2 dB (banc HF)
     CONTRAST_CLOSE_DB = 10.5

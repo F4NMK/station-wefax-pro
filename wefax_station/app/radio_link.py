@@ -608,10 +608,10 @@ class RadioLinkMixin:
         self._sync_ui_from_hardware()
         self.restore_displayed_chart()
         self.show_status(
-            "⭐ Réglages Optimaux rétablis (USB-D/FIL1/AGC-FAST + Conditionneur HF 2D + Auto-Marge).", "#34d399"
+            "⭐ Réglages Optimaux rétablis (USB-D/FIL1/AGC + Conditionneur HF 2D + Auto-Marge).", "#34d399"
         )
         self.log_event(
-            "⭐ Réglages Optimaux appliqués (USB-D/FIL1/AGC-FAST + Conditionneur HF Live + Restauration active)."
+            "⭐ Réglages Optimaux appliqués (USB-D/FIL1/AGC + Conditionneur HF Live + Restauration active)."
         )
 
     def _set_rf_preamp(self, level: int):

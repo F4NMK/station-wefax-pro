@@ -224,6 +224,8 @@ class OperatorProfileMixin:
             if hasattr(self, "sharpness_var"):
                 self.sharpness_var.set(str(cfg.get("sharpness", "AUTO")))
                 self._apply_sharpness(save=False)
+            if hasattr(self, "chart_agc_var"):
+                self._set_chart_agc(cfg.get("chart_agc", "MID"), save=False)
             if hasattr(self, "winlink_copy_var"):
                 self.winlink_copy_var.set(str(cfg.get("winlink_copy", "OFF")))
                 self._apply_winlink_copy(save=False)
@@ -359,6 +361,7 @@ class OperatorProfileMixin:
                 "prevent_sleep": bool(self.prevent_sleep.get()) if hasattr(self, "prevent_sleep") else True,
                 "logo": self.custom_logo_pil is not None,
                 "sharpness": str(self.sharpness_var.get()) if hasattr(self, "sharpness_var") else "AUTO",
+                "chart_agc": str(self.chart_agc_var.get()) if hasattr(self, "chart_agc_var") else "MID",
                 "winlink_copy": str(self.winlink_copy_var.get()) if hasattr(self, "winlink_copy_var") else "OFF",
                 "wefax_bandpass": bool(getattr(self, "wefax_bandpass_active", False)),
                 "adrasec_member": bool(self.adrasec_var.get()) if hasattr(self, "adrasec_var") else False,

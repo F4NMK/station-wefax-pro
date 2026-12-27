@@ -1389,6 +1389,7 @@ class ReceptionMixin:
                     "nettete": str(getattr(self.dsp.stream, "SHARPNESS", "AUTO")),
                     "snr_enveloppe_db": round(float(getattr(self.dsp.stream, "snr_env_db", 0.0) or 0.0), 1),
                     "profil_filtre_fin_de_carte": int(getattr(self.dsp.stream, "bw_index", 0)),
+                    "agc": str(getattr(self.radio, "actual_agc_str", "")),  # 2.40.0 — comparer MID et FAST sur l'air
                     "audio_drops": self.audio_drop_count,
                     "sauts_de_ligne_corriges": int(getattr(self, "line_jumps_fixed", 0)),
                     "audio_status_count": self.audio_status_count,

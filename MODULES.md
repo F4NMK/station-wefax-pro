@@ -135,6 +135,7 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `weather/grib.py` | Décodeur GRIB 1 sans bibliothèque externe | nouveau (2.8.7) |
 | `weather/local_model.py` | IA embarquée : réseau de neurones en numpy, climat des stations voisines, choix des questions (`assets/ia_meteo.npz`) | nouveau (2.38.0) |
 | `weather/local_forecast.py` | Prévision à terre 0-12 h : questions, données reçues, mémoire du lieu, lignes du bulletin | nouveau (2.38.0) |
+| `rtty/sequence.py` | RTTY décodé par séquence complète : vraisemblance des deux tonalités, suite de caractères la plus probable | nouveau (2.40.0) |
 | `radio/install_test.py` | Essais de l'installation : mesure à réglages fixes, comparaison de deux montages, verdict | nouveau (2.39.0) |
 | `app/install_watch.py` | Mémoire des montages et des mesures, suivi continu du signal, zip à envoyer | nouveau (2.39.0) |
 | `qt/install_view.py` | Fenêtre « Essais de l'installation » | nouveau (2.39.0) |

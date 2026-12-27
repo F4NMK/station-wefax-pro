@@ -3,7 +3,7 @@
 Deux familles :
 * CAT « ASCII » (commandes texte terminées par « ; ») : FT-991/991A, FT-891, FT-710, FTDX10, FTDX101D/MP,
   FT-450D, FT-950, FT-2000, FTDX3000/5000. Fréquence VFO-A « FA » sur 9 chiffres en Hz, mode « MD0 »
-  (C = DATA-USB), AGC « GT0 » (1 = FAST), réducteur de bruit « NR0 », notch automatique « BC0 »,
+  (C = DATA-USB), AGC « GT0 » (1 = FAST, 2 = MID, 3 = SLOW), réducteur de bruit « NR0 », notch automatique « BC0 »,
   préampli « PA0 » (0 = IPO, 1 = AMP1, 2 = AMP2), atténuateur « RA0 », S-mètre « SM0 » (0..255),
   identification « ID ».
 * CAT « historique » à trames binaires de 5 octets : FT-817/818, FT-857, FT-897. Fréquence en BCD au pas
@@ -65,7 +65,6 @@ YAESU_WIDTH = {
 
 ASCII_RX_PROFILE = (
     ("DATA-USB", "MD0C;"),
-    ("AGC FAST", "GT01;"),
     ("NR OFF", "NR00;"),
     ("Notch auto OFF", "BC00;"),
 )

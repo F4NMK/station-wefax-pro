@@ -554,11 +554,11 @@ def test_yaesu(app, root):
         check("Détection automatique : FT-991A reconnu (ID0670)", ok and r.model_name == "FT-991A", msg)
         qsy = r.set_wefax_frequency(7880.0, True)
         check(
-            "FT-991A : QSY 7880 kHz relu (cadran 7878,10 kHz) en DATA-USB / AGC FAST / NR OFF",
+            "FT-991A : QSY 7880 kHz relu (cadran 7878,10 kHz) en DATA-USB / AGC MID (carte) / NR OFF",
             qsy
             and rig.freq == 7878100
             and rig.state["MD0"] == "C"
-            and rig.state["GT0"] == "1"
+            and rig.state["GT0"] == "2"
             and rig.state["NR0"] == "0",
             f"{rig.freq} Hz {rig.state}",
         )
@@ -747,6 +747,98 @@ def test_v2390(app, root):
         if old is not None:
             path.write_bytes(old)
         app.__dict__.pop("_install_cache", None)
+
+
+def test_v2400(app, root):
+    print("2.40.0 — AGC MID pour les cartes et FAST pour les bulletins, relue ; RTTY décodé par séquence complète")
+    import json
+
+    import wefax_station.radio.controller as C
+    from wefax_station.radio.profiles import agc_for
+    from wefax_station.radio.rf_verify import RFVerified705
+    from wefax_station.rtty.decoder import RTTYITA2Decoder
+    from wefax_station.sim import fake_rigs as FR
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.metrics import cer
+    from wefax_station.sim.signals import rtty_signal
+
+    check("AGC voulue : MID sur les cartes et les fréquences libres, FAST sur les bulletins, réglage FAST respecté",
+          [agc_for(f) for f in (3855.0, 7880.0, 13882.5, 4610.0, 5290.0)] == ["MID"] * 5
+          and [agc_for(f) for f in (4583.0, 7646.0, 10100.8, 11039.0)] == ["FAST"] * 4 and agc_for(7880.0, "FAST") == "FAST")
+    saved = (C.serial.Serial, C.serial.tools.list_ports.comports, dict(FR.FakeSerial.RIGS))
+    try:
+        C.serial.Serial = FR.FakeSerial
+        rig = FR.FakeIcom("IC-705")
+        rig.addr = 0xA4
+        FR.FakeSerial.RIGS = {"COM4": rig}
+        C.serial.tools.list_ports.comports = lambda: [FR.FakePortInfo("COM4", "Silicon Labs CP210x USB to UART Bridge", 0x10C4)]
+        logs = []
+        r = C.UnifiedRadioController(log_callback=logs.append)
+        r.auto_detect_port_and_connect("AUTO (Icom puis Yaesu)")
+        seen = []
+        for khz in (7880.0, 10100.8, 3855.0):
+            r.set_wefax_frequency(khz, True)
+            RFVerified705(r).prepare(True, reference_pamp=1)
+            seen.append((rig.regs[(0x16, 0x12)][0], r.actual_agc_str))
+        rig.regs[(0x16, 0x12)] = [3]  # l'opérateur tourne le bouton
+        r.poll_hardware_state()
+        by_hand = r.actual_agc_str
+        r.agc_forced = "FAST"
+        r.set_wefax_frequency(7880.0, True)
+        forced, r.agc_forced = rig.regs[(0x16, 0x12)][0], None
+        r.chart_agc = "FAST"
+        r.apply_agc()
+        chosen = rig.regs[(0x16, 0x12)][0]
+        r.chart_agc = "MID"
+        r.apply_agc()
+        check("IC-705 simulé : AGC écrite et relue à chaque changement (carte MID, bulletin FAST), réglage du poste affiché, rien d'émis",
+              seen == [(2, "MID"), (1, "FAST"), (2, "MID")] and by_hand == "SLOW" and (forced, chosen) == (1, 1)
+              and rig.regs[(0x16, 0x12)] == [2] and not rig.tx_seen and any("AGC MID" in x for x in logs)
+              and any("AGC FAST" in x for x in logs), f"{seen} {by_hand} {forced} {chosen}")
+        r.disconnect() if hasattr(r, "disconnect") else None
+    finally:
+        C.serial.Serial, C.serial.tools.list_ports.comports = saved[:2]
+        FR.FakeSerial.RIGS = saved[2]
+    keep, prefs = app.radio.chart_agc, Path(app.config_path)
+    before = prefs.read_bytes() if prefs.exists() else None
+    app._set_chart_agc("FAST")
+    cfg = json.loads(Path(app.config_path).read_text(encoding="utf-8"))
+    ok = app.radio.chart_agc == "FAST" and cfg.get("chart_agc") == "FAST"
+    app._set_chart_agc(keep)
+    prefs.write_bytes(before) if before is not None else prefs.unlink(missing_ok=True)  # relu par des tests suivants
+    check("Réglage « AGC pendant les cartes » appliqué et enregistré", ok and app.radio.chart_agc == keep, str(cfg.get("chart_agc")))
+
+    fs = 22050
+    msg = ("ZCZC FQMQ60 EDZW 261200\nSEEWETTERBERICHT MITTELMEER\nGOLF VON LION: NORDWEST 6 BIS 7, SEE 3 METER.\n"
+           "LIGURISCHES MEER: 41.5N 98.2E 33560 41/98 12345\nNNNN\n")
+
+    def decode(y, seq):
+        was, RTTYITA2Decoder.SEQUENCE = RTTYITA2Decoder.SEQUENCE, seq
+        try:
+            d = RTTYITA2Decoder(sample_rate=fs, baud=50, shift_hz=450, center_hz=1900, protocol="RTTY_ITA2")
+        finally:
+            RTTYITA2Decoder.SEQUENCE = was
+        ring, text = np.zeros(int(0.6 * fs)), ""
+        for i in range(0, len(y), 4000):
+            ring = np.concatenate([ring, y[i:i + 4000]])[-len(ring):]
+            text += d.feed_audio(y[i:i + 4000], ring_buffer_2s=ring)[0]
+        return text.replace("\r", "").replace("\n", " ")
+
+    res = {}
+    for name, kw in (("propre", dict(snr_db=20)), ("-6 dB", dict(snr_db=-6)), ("fading fort", dict(snr_db=6, fading="poor")),
+                     ("fading moyen", dict(snr_db=0, fading="moderate"))):
+        rates = []
+        for seed in (21, 22, 23):
+            y = apply_channel(rtty_signal(msg, fs, idle_s=3.0), fs, seed=seed, **kw)
+            rates.append([cer(msg.replace("\n", " "), decode(y, q)) for q in (False, True)])
+        res[name] = [round(100 * float(x), 1) for x in np.mean(rates, axis=0)]
+    check("RTTY par séquence : moins d'erreurs en bruit et en fading, texte exact sur signal propre",
+          res["propre"][1] == 0 and all(res[k][1] < 0.6 * res[k][0] for k in ("-6 dB", "fading fort", "fading moyen")),
+          " · ".join(f"{k} {a} → {b} %" for k, (a, b) in res.items()))
+    y = apply_channel(rtty_signal(msg, fs, idle_s=3.0, mark_high=False), fs, seed=5, snr_db=5, ppm=300)
+    noise = np.random.default_rng(1).normal(0, 0.3, fs * 40)
+    check("RTTY par séquence : polarité inversée, horloge à +300 ppm ; bruit seul muet",
+          cer(msg.replace("\n", " "), decode(y, True)) < 0.03 and decode(noise, True) == "")
 
 
 def test_v2393(app, root):
@@ -1114,7 +1206,7 @@ def test_v2350(app, root):
             poll = r.poll_hardware_state()
             good = (ok and qsy and not why and r.rig_name == model and rig.vfo_hz == 13880600 and rig.mode == 1
                     and (rig.data_mode == 1 or model == "IC-7200") and rig.regs[(0x1A, 0x03)] == [0x34]
-                    and rig.regs[(0x16, 0x12)] == [1] and rig.regs[(0x16, 0x40)] == [0] and att_on and rig.att == 0
+                    and rig.regs[(0x16, 0x12)] == [2] and rig.regs[(0x16, 0x40)] == [0] and att_on and rig.att == 0
                     and pre_ok and poll and not rig.tx_seen and (model == "IC-705" or not rig.menu_writes))
             if not good:
                 bad.append((model, ok, qsy, why, r.rig_name, rig.vfo_hz, rig.data_mode, rig.regs, att_on, pre_ok, poll,
@@ -1145,7 +1237,7 @@ def test_v2350(app, root):
                 pre_ok = r.actual_preamp == min(2, spec[5]) or int(rig.state["PA0"]) == r.actual_preamp
                 poll = r.poll_hardware_state()
                 good = (ok and qsy and r.model_name == model and rig.freq == 13880600 and rig.state["MD0"] == "C"
-                        and rig.state["GT0"] == "1" and poll and pre_ok and not rig.tx_seen
+                        and rig.state["GT0"] == "2" and poll and pre_ok and not rig.tx_seen
                         and (spec[4] is None or (rig.width == spec[4] and rig.narrow == "0"))
                         and not [x for x in rig.rejected if x != "PA02"] and not ptt.tx_seen and not ptt.opened)
                 if not good:
@@ -2247,6 +2339,9 @@ class _SplitScopeSerial(_FakeScopeSerial):
 
 class _DictRF:
     """IC-705 réduit à sa mémoire de réglages, pour RFVerified705 (aucun port série)."""
+
+    def wanted_agc(self):
+        return "MID"
 
     def __init__(self, pamp):
         import threading
@@ -8482,6 +8577,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2400,
             test_v2393,
             test_v2390,
             test_v2380,

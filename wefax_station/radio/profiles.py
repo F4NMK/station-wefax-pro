@@ -9,7 +9,9 @@ en BLU supérieure avec un décalage de cadran de −1,9 kHz : la fréquence pub
 | Filtre FI        | FIL, 3,0 kHz      | Contient 1500–2300 Hz (WEFAX) et les tonalités FSK avec leurs flancs ; |
 |                  |                   | la sélectivité fine est faite par les filtres adaptés logiciels        |
 | PBT              | centré            | Bande passante reproductible                                           |
-| AGC              | FAST              | Après un craquement (QRN), le gain revient en quelques ms              |
+| AGC, cartes      | MID (2.40.0)      | Voir CHART_AGC : le creux de fading reste visible dans le niveau, les  |
+|                  |                   | pixels douteux sont reconnus et réparés ; meilleur aussi par orage     |
+| AGC, bulletins   | FAST              | RTTY / NAVTEX : un peu moins d'erreurs en fading (banc)                |
 | NR               | OFF               | Le réducteur de bruit altère phase et fréquence instantanée            |
 | Notch auto       | OFF               | Le notch automatique supprimerait la porteuse blanche 2300 Hz ou une   |
 |                  |                   | tonalité FSK qu'il prend pour un sifflement                            |
@@ -30,7 +32,7 @@ AUDIO_CENTER_HZ = 1900.0
 RX_PROFILE = {
     "mode": "USB-D",
     "if_width_hz": 3000,
-    "agc": "FAST",
+    "agc": "MID (cartes) / FAST (bulletins)",
     "nr": False,
     "auto_notch": False,
     "manual_notch": False,
@@ -47,11 +49,34 @@ REQUIRED_AUDIO_BAND = {
 
 # Commandes CI-V (Icom) du profil, toutes en lecture/écriture de réglages de RÉCEPTION uniquement.
 CIV_RX_PROFILE = [
-    ("AGC FAST", [0x16, 0x12, 0x01]),
     ("NR OFF", [0x16, 0x40, 0x00]),
     ("Notch auto OFF", [0x16, 0x41, 0x00]),
     ("Notch manuel OFF", [0x16, 0x48, 0x00]),
 ]
+
+# 2.40.0 — AGC selon l'émission (question de F4NMK du 27/12 : « lorsqu'il y a du fading, AGC à medium ? »).
+# Le démodulateur juge chaque pixel d'après le niveau reçu. Une AGC rapide remonte le gain dans le creux : le bruit y
+# prend le niveau du signal et passe pour bon. Simulation (AGC à retour exponentiel, constantes 0,3 s et 2 s, réglages
+# d'usine Icom en BLU ; corrélation carte restaurée / émise, 4 tirages) :
+#                         FAST     MID                       FAST     MID
+#   fading moyen 10 dB   0,773 → 0,789     orage 15 dB       0,921 → 0,954
+#   fading moyen 15 dB   0,826 → 0,831     orage + fading    0,774 → 0,813
+#   fading fort 12 dB    0,677 → 0,682     signal stable     0,954 → 0,953
+# Bulletins RTTY, erreurs : fading fort à 6 dB 10,6 % en FAST contre 12,8 % en MID. Le réglage « AGC pendant les
+# cartes » permet de revenir à FAST pour comparer sur l'air ; la fiche de chaque carte garde l'AGC employée.
+AGC_CODES = {"FAST": 1, "MID": 2, "SLOW": 3}  # Icom 16 12 0x ; Yaesu GT0x;
+CHART_AGC = "MID"
+TEXT_AGC = "FAST"
+
+
+def agc_for(freq_khz, chart_agc=CHART_AGC):
+    """AGC voulue sur une fréquence : FAST sur les fréquences de bulletins (RTTY, NAVTEX), sinon celle des cartes."""
+    from wefax_station.core.stations import RTTY_WEATHER_STATIONS
+
+    if any(abs(float(s["freq"]) - float(freq_khz)) < 0.8 for s in RTTY_WEATHER_STATIONS):
+        return TEXT_AGC
+    return chart_agc if chart_agc in AGC_CODES else CHART_AGC
+
 
 # 2.21.2 — modèles Icom reconnus d'après leur adresse CI-V par défaut (réglable dans le menu du poste :
 # une adresse modifiée donne « Icom (CI-V 0xXX) »). Tous partagent les commandes utilisées ici : fréquence

@@ -1,7 +1,16 @@
-# Prochaine version — en attente
+# Version 2.40.0 (27/12/2026) — bulletins bien moins abîmés, AGC adaptée aux cartes
 
+Demande de F4NMK : « obtenir les images et bulletins météo reçus en HF de la meilleure qualité possible », et sa question : « lorsqu'il y a du fading, peut-être configurer AGC à medium ? ».
+
+- **Bulletins RTTY décodés par séquence complète** (`rtty/sequence.py`). L'ancien décodeur attendait chaque front de départ : un parasite coûtait le caractère et souvent les suivants. Le nouveau compare toutes les suites possibles sur la dernière seconde et garde la plus vraisemblable, avec un niveau de chaque tonalité estimé sur ce qui précède **et** ce qui suit. Erreurs au banc : signal faible (−6 dB) 12,3 → 0,3 %, fading fort 8,2 → 1,5 %, fading très rapide 26 → 18 %. Texte affiché 1 s plus tard ; calcul 1 → 3,5 % d'un cœur. NAVTEX inchangé.
+- **AGC du poste : MID pendant les cartes, FAST pour les bulletins** (FAST partout jusqu'ici). Avec une AGC rapide, le bruit remonte au niveau du signal dans les creux de fading et passe pour bon ; avec MID, la station reconnaît ces pixels et les répare. Simulation, ressemblance à la carte émise : fading moyen 0,773 → 0,789, orage 0,921 → 0,954, orage et fading 0,774 → 0,813, signal stable inchangé. En RTTY c'est l'inverse, d'où FAST.
+- **AGC vérifiée** : écrite puis relue sur le poste à chaque changement de fréquence, et relue à chaque interrogation ; l'affichage montre le réglage réel, même tourné à la main. Écart signalé au journal. La fiche de chaque carte garde l'AGC employée.
+- Réglages › Radio : « AGC du poste pendant les cartes », MID ou FAST pour comparer sur l'air. Essais de l'installation : toujours en FAST, pour que les S-mètres restent comparables aux mesures précédentes.
 - **Essais de l'installation** : rappel de mettre l'accordeur automatique en BYPASS avant de mesurer. Simple texte : la station ne commande pas l'accordeur (commande CI-V 1C, refusée par le garde-fou d'émission).
 - **Nom du montage** : coupé à 60 caractères, il perdait la fin des descriptions longues (« … + choke s ») ; 120 désormais.
+- **Essayé et écarté** : choix de la fréquence avant une carte. Rejouée sur 18 relevés réels des 25 et 26/12, une règle tenant mieux compte de la force du signal donne 0,729 contre 0,728 (maximum possible 0,754) : la règle actuelle est gardée.
+- **Limites** : gains mesurés sur simulateur (canal HF et AGC simulés), pas encore sur de vraies réceptions. Dans le suivi du signal, le S-mètre peut lire un peu plus haut en MID : ne pas comparer ces niveaux à ceux d'avant la 2.40.0.
+- Autotest : test_v2400.
 
 # Version 2.39.3 (25/12/2026) — antenne coupée et son à zéro : dits clairement
 

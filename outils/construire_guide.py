@@ -45,7 +45,7 @@ def chain(lang):
     s = f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img">{DEFS}'
     items = [
         ("Antenne" if fr else "Antenna", "HF 2-14 MHz|MF 490/518 kHz"),
-        ("Récepteur" if fr else "Receiver", "USB-D, −1,9 kHz|AGC FAST" if fr else "USB-D, −1.9 kHz|AGC FAST"),
+        ("Récepteur" if fr else "Receiver", "USB-D, −1,9 kHz|AGC MID (cartes)" if fr else "USB-D, −1.9 kHz|AGC MID (charts)"),
         ("Audio USB", "44 100 Hz|1500-2300 Hz"),
         ("Démodulateurs" if fr else "Demodulators", "WEFAX FM|RTTY · SITOR-B"),
         ("Archives", "cartes PNG + JSON|bulletins texte" if fr else "PNG + JSON charts|text bulletins"),
@@ -75,7 +75,7 @@ def icom(lang):
     fr = lang == "fr"
     s = f'<svg viewBox="0 0 1000 250" xmlns="http://www.w3.org/2000/svg" role="img">{DEFS}'
     s += _box(30, 60, 230, 120, "PC Windows", "Station WEFAX PRO|COMx « IC-705 Serial Port A »|« USB Audio CODEC »" if fr else "Station WEFAX PRO|COMx \"IC-705 Serial Port A\"|\"USB Audio CODEC\"")
-    s += _box(560, 60, 230, 120, "IC-705 / IC-7300", "USB-D · FIL1 · AGC FAST|CI-V A4 (IC-705) · 94 (IC-7300)", fill="#fef3c7", stroke="#b45309")
+    s += _box(560, 60, 230, 120, "IC-705 / IC-7300", "USB-D · FIL1 · AGC MID|CI-V A4 (IC-705) · 94 (IC-7300)", fill="#fef3c7", stroke="#b45309")
     s += _arrow(262, 100, 556, 100, "CI-V : fréquence, mode, S-mètre" if fr else "CI-V: frequency, mode, S-meter", dy=-10)
     s += _arrow(556, 140, 262, 140, "audio de réception (AF ≈ 50 %)" if fr else "receive audio (AF ≈ 50 %)", dy=20)
     s += f'<text x="409" y="200" text-anchor="middle" {FONT} font-size="13" fill="#0b3b4a">' + ("un seul câble USB de données" if fr else "one USB data cable") + "</text>"
@@ -89,7 +89,7 @@ def yaesu(lang):
     fr = lang == "fr"
     s = f'<svg viewBox="0 0 1000 300" xmlns="http://www.w3.org/2000/svg" role="img">{DEFS}'
     s += _box(30, 30, 230, 100, "PC Windows", "port COM CAT|carte son USB du poste" if fr else "CAT COM port|radio USB sound card")
-    s += _box(560, 30, 260, 100, "FT-991A · FT-710 · FTDX10…", "DATA-USB · AGC FAST|CAT 38 400 bauds" if fr else "DATA-USB · AGC FAST|CAT 38 400 baud", fill="#fef3c7", stroke="#b45309")
+    s += _box(560, 30, 260, 100, "FT-991A · FT-710 · FTDX10…", "DATA-USB · AGC MID|CAT 38 400 bauds" if fr else "DATA-USB · AGC MID|CAT 38 400 baud", fill="#fef3c7", stroke="#b45309")
     s += _arrow(262, 65, 556, 65, "CAT (commandes « ; »)" if fr else "CAT (\";\" commands)", dy=-10)
     s += _arrow(556, 100, 262, 100, "audio USB" if fr else "USB audio", dy=20)
     s += _box(30, 180, 230, 100, "PC Windows", "port COM CAT|interface audio externe" if fr else "CAT COM port|external audio interface")

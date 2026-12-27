@@ -1,6 +1,7 @@
 """Préparation RF vérifiée de l'IC-705 (écriture + relecture CI-V, liste blanche RX uniquement)."""
 
 from wefax_station.core.errors import note_swallowed
+from wefax_station.radio.profiles import AGC_CODES
 import time
 
 
@@ -188,7 +189,8 @@ class RFVerified705:
         soft("IF_WIDTH_3000Hz", lambda: self.ensure("IF_WIDTH_3000Hz", [0x1A, 3], [0x34]))
         soft("PBT1_CENTER", lambda: self.ensure("PBT1_CENTER", [0x14, 7], [1, 0x28]))
         soft("PBT2_CENTER", lambda: self.ensure("PBT2_CENTER", [0x14, 8], [1, 0x28]))
-        soft("AGC_FAST", lambda: self.ensure("AGC_FAST", [0x16, 0x12], [1]))
+        agc = r.wanted_agc()  # 2.40.0 — MID sur les cartes, FAST sur les bulletins
+        soft("AGC_" + agc, lambda: self.ensure("AGC_" + agc, [0x16, 0x12], [AGC_CODES[agc]]))
         if soft("NR_OFF", lambda: self.ensure("NR_OFF", [0x16, 0x40], [0])) is not None:
             r.actual_nr = False
         soft("AUTO_NOTCH_OFF", lambda: self.ensure("AUTO_NOTCH_OFF", [0x16, 0x41], [0]))
@@ -207,7 +209,7 @@ class RFVerified705:
             r.actual_att = att[0] != 0
         r.app_profile_epoch = getattr(r, "app_profile_epoch", 0) + 1
         r.actual_mode_str = "USB-D" if data is not None else "USB"
-        r.actual_filter_str, r.actual_agc_str = f"FIL{fil}", "FAST"
+        r.actual_filter_str, r.actual_agc_str = f"FIL{fil}", agc
         hz = rf_bcd(self.read([3], 5)[::-1])
         expected = round(r.actual_dial_khz * 1000)
         if abs(hz - expected) > 20:
@@ -224,7 +226,8 @@ class RFVerified705:
         self.ensure("IF_WIDTH_3000Hz", [0x1A, 3], [0x34])
         self.ensure("PBT1_CENTER", [0x14, 7], [1, 0x28])
         self.ensure("PBT2_CENTER", [0x14, 8], [1, 0x28])
-        self.ensure("AGC_FAST", [0x16, 0x12], [1])
+        agc = self.r.wanted_agc()
+        self.ensure("AGC_" + agc, [0x16, 0x12], [AGC_CODES[agc]])
         self.ensure("NR_OFF", [0x16, 0x40], [0])
         self.r.actual_nr = False  # 2.31.2 — bandeau du poste
         self.ensure("AUTO_NOTCH_OFF", [0x16, 0x41], [0])
@@ -272,7 +275,7 @@ class RFVerified705:
         self.r.app_profile_epoch = getattr(self.r, "app_profile_epoch", 0) + 1
         self.r.actual_mode_str = "USB-D"
         self.r.actual_filter_str = f"FIL{fil}"
-        self.r.actual_agc_str = "FAST"
+        self.r.actual_agc_str = agc
         # Verification frequence par lecture BCD little endian.
         freq = self.read([3], 5)
         hz = rf_bcd(freq[::-1])

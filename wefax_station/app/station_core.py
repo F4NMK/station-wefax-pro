@@ -1108,6 +1108,21 @@ class StationCoreMixin:
         hw = hh = int(iw * self.roi_rel_radius)  # case carrée en pixels (même échelle que le repérage)
         self.weather_roi_box = (max(0, qx - hw), max(0, qy - hh), min(iw - 1, qx + hw), min(ih - 1, qy + hh))
 
+    def _set_chart_agc(self, value, save=True):
+        """2.40.0 — AGC du poste pendant les cartes : MID (conseillé) ou FAST. Appliquée tout de suite si le poste est
+        joignable ; sur une fréquence de bulletins, elle reste FAST."""
+        value = "FAST" if str(value).upper() == "FAST" else "MID"
+        if getattr(self, "chart_agc_var", None) is None:  # interface Tk de secours
+            self.chart_agc_var = Option("MID")
+        self.chart_agc_var.set(value)
+        r = self.radio
+        r.chart_agc = value
+        if save:
+            if r.port_open and r.handshake_ok and not self.carrier_scan_active:
+                threading.Thread(target=r.apply_agc, daemon=True).start()
+            self.log_event(f"🎚️ AGC pendant les cartes : {value}" + (" (conseillé)." if value == "MID" else " (pour comparer)."))
+            self.save_preferences()
+
     def _apply_sharpness(self, save=True):
         from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
 

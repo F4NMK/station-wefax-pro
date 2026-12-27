@@ -8,7 +8,7 @@ import time
 from wefax_station.core.stations import RTTY_WEATHER_STATIONS, WEFAX_STATIONS
 from wefax_station.deps import HAS_SERIAL, serial
 from wefax_station.radio.port_busy import is_busy_error
-from wefax_station.radio.profiles import CIV_RX_PROFILE, icom_model_name, model_bands
+from wefax_station.radio.profiles import AGC_CODES, CHART_AGC, CIV_RX_PROFILE, agc_for, icom_model_name, model_bands
 from wefax_station.radio.yaesu import (
     ASCII_RX_PROFILE,
     LEGACY_READ_FREQ,
@@ -64,7 +64,9 @@ class _UnifiedRadioControllerBase:
         self.actual_nr = False  # 2.31.2
         self.actual_mode_str = "USB-D"
         self.actual_filter_str = "FIL1"
-        self.actual_agc_str = "FAST"
+        self.actual_agc_str = CHART_AGC
+        self.chart_agc = CHART_AGC  # 2.40.0 — réglage « AGC pendant les cartes »
+        self.agc_forced = None  # mesure de l'installation : toujours la même AGC, pour comparer les S-mètres
         self.s_meter_raw = 95
         self.s_meter_valid = False
         self.s_meter_label = "S8"
@@ -123,18 +125,18 @@ class _UnifiedRadioControllerBase:
         les plus optimaux pour la réception de cartes météo WEFAX :
         - Mode USB-D (Data : coupe le micro et route l'audio USB sans coloration)
         - Filtre FI optimal FIL1 (2.4 kHz : englobe 1500..2300 Hz et coupe le bruit hors-bande)
-        - AGC FAST (empêche un craquement QRN d'assourdir le récepteur sur plusieurs lignes)
+        - AGC MID pour les cartes, FAST pour les bulletins (voir profiles.CHART_AGC)
         - NR OFF, notch automatique OFF, notch manuel OFF ; NB conservé (choix opérateur).
         Détail et justification : radio/profiles.py.
         """
         filter_idx = max(1, min(3, int(filter_idx)))
         self.actual_mode_str = "USB-D"
         self.actual_filter_str = f"FIL{filter_idx}"
-        self.actual_agc_str = "FAST"
+        self.actual_agc_str = agc = self.wanted_agc()
 
         if not self.port_open:
             self.log(
-                f"ℹ️ [SIMU] Profil Optimal WEFAX appliqué : Mode=USB-D | Filtre={self.actual_filter_str} | AGC=FAST | NR/notch OFF | NB conservé"
+                f"ℹ️ [SIMU] Profil Optimal WEFAX appliqué : Mode=USB-D | Filtre={self.actual_filter_str} | AGC={agc} | NR/notch OFF | NB conservé"
             )
             return True
 
@@ -145,14 +147,14 @@ class _UnifiedRadioControllerBase:
             # 2. Activation du mode DATA (USB-D) + Filtre FILx sur IC-705 / IC-7300 (0x1A 0x06 [Data=01] [Fil=02])
             self._civ_transaction([0x1A, 0x06, 0x01, filter_idx])
             time.sleep(0.03)
-            # 3. Forçage AGC FAST (0x16 0x12 : 0x01=FAST, 0x02=MID, 0x03=SLOW)
-            self._civ_transaction([0x16, 0x12, 0x01])
+            # 3. AGC (0x16 0x12 : 0x01=FAST, 0x02=MID, 0x03=SLOW), relue
+            self._civ_agc(agc)
             time.sleep(0.02)
             # 4. NR OFF, notch automatique OFF, notch manuel OFF (NB laissé au choix de l'opérateur)
-            for _name, cmd in CIV_RX_PROFILE[1:]:
+            for _name, cmd in CIV_RX_PROFILE:
                 self._civ_transaction(cmd)
                 time.sleep(0.02)
-            msg = (f"✅ [{self.rig_name}] Profil Optimal WEFAX actif : USB-D | {self.actual_filter_str} | AGC FAST | "
+            msg = (f"✅ [{self.rig_name}] Profil Optimal WEFAX actif : USB-D | {self.actual_filter_str} | AGC {self.actual_agc_str} | "
                    "NR/notch OFF | NB conservé")
             now = time.monotonic()
             last = getattr(self, "_profile_logged", ("", 0.0))
@@ -164,7 +166,7 @@ class _UnifiedRadioControllerBase:
         elif "YAESU CAT ASCII" in self.protocol:
             self._yaesu_rx_profile()
             self.log(
-                f"✅ [{self.model_name or 'YAESU'}] Profil WEFAX actif : DATA-USB | AGC FAST | NR OFF | "
+                f"✅ [{self.model_name or 'YAESU'}] Profil WEFAX actif : DATA-USB | AGC {self.actual_agc_str} | NR OFF | "
                 "notch auto OFF | NB conservé"
             )
             return True
@@ -176,9 +178,44 @@ class _UnifiedRadioControllerBase:
 
         return False
 
+    def wanted_agc(self):
+        return self.agc_forced or agc_for(self.actual_freq_khz, self.chart_agc)
+
+    def _civ_agc(self, agc=None):
+        """2.40.0 — AGC écrite puis RELUE : l'affichage montre ce que le poste applique vraiment."""
+        agc = agc or self.wanted_agc()
+        self._civ_transaction([0x16, 0x12, AGC_CODES[agc]])
+        got = self._read_civ_agc()
+        if got is None:
+            self.actual_agc_str = agc  # poste sans relecture : valeur demandée
+        elif got != agc and getattr(self, "_agc_warned", None) != (agc, got):
+            self._agc_warned = (agc, got)
+            self.log(f"⚠️ [{self.rig_name}] AGC demandée {agc}, relue {got} : à vérifier sur le poste.")
+        return got
+
+    def _read_civ_agc(self):
+        rep = self._civ_transaction([0x16, 0x12])
+        if rep and len(rep) >= 3 and rep[0] == 0x16 and rep[1] == 0x12:
+            name = next((k for k, v in AGC_CODES.items() if v == rep[2]), None)
+            if name:
+                self.actual_agc_str = name
+            return name
+        return None
+
+    def apply_agc(self):
+        """AGC voulue sur la fréquence en cours, sans toucher au reste du profil."""
+        with self.lock:
+            if "ICOM" in self.protocol:
+                return self._civ_agc()
+            if "YAESU CAT ASCII" in self.protocol:
+                self.actual_agc_str = self.wanted_agc()
+                self._yaesu_ascii_cmd(f"GT0{AGC_CODES[self.actual_agc_str]};", read_reply=False)
+        return None
+
     def _yaesu_rx_profile(self):
         """Mode DATA-USB, AGC, NR, notch, puis largeur du filtre FI (2.35.0 : 500 Hz par défaut en DATA)."""
-        for _name, cmd in ASCII_RX_PROFILE:
+        self.actual_agc_str = agc = self.wanted_agc()
+        for _name, cmd in (("AGC", f"GT0{AGC_CODES[agc]};"),) + ASCII_RX_PROFILE:
             self._yaesu_ascii_cmd(cmd, read_reply=False)
             time.sleep(0.03)
         width = YAESU_WIDTH.get(self.model_name, ())
@@ -726,9 +763,10 @@ class _UnifiedRadioControllerBase:
         freq_hz = int(round(self.actual_dial_khz * 1000.0))
 
         if not self.port_open:
+            self.actual_agc_str = self.wanted_agc()
             self.log(
                 f"ℹ️ [SIMU] QSY {self.active_station_id} ({carrier_freq_khz:.1f} kHz | "
-                f"Dial USB-D {self.actual_dial_khz:.2f} kHz | {self.actual_filter_str} | AGC FAST)"
+                f"Dial USB-D {self.actual_dial_khz:.2f} kHz | {self.actual_filter_str} | AGC {self.actual_agc_str})"
             )
             return True
 
@@ -749,10 +787,11 @@ class _UnifiedRadioControllerBase:
                 )
             else:
                 self._set_param_status("frequence", "acquitté", requested=carrier_freq_khz, critical=True)
-            # Bascule systématiquement en USB-D + FIL + profil RX (AGC FAST, NR/notch OFF) à chaque QSY
+            # Bascule systématiquement en USB-D + FIL + profil RX (AGC, NR/notch OFF) à chaque QSY
             fil_num = 2 if "2" in self.actual_filter_str else (1 if "1" in self.actual_filter_str else 3)
             self._civ_transaction([0x06, 0x01, fil_num])
             self._civ_transaction([0x1A, 0x06, 0x01, fil_num])
+            self._civ_agc()
             for _name, cmd in CIV_RX_PROFILE:
                 self._civ_transaction(cmd)
             if got is not None and abs(got - freq_hz) > 20:
@@ -760,7 +799,7 @@ class _UnifiedRadioControllerBase:
             if rep is not None:
                 self.log(
                     f"✅ [{self.rig_name}] QSY confirmé : {self.active_station_id} {carrier_freq_khz:.1f} kHz "
-                    f"(USB-D {self.actual_dial_khz:.2f} kHz | {self.actual_filter_str} | AGC FAST)"
+                    f"(USB-D {self.actual_dial_khz:.2f} kHz | {self.actual_filter_str} | AGC {self.actual_agc_str})"
                 )
                 return True
             else:
@@ -782,7 +821,7 @@ class _UnifiedRadioControllerBase:
             )
             self.log(
                 f"{'✅' if ok else '⚠️'} [{self.model_name or 'YAESU'}] QSY {self.active_station_id} "
-                f"{carrier_freq_khz:.1f} kHz (DATA-USB {self.actual_dial_khz:.2f} kHz | AGC FAST | relu {got})"
+                f"{carrier_freq_khz:.1f} kHz (DATA-USB {self.actual_dial_khz:.2f} kHz | AGC {self.actual_agc_str} | relu {got})"
             )
             return ok
 
@@ -1126,6 +1165,7 @@ class _UnifiedRadioControllerBase:
             rep_nr = self._civ_transaction([0x16, 0x40])
             if rep_nr and len(rep_nr) >= 3 and rep_nr[0] == 0x16 and rep_nr[1] == 0x40:
                 self.actual_nr = rep_nr[2] == 1
+            self._read_civ_agc()  # 2.40.0 — AGC changée à la main sur le poste : affichée telle quelle
 
             gain = self._read_rf_gain()
             if gain is not None:
@@ -1142,6 +1182,9 @@ class _UnifiedRadioControllerBase:
                 nr = self._yaesu_ascii_cmd("NR0;", read_reply=True)  # 2.31.2 — NR affiché (lecture seule)
                 if len(nr) >= 4 and nr.startswith("NR0") and nr[3] in "01":
                     self.actual_nr = nr[3] == "1"
+                gt = self._yaesu_ascii_cmd("GT0;", read_reply=True)  # 2.40.0 — AGC relue
+                if len(gt) >= 4 and gt.startswith("GT0"):
+                    self.actual_agc_str = next((k for k, v in AGC_CODES.items() if str(v) == gt[3]), self.actual_agc_str)
                 return True
             self.s_meter_valid = False
             return False

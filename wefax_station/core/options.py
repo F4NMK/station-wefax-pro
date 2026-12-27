@@ -41,6 +41,7 @@ LOGIC_OPTIONS = {
     "zone_var": "",
     "winlink_copy_var": "OFF",
     "sharpness_var": "AUTO",
+    "chart_agc_var": "MID",
     "dept_overlay_var": False,
     "operator_callsign_var": "",
     "adrasec_var": False,

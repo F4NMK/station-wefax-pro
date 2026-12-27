@@ -43,6 +43,7 @@ class FSKDemodulator:
         self.hist_m = np.zeros(0)
         self.hist_s = np.zeros(0)
         self.last_ratio = np.zeros(0)
+        self.last_ms = (np.zeros(0), np.zeros(0))
 
     @property
     def f_mark(self):
@@ -85,6 +86,7 @@ class FSKDemodulator:
         # tonalités ensemble (flutter), là où l'ATC, qui suit les crêtes, prend du retard. Le décodeur RTTY la fait
         # tourner à côté de l'ATC et garde celle qui donne le plus de trames valides.
         self.last_ratio = (m - s) / (m + s + 1e-12)
+        self.last_ms = (m, s)  # 2.40.0 — enveloppes des deux voies, pour le décodage par séquence
         return self._atc(m, s), np.maximum(m, s)
 
     def _boxcar(self, v, tail):

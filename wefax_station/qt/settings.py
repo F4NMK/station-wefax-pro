@@ -209,7 +209,7 @@ class SettingsDialog(QDialog):
         g.addWidget(button("🎙️ Audio du poste", lambda: (s._auto_connect_ic705_audio(), self._fill_audio())), 4, 3)
         lay.addWidget(box)
 
-        box = QGroupBox("🛡️ Étage RF et filtre FI (USB-D, AGC FAST)")
+        box = QGroupBox("🛡️ Étage RF et filtre FI (USB-D)")
         v = QVBoxLayout(box)
         v.addWidget(QLabel("Préamplificateur"))
         row, self.g_preamp = segmented(((0, "P.AMP 0 (IPO)"), (1, "P.AMP 1"), (2, "P.AMP 2")), s.radio.actual_preamp, s._set_rf_preamp)
@@ -217,6 +217,11 @@ class SettingsDialog(QDialog):
         v.addWidget(QLabel("Filtre FI"))
         fil = 3 if "3" in str(s.radio.actual_filter_str) else (2 if "2" in str(s.radio.actual_filter_str) else 1)
         row, self.g_filter = segmented(((1, "FIL1 (large 3,0 k)"), (2, "FIL2 (2,4 k)"), (3, "FIL3 (étroit)")), fil, s._on_if_filter_changed)
+        v.addLayout(row)
+        v.addWidget(QLabel("AGC du poste pendant les cartes (les bulletins restent en FAST)"))
+        row, self.g_agc = segmented(((2, "MID (conseillé : fading, orages)"), (1, "FAST (pour comparer)")),
+                                    1 if str(s.chart_agc_var.get()) == "FAST" else 2,
+                                    lambda i: s._set_chart_agc("FAST" if i == 1 else "MID"))
         v.addLayout(row)
         row = QHBoxLayout()
         self.b_att = toggle("ATTÉNUATEUR (−20 dB)", s.radio.actual_att, s._toggle_rf_att)
