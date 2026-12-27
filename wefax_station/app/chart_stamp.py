@@ -47,16 +47,21 @@ class ChartStampMixin:
         self._footer_logo_cache = (key, logo)
         return logo
 
-    def signed_chart(self, array, stamp, reason):
-        """Service : image de la carte avec son cartouche (station, heure, opérateur)."""
-        return self._signed(array, stamp, reason)
+    def signed_chart(self, array, stamp, reason, meta=None):
+        """Service : image de la carte avec son cartouche (station, heure, opérateur). `meta` : fiche de la carte."""
+        return self._signed(array, stamp, reason, meta)
 
-    def _signed(self, array, stamp, reason):
+    def _signed(self, array, stamp, reason, meta=None):
         arb = getattr(self, "hybrid_arbiter", None)
         saved_id = self.radio.active_station_id
         saved_freq = self.radio.actual_freq_khz
         try:
-            if arb is not None and is_rtty_frequency(saved_freq):
+            if meta and meta.get("station") and meta.get("carrier_khz"):
+                # 2.41.0 — seconde passe et fusion finissent après la carte : le poste est déjà ailleurs. Le 27/12, la
+                # carte de 11:01 reçue sur DDK6 portait « DDH3 · 3855.0 kHz » (veille de propagation en cours)
+                self.radio.active_station_id = meta["station"]
+                self.radio.actual_freq_khz = float(meta["carrier_khz"])
+            elif arb is not None and is_rtty_frequency(saved_freq):
                 self.radio.active_station_id = arb.wefax_return_station
                 self.radio.actual_freq_khz = arb.wefax_return_freq_khz
             return self._render_signed_chart(array, stamp, reason)

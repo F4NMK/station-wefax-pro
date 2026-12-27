@@ -183,6 +183,8 @@ class _Capture(WefaxStreamDemodulator):
 class _Replay(WefaxStreamDemodulator):
     """Passe 3 : même chaîne, la boucle avant est remplacée par l'estimation avant + arrière."""
 
+    PLL_SWITCH_DB = 16.0  # 2.41.0 — ici la boucle reste employée : la seconde passe est l'autre décodage, à comparer
+
     def __init__(self, fs, freqs, centres):
         super().__init__(fs)
         self.freqs = freqs
@@ -413,6 +415,9 @@ def render_body(rows, conf_u8, slope_px_per_line=0.0, rotation_quarters=0, resto
 
 
 CLICKS_KEEP_PCT = 0.15
+# 2.41.0 — la 1re passe (discriminateur) est désormais la plus fine jusqu'à 2 dB : la 2e passe reste archivée pour
+# comparaison, mais ne sert de base à la fusion des rediffusions qu'au bord du bruit (4,7 % de clics à 0 dB)
+CLICKS_PREFER_PCT = 4.0
 
 
 def worth_keeping(stats):

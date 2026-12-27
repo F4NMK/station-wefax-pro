@@ -880,6 +880,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         return str(st.get("id", "?"))
 
     FAMILY_ARRIVAL_LEAD_S = 90  # 2.9.5 — contrôle (≈ 20 s) et calage terminés avant l'heure de la carte
+    COMPARED_ARRIVAL_LEAD_S = 225  # 2.41.0 — familles à fréquences comparées (DWD) : la comparaison prend ≈ 1 min de plus
 
     def _next_family_slot(self, fam, now):
         from wefax_station.core.schedules import upcoming_charts
@@ -1766,7 +1767,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             if fam != cur_fam:
                 nxt = self._next_family_slot(fam, now)
                 if nxt is not None:
-                    wait_s = (nxt - now).total_seconds() - self.FAMILY_ARRIVAL_LEAD_S
+                    lead = self.COMPARED_ARRIVAL_LEAD_S if fam in self.PRECHART_FAMILIES else self.FAMILY_ARRIVAL_LEAD_S
+                    wait_s = (nxt - now).total_seconds() - lead
                     if wait_s > 20:
                         self._defer_recheck(mono, wait_s)
                         self.app.log_event(

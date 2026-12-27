@@ -749,6 +749,182 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2410(app, root):
+    print("2.41.0 — échos de propagation mesurés, fréquence plus haute essayée ; décodeur réglé sur les petits chiffres")
+    import shutil
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    import cv2
+
+    import wefax_station.propagation.advisor as _adv
+    from wefax_station.dsp.chart_restore import restore_chart
+    from wefax_station.dsp.echo import penalty, tremble
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.hybrid.scheduler import ReceptionScheduler
+    from wefax_station.sim.hf_channel import apply_channel
+    from wefax_station.sim.signals import wefax_broadcast
+
+    # --- carte d'essai : isobares et cotes de pression en petits chiffres
+    h, fs = 60, 44100
+    chart = np.full((h, 1719), 255, np.uint8)
+    for k in range(25):
+        pts = np.array([[60 + k * 66 + int(8 * np.sin(y / 9 + k)), y] for y in range(0, h + 6, 5)], np.int32)
+        cv2.polylines(chart, [pts], False, 0, 2)
+    for x in range(20, 1620, 110):
+        cv2.rectangle(chart, (x - 2, 22), (x + 46, 42), 255, -1)
+        cv2.putText(chart, str(950 + x % 95), (x, 38), cv2.FONT_HERSHEY_SIMPLEX, 0.5, 0, 1)
+    audio, _ = wefax_broadcast(chart, fs=fs, phasing_lines=0, include_start=False, include_stop=False)
+
+    def decode(y, old=False):
+        d = WefaxStreamDemodulator(fs)
+        if old:
+            d.PLL_SWITCH_DB, d.BW_UP_DB = 16.0, (19.0, 24.0)
+        out = [d.process_line(y[i * fs // 2 : (i + 1) * fs // 2]) for i in range(h)]
+        return np.array([o[0] for o in out], np.uint8), np.array([o[2] for o in out])
+
+    def fine(img, ref):
+        hp = lambda a: (a.astype(float) - cv2.GaussianBlur(a.astype(float), (0, 0), 6)).ravel()
+        return max(np.corrcoef(hp(np.roll(img, s, 1)), hp(ref))[0, 1] for s in range(-8, 9))
+
+    ref, _c = decode(np.asarray(audio))
+    noisy = np.asarray(apply_channel(audio, fs, snr_db=10, seed=3))
+    res = []
+    for old in (True, False):
+        r, c = decode(noisy, old)
+        res.append(fine(restore_chart(r[4:], c[4:]), ref[4:]))
+    check("Décodeur : petits chiffres mieux rendus à 10 dB de S/N (carte restaurée)", res[1] > res[0] + 0.02,
+          f"ancien {res[0]:.3f} → nouveau {res[1]:.3f}")
+    ghosts = [decode(np.asarray(apply_channel(audio, fs, snr_db=25, fading="moderate", seed=k)))[0] for k in (1, 2, 3)]
+    (sharp, n1), (ghost, n2) = tremble(decode(noisy)[0]), tremble(np.vstack(ghosts))
+    check("Tremblement des traits : faible avec du bruit seul, fort avec un écho de 1 ms (signal à 25 dB)",
+          sharp is not None and ghost is not None and sharp < 0.8 and ghost > 1.3 * sharp, f"{sharp} / {ghost} px ({n1}, {n2})")
+    check("Tremblement : page blanche ou trop peu de traits, pas de mesure",
+          tremble(np.full((60, 1809), 255, np.uint8))[0] is None and penalty(None) == 0.0 and penalty(3.0) == 0.2)
+
+    # --- relève sur échos
+    arb, r = app.hybrid_arbiter, app.radio
+    saved = dict(port=r.port_open, hs=r.handshake_ok, freq=r.actual_freq_khz, pipe=arb.active_pipeline,
+                 mode=arb.requested_mode, choice=getattr(arb, "operator_choice", None), hold=arb.manual_hold,
+                 dec=app.rx_decoding_active, line=app.rx_current_line, wait=getattr(app, "waiting_after_stop", False),
+                 snr=app.current_snr_db, busy=(app.carrier_scan_active, app.connection_busy), raw=app.raw_wefax_img,
+                 ret=(arb.wefax_return_freq_khz, arb.wefax_return_station), adv=_adv._CURRENT, sid=r.active_station_id)
+    rng = np.random.default_rng(1)
+
+    def drawing(jitter, lines):
+        img = np.full((lines, 1809), 255, np.uint8)
+        for y in range(lines):
+            for x in range(100, 1700, 80):
+                k = x + int(round(rng.normal(0, jitter)))
+                img[y, k : k + 4] = 0
+        return img
+
+    def play(jit_origin, jit_sister, sister_db, start=7880.0):
+        LOG.clear()
+        for name in ("_echo_gen", "_echo_from_line", "_echo_last_check"):
+            app.__dict__.pop(name, None)
+        app._relief_probe, app._relief_last, app._relief_gen, app._relief_fade_last = None, -1e9, None, -1e9
+        arb.__dict__.pop("_stability_book", None)
+        r.actual_freq_khz = start
+        sheet = np.vstack([drawing(jit_origin, 400), drawing(jit_sister, 200)])
+        app.raw_wefax_img, app.rx_current_line = sheet, 400
+        t = base = time.monotonic()
+        started = None
+        while t < base + 140 and not started:
+            app.current_snr_db = 22.0
+            started = app._sister_relief_tick(t) or started
+            t += 2.0
+        pump(root, 0.6)
+        if app._relief_probe is not None:
+            app._relief_probe["t0"] = t
+        for i in range(16):
+            app.current_snr_db = sister_db
+            app.rx_current_line = 400 + 4 * i
+            t += 2.0
+            app._sister_relief_tick(t)
+        pump(root, 0.6)
+        return started, float(r.actual_freq_khz), " | ".join(x for x in LOG if "👥" in x or "🛟" in x)
+
+    def fake_qsy(f, off=True, **_kw):
+        r.actual_freq_khz = float(f)
+        return True
+
+    try:
+        _adv._CURRENT = None
+        arb.prop.get = lambda sid: None
+        arb.observed_open = lambda *a, **k: True
+        r.set_wefax_frequency = fake_qsy
+        r.port_open = r.handshake_ok = True
+        arb.active_pipeline, arb.requested_mode, arb.operator_choice, arb.manual_hold = "WEFAX", "HYBRIDE", None, False
+        app.rx_decoding_active, app.waiting_after_stop = True, False
+        app.carrier_scan_active = app.connection_busy = False
+        good = play(2.2, 0.4, 20.0)
+        mute = play(2.2, 0.4, 0.5)
+        same = play(2.2, 2.2, 20.0)
+        clean = play(0.4, 0.4, 20.0)
+        top = play(2.2, 0.4, 20.0, start=13882.5)
+        check("Échos sur DDK3 avec 22 dB de SNR : DDK6 essayé et gardé, traits plus nets",
+              good[0] == "DDK6" and abs(good[1] - 13882.5) < 0.1 and "réussie" in good[2], good[2][-230:])
+        check("Relève sur échos : retour si la sœur est muette ou n'est pas plus nette",
+              abs(mute[1] - 7880.0) < 0.1 and abs(same[1] - 7880.0) < 0.1 and "sans gain" in same[2], same[2][-200:])
+        check("Traits nets, ou fréquence déjà la plus haute : aucun essai", clean[0] is None and top[0] is None)
+        # --- choix avant carte
+        arb.__dict__.pop("_stability_book", None)
+        arb.__dict__.pop("_echo_book", None)
+        mono = time.monotonic()
+        for i in range(20):
+            arb.stability.add("DDK3", 18.0, mono - 60 + 3 * i)
+            arb.stability.add("DDK6", 16.5, mono - 60 + 3 * i)
+        before = arb.pick_steadiest(["DDK3", "DDK6"], "DDK3", mono)[0]
+        arb.note_echo("DDK3", 1.9, mono)
+        after = arb.pick_steadiest(["DDK3", "DDK6"], "DDK3", mono)[0]
+        later = arb.pick_steadiest(["DDK3", "DDK6"], "DDK3", mono + 30)[0]
+        check("Avant une carte : les échos mesurés sur DDK3 comptent, DDK6 presque aussi fort est préféré",
+              before == "DDK3" and after == "DDK6" and later == "DDK6" and arb.echo_px("DDK3", mono + 6000) is None)
+        check("Retour vers le DWD assez tôt pour comparer les fréquences avant la carte",
+              ReceptionScheduler.FAMILY_RETURN_LEAD_S - 25 >= arb.PRECHART_LEAD_MIN_S + 60
+              and arb.COMPARED_ARRIVAL_LEAD_S - 60 >= arb.PRECHART_LEAD_MIN_S)
+        # --- cartouche de la seconde passe
+        r.active_station_id, r.actual_freq_khz = "DDH3", 3855.0
+        seen = []
+        app._render_signed_chart = lambda a, s, w: seen.append((r.active_station_id, r.actual_freq_khz)) or a
+        stamp = datetime.now(timezone.utc)
+        app.signed_chart(np.zeros((4, 4), np.uint8), stamp, "x", {"station": "DDK6", "carrier_khz": 13882.5})
+        check("Cartouche de la seconde passe : station de la carte, pas celle écoutée ensuite",
+              seen == [("DDK6", 13882.5)] and r.active_station_id == "DDH3" and r.actual_freq_khz == 3855.0, str(seen))
+        # --- audio des dernières cartes
+        import tempfile
+
+        tmp = Path(tempfile.mkdtemp())
+        sheet = app._sheet_obj()
+        keep = (sheet.__dict__.get("audio"), sheet.__dict__.get("audio_fs"), sheet.line)
+        sheet.audio, sheet.audio_fs, sheet.line = [np.zeros(5512, np.int16)] * 250, 11025.0, 250
+        for i in range(8):
+            app._keep_chart_audio(tmp / f"2026-12-2{i // 4}" / "cartes" / f"2026122{i // 4}_0{i}0000_DDK3")
+        left = sorted(p.name for p in tmp.glob("*/audio/*.wav"))
+        sheet.audio, sheet.audio_fs, sheet.line = keep
+        shutil.rmtree(tmp)
+        check("Audio des 6 dernières cartes gardé, les plus anciens effacés", len(left) == 6 and "_020000_" in left[0], str(left[:1]))
+    finally:
+        _adv._CURRENT = saved["adv"]
+        arb.prop.__dict__.pop("get", None)
+        app.__dict__.pop("_render_signed_chart", None)
+        for name in ("observed_open", "_stability_book", "_echo_book"):
+            arb.__dict__.pop(name, None)
+        for name in ("_echo_gen", "_echo_from_line", "_echo_last_check"):
+            app.__dict__.pop(name, None)
+        r.__dict__.pop("set_wefax_frequency", None)
+        r.port_open, r.handshake_ok, r.actual_freq_khz = saved["port"], saved["hs"], saved["freq"]
+        r.active_station_id = saved["sid"]
+        arb.active_pipeline, arb.requested_mode, arb.operator_choice, arb.manual_hold = (
+            saved["pipe"], saved["mode"], saved["choice"], saved["hold"])
+        app.raw_wefax_img, app.rx_current_line = saved["raw"], saved["line"]
+        app.rx_decoding_active, app.waiting_after_stop, app.current_snr_db = saved["dec"], saved["wait"], saved["snr"]
+        app.carrier_scan_active, app.connection_busy = saved["busy"]
+        arb.wefax_return_freq_khz, arb.wefax_return_station = saved["ret"]
+        app._relief_probe = None
+
+
 def test_v2401(app, root):
     print("2.40.1 — bulletin abîmé : comparaison des fréquences du programme ; plus de choix sur un seul relevé moyen")
     from datetime import datetime, timedelta, timezone
@@ -6494,6 +6670,7 @@ def test_2250(app, root):
     from wefax_station.sim.signals import wefax_broadcast
     from wefax_station.sim.hf_channel import apply_channel
     from wefax_station.sim.metrics import image_score
+    from wefax_station.dsp.chart_restore import restore_chart
     from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
     from PIL import Image
     import cv2
@@ -6509,12 +6686,14 @@ def test_2250(app, root):
     def decode(ext):
         d = WefaxStreamDemodulator(fs)
         d.THRESHOLD_EXT = ext
-        rows, used = [], 0
+        d.PLL_SWITCH_DB = 16.0  # seuil d'avant la 2.41.0 : c'est la boucle elle-même qui est essayée ici
+        rows, confs, used = [], [], 0
         for i in range(0, len(y6) - L, L):
             r, f, c, o = d.process_line(y6[i : i + L], shift=850.0)
             rows.append(r)
+            confs.append(c)
             used += o.get("demod") == "PLL"
-        return np.array(rows), used
+        return np.array(rows), used, restore_chart(np.array(rows, np.uint8), np.array(confs))
 
     w = 1809
     exp = np.full((len(chart), w), 255.0)
@@ -6530,11 +6709,14 @@ def test_2250(app, root):
             best = max(best, image_score(exp[10:190], dec[start : start + 180])["corr"])
         return best
 
-    a, _ = decode(False)
-    b, used = decode(True)
+    a, _, ra = decode(False)
+    b, used, rb = decode(True)
     ca, cb = best_corr(a), best_corr(b)
-    check("Signal faible (6 dB) : la boucle à verrouillage de phase prend le relais et améliore la carte",
+    check("Signal faible (6 dB) : la boucle à verrouillage de phase améliore l'image brute",
           used > 100 and cb > ca + 0.03, f"discriminateur {ca:.3f} → boucle {cb:.3f} ({used} lignes)")
+    cra, crb = best_corr(ra), best_corr(rb)
+    check("… mais la carte restaurée est au moins aussi bonne avec le discriminateur (2.41.0)",
+          cra >= crb - 0.002 and WefaxStreamDemodulator.PLL_SWITCH_DB <= 4.0, f"boucle {crb:.3f} · discriminateur {cra:.3f}")
 
     y = apply_channel(audio, fs, snr_db=5, seed=7)  # 2.26.3 : 2e passe archivée seulement au seuil FM
     path = TMP / "test_2e_passe.wav"
@@ -8692,6 +8874,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2410,
             test_v2401,
             test_v2400,
             test_v2393,

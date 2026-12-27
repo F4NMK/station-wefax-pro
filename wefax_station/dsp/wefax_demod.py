@@ -53,7 +53,9 @@ class WefaxStreamDemodulator:
     BW_PROFILES = ((650.0, 800.0), (900.0, 1200.0), (1100.0, 1500.0))
     # Seuils mesurés au banc (corrélation et PSNR carte émise / carte décodée) : le profil 1 ne gagne
     # qu'à partir de 18–20 dB, le profil 2 à partir de 25 dB ; en dessous, et sous fading, l'étroit reste meilleur.
-    BW_UP_DB = (19.0, 24.0)  # SNR estimé (dans 3 kHz) pour passer au profil 1, puis 2
+    # 2.41.0 — profil 1 dès 13 dB (19 auparavant) : l'ancien réglage ne regardait pas les petits chiffres. Sur une carte
+    # d'essai avec du texte, à 14 dB : 0,96 → 0,98. Les 93 cartes de F4NMK du 25 au 27/12 étaient toutes au profil 0.
+    BW_UP_DB = (13.0, 24.0)  # SNR estimé (dans 3 kHz) pour passer au profil 1, puis 2
     BW_MAX_FADE_CV = 0.15  # niveau stable exigé pour élargir (variation du niveau le long de la ligne)
     BW_HYST_DB = 2.0
     BW_UP_LINES = 8  # lignes consécutives au-dessus du seuil avant d'élargir ; le rétrécissement est immédiat
@@ -203,7 +205,12 @@ class WefaxStreamDemodulator:
     # Enregistrements réels de F4NMK (01-02/12) : pas de carte de référence, donc pas de chiffre ; à l'œil,
     # fond nettement plus blanc et moins de stries grises sur DDH3 de nuit, gain douteux sur GYA3 très faible.
     THRESHOLD_EXT = True
-    PLL_SWITCH_DB = 16.0  # SNR estimé (dans 3 kHz) sous lequel la boucle remplace le discriminateur
+    # 2.41.0 — la boucle n'est plus employée qu'au bord du bruit (3 dB au lieu de 16). Elle avait été jugée sur l'image
+    # brute : son bruit, en tirets horizontaux, résiste à la restauration, alors que le grain du discriminateur s'y
+    # enlève. Finesse de la carte restaurée (boucle → discriminateur, carte avec texte, 44,1 kHz) : 10 dB 0,90 → 0,96 ;
+    # 4 dB 0,83 → 0,91 ; fading moyen 14 dB 0,55 → 0,62 ; fading fort 14 dB 0,40 → 0,52. De plus un écho fait varier
+    # l'amplitude, ce que l'estimation prend pour du bruit (16 dB lus 9,7) : la boucle s'enclenchait à tort.
+    PLL_SWITCH_DB = 3.0  # SNR estimé (dans 3 kHz) sous lequel la boucle remplace le discriminateur
     PLL_WN_HZ = 250.0
     PLL_ZETA = 0.707
     PLL_RATE_HZ = 8000

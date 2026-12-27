@@ -1,3 +1,18 @@
+# Version 2.41.0 (27/12/2026) — cartes : les échos sont mesurés, le décodeur est réglé sur les petits chiffres
+
+Demande de F4NMK : « revois complètement les AGC et les mesures de correction, car le résultat n'est pas très bon. Quelque chose doit nous échapper. » Analyse de ses 54 cartes du 25 au 27/12 et essais au banc HF.
+
+- **Ce qui échappait : les échos de propagation** (`dsp/echo.py`). Sur DDK3 en milieu de journée, l'onde arrive par plusieurs trajets décalés de 1 à 2 ms : les traits tremblent d'une ligne à l'autre et les chiffres se brouillent, alors que le signal est fort et le fond blanc. Le S/N, le S-mètre et l'AGC ne le voient pas. Le 27/12 à 11:11, sur une même carte, tremblement de 1,9 à 2,4 px sur DDK3, puis 0,7 à 0,9 après le passage sur DDK6. Au banc, un écho de 1 ms à 30 dB de S/N abîme bien plus la finesse (0,59) qu'un signal faible sans écho (0,92 à 12 dB).
+- **Relève sur échos** : traits dédoublés pendant 2 min → essai de 24 s sur une fréquence plus haute du DWD, gardée si le tremblement baisse d'au moins 20 %. Le tracé continue. Le tremblement est aussi retenu 1 h 30 par fréquence et compte dans le choix avant chaque carte. Il est écrit au journal et dans la fiche (`tremblement_px`).
+- **Décodeur** : la boucle à verrouillage de phase s'enclenchait sous 16 dB, donc sur presque toutes les cartes. Elle avait été jugée sur l'image brute ; or son bruit en tirets résiste à la restauration. Elle ne sert plus que sous 3 dB. Finesse de la carte restaurée, avant → après : 10 dB 0,90 → 0,96 ; 4 dB 0,83 → 0,91 ; fading moyen 14 dB 0,55 → 0,62 ; fading fort 0,40 → 0,52. Filtre plus large dès 13 dB (19 auparavant). Le gain porte sur les petits textes : sur une carte d'isobares sans texte à 6 dB, il est nul (0,956 → 0,958).
+- **Seconde passe** : reste archivée, avec l'ancien décodage, pour comparer les deux sur la même carte. Elle ne sert de base à la fusion qu'au bord du bruit.
+- **Retour de Northwood vers le DWD** : 4 min avant la carte au lieu de 2, pour que la comparaison des fréquences ait lieu. Le 27/12 à 12:34, une seule écoute de 5 s avait écarté DDK6.
+- **Cartouche faux** : la seconde passe inscrivait la fréquence écoutée au moment où elle finissait. La carte de 11:01 reçue sur DDK6 portait « DDH3 · 3855.0 kHz ».
+- **Audio des 6 dernières cartes gardé** (dossier « audio » du jour, 11 kHz, environ 13 Mo pour 10 min), pour redécoder de vraies réceptions.
+- **Essayé et écarté** : égaliseur à module constant pour annuler les échos par calcul ; il fait pire (0,61 → 0,45 pour 1 ms).
+- **Limites** : le tremblement est mesuré sur de vraies cartes ; les gains du décodeur et la relève sur échos ne sont vérifiés qu'au banc et sur poste simulé.
+- Autotest : test_v2410.
+
 # Version 2.40.1 (27/12/2026) — bulletin abîmé : la station cherche une meilleure fréquence
 
 D'après le journal de F4NMK du 27/12, 08:45 à 11:24 UTC. À 10:18, bulletin Méditerranée pris sur DDH7 (7 646 kHz) après un seul relevé « net » du spectre (+16) : reçu à 43 %, texte haché pendant dix minutes. DDK9 (10 100,8 kHz), qui diffuse le même texte, était hors du spectre affiché ; mesurée à 100 % à 10:28.

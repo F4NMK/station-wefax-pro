@@ -56,8 +56,17 @@ RELIEF_MUTE_DB = 3.0  # 2.36.0 — sœur muette : toutes ses mesures sous ce SNR
 RELIEF_MUTE_SAMPLES = 3  # … sur 3 mesures (≈ 5 s) : essai abandonné sans attendre la fin
 RELIEF_MUTE_MEMORY_S = 600.0  # une sœur mesurée muette n'est pas réessayée pendant 10 min
 RELIEF_FADE_MAX_PER_CHART = 2  # … et deux par carte (2.34.0 : le tracé n'est pas coupé, l'essai ne coûte rien)
+from wefax_station.dsp.echo import tremble
 from wefax_station.dsp.wefax_signature import wefax_signature
 from wefax_station.hybrid.stability import MIN_GAIN_DRAWING, SILENT, estimate, useful_share
+
+# 2.41.0 — relève sur échos : signal fort mais traits dédoublés (dsp/echo.py). Plus la fréquence est basse sous la MUF, plus
+# les trajets sont nombreux : on n'essaie qu'une fréquence plus haute.
+RELIEF_ECHO_PX = 1.3
+RELIEF_ECHO_LINES = 240  # 2 min
+RELIEF_ECHO_PROBE_S = 24.0
+RELIEF_ECHO_GAIN = 0.8  # la sœur est gardée si le tremblement tombe à 80 % ou moins
+RELIEF_ECHO_MIN_DB = 8.0
 
 
 class ScannerMixin:
@@ -601,7 +610,7 @@ class ScannerMixin:
             return None
         vals = np.array([v for _t, v in hist])
         if not (np.median(vals) < RELIEF_BAD_MEDIAN_DB and np.percentile(vals, 80) < RELIEF_BAD_P80_DB):
-            return self._fading_relief(now, st, fhist)
+            return self._fading_relief(now, st, fhist) or self._echo_relief(now, st, fhist)
         if getattr(self, "_relief_count", 0) >= RELIEF_MAX_PER_CHART:
             return None
         if now - getattr(self, "_relief_last", -1e9) < RELIEF_COOLDOWN_S:
@@ -670,6 +679,65 @@ class ScannerMixin:
         fhist.clear()
         return sister["id"]
 
+    def _echo_relief(self, now, st, fhist):
+        """2.41.0 — traits dédoublés par les échos depuis 2 min : essai d'une fréquence plus haute (même carte au même
+        instant), gardée si les traits y sont plus nets. Le tracé continue."""
+        line = int(self.rx_current_line)
+        since = max(int(getattr(self, "_echo_from_line", 0)) if getattr(self, "_echo_gen", None) == self._relief_gen else 0, 60)
+        if line - since < RELIEF_ECHO_LINES or now - getattr(self, "_echo_last_check", -1e9) < 20.0:
+            return None
+        self._echo_last_check = now
+        px, n = tremble(self.raw_wefax_img[line - RELIEF_ECHO_LINES : line])
+        arb = getattr(self, "hybrid_arbiter", None)
+        if px is None or n < 150:
+            return None
+        if arb is not None:
+            arb.note_echo(st["id"], px)
+        if px < RELIEF_ECHO_PX or self._relief_fade_count >= RELIEF_FADE_MAX_PER_CHART or self._relief_count >= RELIEF_MAX_PER_CHART:
+            return None
+        if now - getattr(self, "_relief_last", -1e9) < RELIEF_COOLDOWN_S:
+            return None
+        cands = [s for s in self._relief_candidates(st) if s["freq"] > st["freq"]]
+        if not cands:
+            return None
+        sister = cands[0]
+        self._relief_last = self._relief_fade_last = now
+        self._relief_count += 1
+        self._relief_fade_count += 1
+        self._relief_probe = {"t0": now, "origin": st, "sister": sister, "baseline": 0.0, "samples": [], "qsy_done": False,
+                              "kind": "echo", "baseline_px": px, "dur": RELIEF_ECHO_PROBE_S}
+        self.log_event(
+            f"👥 Échos sur {st['id']} (L.{line}) : traits dédoublés (tremblement {px:.1f} px) malgré un signal suffisant → "
+            f"essai de {sister['id']} ({sister['freq']:.1f} kHz) pendant {RELIEF_ECHO_PROBE_S:.0f} s, même carte au même "
+            "instant ; le tracé continue."
+        )
+        self._relief_qsy(sister, self._relief_probe)
+        fhist.clear()
+        return sister["id"]
+
+    def _echo_decide(self, probe, vals):
+        sister, origin, base = probe["sister"], probe["origin"], float(probe["baseline_px"])
+        line = int(self.rx_current_line)
+        got = float(np.median(vals))
+        low = float(np.mean(np.asarray(vals) < RELIEF_FADE_LOW_DB))
+        px, n = tremble(self.raw_wefax_img[max(0, line - int(2 * (RELIEF_ECHO_PROBE_S - 2.0))) : line])
+        strong = got >= RELIEF_ECHO_MIN_DB and low <= RELIEF_FADE_FRACTION
+        arb = getattr(self, "hybrid_arbiter", None)
+        seen = f"tremblement {px:.1f} px contre {base:.1f}" if px is not None else "trop peu de traits pour juger"
+        self._echo_gen, self._echo_from_line = self._relief_gen, line
+        if strong and px is not None and px <= RELIEF_ECHO_GAIN * base:
+            if arb is not None:
+                arb.wefax_return_freq_khz, arb.wefax_return_station = float(sister["freq"]), sister["id"]
+                arb.note_echo(sister["id"], px)
+            self.log_event(f"👥 Relève sur échos réussie : {sister['id']} {seen}, SNR médian {got:+.1f} dB — la carte continue "
+                           f"sur {sister['id']} ({sister['freq']:.1f} kHz).")
+            return True
+        self.__dict__.setdefault("_relief_failed", set()).add(sister["id"])
+        self.log_event(f"👥 Relève sur échos sans gain : {sister['id']} {seen}, SNR médian {got:+.1f} dB, {low * 100:.0f} % de "
+                       f"creux — retour sur {origin['id']} ({origin['freq']:.1f} kHz).")
+        self._relief_qsy(origin, None)
+        return False
+
     def _relief_qsy(self, station, probe):
         """QSY sans couper la réception (pas de « connexion occupée » : l'audio continue d'arriver, la cadence des
         lignes est conservée), sur un fil de travail ; le poste est relu par le chien de garde habituel."""
@@ -710,6 +778,8 @@ class ScannerMixin:
             )
             self._relief_qsy(origin, None)
             return False
+        if probe.get("kind") == "echo":
+            return self._echo_decide(probe, vals)
         if probe.get("kind") == "fading":
             low = float(np.mean(np.asarray(vals) < RELIEF_FADE_LOW_DB))
             base_low = float(probe.get("baseline_low", 1.0))

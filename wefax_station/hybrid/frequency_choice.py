@@ -387,9 +387,22 @@ class FrequencyChoiceMixin:
         self.run_prechart(ids, slot, rounds=1, window_s=45.0)
         return True
 
+    ECHO_MEMORY_S = 5400.0
+
+    def note_echo(self, sid, px, now=None):
+        """2.41.0 — tremblement des traits mesuré sur la carte en cours (dsp/echo.py), retenu 1 h 30 par fréquence."""
+        now = time.monotonic() if now is None else float(now)
+        self.__dict__.setdefault("_echo_book", {})[sid] = (now, float(px))
+
+    def echo_px(self, sid, now=None):
+        now = time.monotonic() if now is None else float(now)
+        t, px = self.__dict__.get("_echo_book", {}).get(sid, (-1e9, None))
+        return px if now - t <= self.ECHO_MEMORY_S else None
+
     def pick_steadiest(self, ids, origin, now=None, window_s=180.0):
         """(station retenue, {id: part utile estimée}) d'après les mesures récentes. On ne quitte `origin` que pour
         4 points de mieux, et jamais vers une fréquence où rien n'est exploitable."""
+        from wefax_station.dsp.echo import penalty
         from wefax_station.hybrid.stability import MIN_GAIN, SILENT, useful_share
 
         now = time.monotonic() if now is None else float(now)
@@ -401,6 +414,8 @@ class FrequencyChoiceMixin:
             est[sid] = self.stability.estimate(sid, now)[0]
             if useful_share([v for _t, v in rec]) < SILENT:
                 est[sid] = min(est[sid], SILENT)
+            else:  # 2.41.0 — échos mesurés sur les dernières cartes : signal fort mais petits chiffres illisibles
+                est[sid] = max(SILENT, est[sid] - penalty(self.echo_px(sid, now)))
         if not est:
             return origin, est
         best = max(est, key=est.get)

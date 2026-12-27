@@ -1399,6 +1399,7 @@ class ReceptionMixin:
                     "weather_confidence": None,
                     "pixels_fiables_pct": reliable_pixels_pct(confidence),
                     **self._readability_meta(raw, reliable_pixels_pct(confidence)),
+                    "tremblement_px": self._chart_tremble(raw),  # 2.41.0 — échos de propagation
                     "ioc": getattr(self, "rx_detected_ioc", 576),
                     "horloge_audio_ppm": round(float(self.dsp.clock_ppm), 2),
                     "afc_hz": round(float(getattr(self.dsp.stream, "afc_hz", 0.0)), 1),
@@ -1416,6 +1417,7 @@ class ReceptionMixin:
                 self.last_saved_path = files[-1]
                 self.current_metadata_path = Path(str(stem) + ".json")
                 self.log_event("SAUVEGARDE VERIFIEE : " + str(files[-1]))
+                self._keep_chart_audio(stem)
                 self._launch_second_pass(stem, raw, slope, meta, stamp, trigger_reason, confidence=confidence)
                 if compact_path:
                     self.log_event(
@@ -1431,6 +1433,49 @@ class ReceptionMixin:
             self.notify_error("Sauvegarde", str(exc) + "\nCarte conservée en mémoire : Exporter PNG.")
         self._set_wefax_protocol_stage("FIN")
         self.refresh_image_view()
+
+    # ----------------------------------------------- échos et audio gardé (2.41.0)
+    def _chart_tremble(self, raw):
+        from wefax_station.dsp.echo import tremble
+
+        px, n = tremble(raw)
+        if px is None:
+            return None
+        word = "nets" if px < 0.8 else "un peu dédoublés" if px < 1.3 else "dédoublés : échos de propagation"
+        self.log_event(f"👥 Traits de la carte {word} (tremblement {px:.1f} px, {n} mesures ; 0,5 = net, 1,3 et plus = "
+                       "petits chiffres illisibles).")
+        return round(px, 2)
+
+    KEPT_AUDIO = 6  # dernières cartes dont l'audio est gardé (11 kHz, 13 Mo pour 10 min) : redécodage et mise au point
+
+    def _keep_chart_audio(self, stem):
+        """Audio de la carte en WAV dans « audio » du jour ; seules les KEPT_AUDIO dernières sont gardées."""
+        if getattr(self, "replay_active", False):
+            return None
+        try:
+            sheet = self._sheet_obj()
+            audio = sheet.chart_audio()
+            if audio is None or not sheet.audio_fs or len(audio) < self.SECOND_PASS_MIN_LINES:
+                return None
+            day = next((p.parent for p in Path(stem).parents if p.name == "cartes"), None)
+            if day is None:
+                return None
+            import wave
+
+            folder = day / "audio"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / (Path(stem).name + "_audio.wav")
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(int(round(float(sheet.audio_fs))))
+                w.writeframes(np.concatenate([np.asarray(a, np.int16) for a in audio]).tobytes())
+            for old in sorted(day.parent.glob("*/audio/*_audio.wav"), key=lambda p: p.name)[: -self.KEPT_AUDIO]:
+                old.unlink()
+            return path
+        except Exception as exc:
+            self.log_event("Audio de la carte non gardé : " + repr(exc))
+            return None
 
     # ----------------------------------------------- seconde passe (2.25.0)
     SECOND_PASS_MIN_LINES = 200
@@ -1501,6 +1546,8 @@ class ReceptionMixin:
         threading.Thread(target=work, name="seconde_passe", daemon=True).start()
 
     def _second_pass_done(self, stem, res, meta, stamp, reason):
+        from wefax_station.dsp.second_pass import CLICKS_PREFER_PCT
+
         try:
             b = res["bilan"]
             if not b.get("retenue", True):
@@ -1511,7 +1558,7 @@ class ReceptionMixin:
                 self._launch_fusion(str(stem))
                 return
             body = res["corps"]
-            signed = self.signed_chart(body, stamp, reason)
+            signed = self.signed_chart(body, stamp, reason, meta)
             stem2 = Path(str(stem) + "_2e_passe")
             meta2 = dict(meta or {})
             meta2.update(
@@ -1535,7 +1582,7 @@ class ReceptionMixin:
                 + f". Carte : {files[-1].name} (historique)."
             )
             pend = (getattr(self, "_pending_fusions", None) or {}).get(str(stem))
-            if pend is not None:
+            if pend is not None and float(b.get("clics_pct", 0.0)) >= CLICKS_PREFER_PCT:
                 pend["decodee"], pend["confiance"] = res["decodee"], res["confiance"]
                 pend["seconde_passe"] = True
         except Exception as exc:
@@ -1659,7 +1706,7 @@ class ReceptionMixin:
 
     def _fusion_done(self, job, img, conf, body, used, base=None, where=None):
         try:
-            signed = self.signed_chart(body, job["stamp"], job["reason"])
+            signed = self.signed_chart(body, job["stamp"], job["reason"], job["meta"])
             stem0 = Path(str(job["stem"]))
             stem2 = (Path(where) if where else stem0.parent) / (stem0.name + "_fusion")
             meta2 = dict(job["meta"] or {})

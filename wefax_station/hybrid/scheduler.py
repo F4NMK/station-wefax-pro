@@ -499,6 +499,10 @@ class ReceptionScheduler:
     LATE_BULLETIN_S = 300  # 2.9.7 : bulletin commencé depuis plus de 5 min = bulletin déjà bien entamé
     ANALYSE_GUARD_S = 180  # pas de départ en RTTY dans les 3 min qui précèdent une analyse de surface
     RECHECK_AFTER_START_S = 300  # 2.11.0 : 5 min (le 23/11, contrôle à 16:38:01, 2 min après l'analyse de 16:36 : carte prise sans son haut) ; 2.9.1 : ni contrôle des fréquences dans les 2 min qui suivent l'heure d'une carte
+    # 2.41.0 — quand rien n'est en cours, retour 4 min 15 avant : la comparaison des fréquences (3 passages, 1 min) a le
+    # temps de se faire. Le 27/12, arrivée à 12:34:13 pour la carte de 12:36 : une seule écoute de 5 s, DDK6 dans un creux,
+    # et la carte prise sur DDK3 était illisible
+    FAMILY_RETURN_LEAD_S = 255
     FAMILY_LEAD_S = 120  # 2.9.1 : retour sur la famille de référence 2 min avant l'heure de sa carte
     FAMILY_LATE_S = 60
 
@@ -655,7 +659,9 @@ class ReceptionScheduler:
             ):
                 from wefax_station.core.schedules import chart_short_label, chart_slots_around
 
-                soon = chart_slots_around(st.pref_slots, st.now, before_s=self.FAMILY_LEAD_S, after_s=self.FAMILY_LATE_S)
+                soon = chart_slots_around(
+                    st.pref_slots, st.now, before_s=self.FAMILY_RETURN_LEAD_S, after_s=self.FAMILY_LATE_S
+                )
                 if soon:
                     t, code, desc = soon[0]
                     return Decision(
