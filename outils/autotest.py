@@ -749,6 +749,39 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2412(app, root):
+    print("2.41.2 — surveillance de blocage sans risque de plantage")
+    import io
+    import subprocess
+
+    from wefax_station.core.freeze_watch import FreezeWatch
+
+    out = io.StringIO()
+    w = FreezeWatch(0.2)
+    w.beat(out)
+    time.sleep(0.7)  # fil principal sans battement : blocage
+    n = w.dumps
+    w.beat(out)
+    w.stop()
+    text = out.getvalue()
+    check("Blocage : piles des fils écrites, avec l'endroit du blocage", n >= 2 and "test_v2412" in text and "MainThread" in text,
+          f"{n} relevés")
+    check("L'application n'emploie plus la surveillance de faulthandler (plantage du 27/12)",
+          isinstance(app._freeze_fh, FreezeWatch) and not any(
+              "dump_traceback_later(" in p.read_text(encoding="utf-8") for p in (ROOT / "wefax_station").rglob("*.py")))
+    prog = ("import sys, threading, time, io; sys.path.insert(0, '.')\n"
+            "from wefax_station.core.freeze_watch import FreezeWatch\n"
+            "def g(i): return i * i\n"
+            "def busy():\n    while True: sum(g(i) for i in range(200))\n"
+            "[threading.Thread(target=busy, daemon=True).start() for _ in range(2)]\n"
+            "w = FreezeWatch(0.004); w.beat(io.StringIO()); t = time.time()\n"
+            "while time.time() - t < 8: sum(g(i) for i in range(500)); w.beat(io.StringIO()) if w.dumps % 50 == 49 else None\n"
+            "sys.stdout.write(str(w.dumps)); sys.stdout.flush(); import os; os._exit(0)")
+    res = subprocess.run([sys.executable, "-c", prog], cwd=str(ROOT), capture_output=True, text=True, timeout=60)
+    check("Relevés répétés pendant un calcul sur plusieurs fils : aucun plantage", res.returncode == 0 and int(res.stdout) > 20,
+          f"code {res.returncode}, {res.stdout} relevés")
+
+
 def test_v2410(app, root):
     print("2.41.0 — échos de propagation mesurés, fréquence plus haute essayée ; décodeur réglé sur les petits chiffres")
     import shutil
@@ -8856,6 +8889,15 @@ def test_v2310(app, root):
 
 
 def main():
+    # 2.41.2 — un plantage natif laisse la pile de tous les fils, et chaque ligne sort aussitôt (contrôle GitHub du 27/12 :
+    # « Segmentation fault » sans aucune trace, les 8 derniers ko de texte perdus)
+    import faulthandler
+
+    faulthandler.enable(all_threads=True)
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except AttributeError:
+        pass
     print("Dossier de test temporaire :", TMP)
     root = tk.Tk()
     app = StationWefaxApp(root)
@@ -8876,6 +8918,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2412,
             test_v2410,
             test_v2401,
             test_v2400,

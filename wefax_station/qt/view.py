@@ -249,14 +249,11 @@ class QtViewMixin:
         def guard():
             time.sleep(self.EXIT_GUARD_S if delay_s is None else delay_s)
             try:
-                import faulthandler
-
+                from wefax_station.core.freeze_watch import format_stacks
                 from wefax_station.launcher import _diagnostic_dir
 
                 with open(_diagnostic_dir() / "fermeture_bloquee.txt", "w", encoding="utf-8") as f:
-                    f.write(f"Fermeture bloquée ({reason}), sortie forcée, code {code}\n")
-                    f.flush()
-                    faulthandler.dump_traceback(file=f, all_threads=True)
+                    f.write(f"Fermeture bloquée ({reason}), sortie forcée, code {code}\n{format_stacks()}\n")
                 marker = getattr(self, "_session_marker", None)
                 if marker is not None:
                     marker.closed(reason)

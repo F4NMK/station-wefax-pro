@@ -1,3 +1,9 @@
+# Version 2.41.2 (27/12/2026) — un plantage possible du programme supprimé
+
+- **Cause** : la surveillance de blocage (2.14.7) relevait l'état de tous les fils par `faulthandler.dump_traceback_later`, sans tenir le verrou de Python. Quand l'interface restait occupée plus de 30 s pendant que d'autres fils travaillaient, ce relevé pouvait faire planter tout le programme. Le contrôle GitHub de la 2.41.1 s'est arrêté ainsi. Reproduit isolément : 3 plantages sur 3 avec, 0 sur 2 sans.
+- **Remplacée** par `core/freeze_watch.py`, qui lit les mêmes piles en tenant le verrou. Même fichier `blocages_interface.txt`.
+- Autotest : pile de tous les fils écrite en cas de plantage, texte affiché ligne par ligne ; test_v2412.
+
 # Version 2.41.1 (27/12/2026) — mise à jour : la station redémarre toujours
 
 - **Redémarrage bloqué** : le 27/12, mise à jour appliquée à 14:07 UTC, station arrêtée jusqu'à 15:41. Trois redémarrages sur huit étaient dans ce cas depuis le 25/12 (écarts de 9, 18 et 94 min, au lieu de 4 s). Le journal s'arrête juste avant la fermeture de l'audio et du port série ; la cause exacte n'est pas établie. Si le programme n'est pas sorti après 20 s, il est maintenant arrêté et le gardien le relance. L'état du blocage est écrit dans `configuration/demarrage/fermeture_bloquee.txt`.

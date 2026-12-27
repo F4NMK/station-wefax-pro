@@ -76,6 +76,7 @@ l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`
 | --- | --- |
 | `core/self_update.py` | mise à jour par Git après la carte en cours, relance par le gardien (code 75) |
 | `core/errors.py` | erreurs avalées comptées par endroit (Diagnostics, journal technique) |
+| `core/freeze_watch.py` | piles des fils et surveillance de blocage de l'interface (2.41.2) |
 | `core/readability.py` | indice de lisibilité (points isolés, fond grisé), étalonnage sur l'avis de l'opérateur |
 | `core/winlink_attach.py` | carte réduite en PNG 1 bit sous 30 ko (HF) ou 12 ko (VHF) |
 | `propagation/calibration.py` | prévision de propagation étalonnée sur le bilan des cartes reçues |

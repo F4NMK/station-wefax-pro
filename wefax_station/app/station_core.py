@@ -308,18 +308,14 @@ class StationCoreMixin:
     def _freeze_watch_start(self):
         """2.14.7 — Enregistreur de gel de l'interface (gel du 28/11 à 20:36 UTC, aucun message d'erreur).
 
-        Toutes les 5 s, la boucle de l'interface réarme une minuterie de faulthandler (module standard,
-        écrit en C) : si l'interface ne répond plus pendant 30 s, la pile de TOUS les fils d'exécution est
+        Toutes les 5 s, la boucle de l'interface signale sa présence (core/freeze_watch.py, 2.41.2) : si l'interface ne répond plus pendant 30 s, la pile de TOUS les fils d'exécution est
         écrite dans journaux/blocages_interface.txt (dossier du jour), puis toutes les 30 s tant que le
-        blocage dure. Cela fonctionne même si le blocage tient le verrou de Python. Une ligne « vivant » est
+        blocage dure. Une ligne « vivant » est
         écrite toutes les 10 min pour dater un blocage. Aucun effet sur la réception.
         """
-        try:
-            import faulthandler
+        from wefax_station.core.freeze_watch import FreezeWatch
 
-            self._freeze_fh = faulthandler
-        except Exception:
-            return
+        self._freeze_fh = FreezeWatch(self.FREEZE_DUMP_S)
         self._freeze_file = None
         self._freeze_path = None
         self._freeze_last_stamp = 0.0
@@ -504,7 +500,6 @@ class StationCoreMixin:
         if getattr(self, "_freeze_fh", None) is None:
             return
         try:
-            self._freeze_fh.cancel_dump_traceback_later()
             f = self._freeze_target()
             now = time.time()
             last = getattr(self, "_freeze_last_beat", None)
@@ -522,7 +517,7 @@ class StationCoreMixin:
                 f.write(f"vivant {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
                         + (f" | {health}" if health else "") + "\n")
                 f.flush()
-            self._freeze_fh.dump_traceback_later(self.FREEZE_DUMP_S, repeat=True, file=f, exit=False)
+            self._freeze_fh.beat(f)
         except Exception as _exc:
             note_swallowed("app.station_core:521", _exc)
         self.call_later(self.FREEZE_BEAT_MS, self._freeze_heartbeat)
@@ -849,7 +844,7 @@ class StationCoreMixin:
                 self.log_event("Fermeture audio : " + repr(exc))
         self.radio.disconnect()
         try:
-            self._freeze_fh.cancel_dump_traceback_later()
+            self._freeze_fh.stop()
         except Exception as _exc:
             note_swallowed("app.station_core:834", _exc)
         marker = getattr(self, "_session_marker", None)
