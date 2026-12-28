@@ -12,6 +12,10 @@ et des valeurs avec leur incertitude (vent, température, ciel) à 3, 6 et 12 h.
 Vérifié sur 2023-2024, années jamais vues à l'apprentissage, et dans 7 villes jamais vues (modèle d'essai) : les
 probabilités annoncées sont celles constatées à 1 ou 3 points près (outils/ia_meteo/LISEZ-MOI.md).
 
+2.47.0 — hors de France, un second réseau de même forme (WorldModel, assets/ia_meteo_monde.npz) prend le relais : il a
+appris aussi l'outre-mer, dont l'océan Indien et les tropiques, et sait travailler SANS connaître le climat du lieu.
+En France, rien ne change : le premier réseau reste le meilleur.
+
 Le module ne connaît ni l'interface ni les fichiers de l'application : voir weather/local_forecast.py.
 """
 
@@ -21,6 +25,8 @@ from pathlib import Path
 import numpy as np
 
 ASSET = Path(__file__).resolve().parents[1] / "assets" / "ia_meteo.npz"
+WORLD_ASSET = ASSET.with_name("ia_meteo_monde.npz")
+WORLD_MAX_LAT = 60.0  # au-delà, rien d'appris
 HOURS = (3, 6, 12)
 FAR_KM = 120.0  # au-delà : climat peu représentatif, dit à l'écran
 MAX_KM = 300.0  # au-delà : hors du domaine appris, pas de prévision
@@ -85,6 +91,12 @@ class LocalModel:
         self._prior = [self.names.index("c_" + t) for t in self.targets]
         self._time = [self.names.index(n) for n in ("sin1", "cos1", "cz0", "cz6")]
 
+    @classmethod
+    def for_place(cls, lat, lon):
+        """Réseau à employer pour un lieu : celui de la France jusqu'à 300 km de ses stations, sinon celui du monde."""
+        home = LocalModel.shared()
+        return home if home.domain(lat, lon)[0] != "hors" else WorldModel.shared()
+
     # ------------------------------------------------------------------ lieu et climat
     def neighbours(self, lat, lon, alt=None, k=4):
         """Stations de référence : [(indice, distance km, poids)]."""
@@ -117,6 +129,9 @@ class LocalModel:
 
         return value
 
+    def _season_shift(self, lat):
+        return 0.0
+
     # ------------------------------------------------------------------ entrées
     def features(self, inputs, when, lat, lon, alt=None):
         """(ligne d'entrées, présence des groupes, climat). `when` : datetime UTC ; `inputs` : voir le détail ci-dessous.
@@ -140,7 +155,8 @@ class LocalModel:
             return v
 
         hour = when.hour + when.minute / 60.0
-        doy = when.timetuple().tm_yday - 1 + hour / 24.0
+        doy = when.timetuple().tm_yday - 1 + hour / 24.0 + self._season_shift(lat)
+        lat = abs(lat)
         a = 2 * math.pi * doy / 365.25
         for n, v in (("sin1", math.sin(a)), ("cos1", math.cos(a)), ("sin2", math.sin(2 * a)), ("cos2", math.cos(2 * a))):
             put(n, v)
@@ -263,7 +279,7 @@ class LocalModel:
         out["wind"], out["temp"], out["sky"] = {}, {}, {}
         for j, q in enumerate(HOURS):
             lo, mid, hi = (max(0.0, float(h[k][0, j]) + dw) for k in ("w_lo", "w_mid", "w_hi"))
-            u, v = float(h["uv"][0, j]), float(h["uv"][0, j + 3])
+            u, v = float(h["uv"][0, j]), float(h["uv"][0, j + 3]) * (-1.0 if self._season_shift(lat) else 1.0)
             steady = math.hypot(u, v) >= 0.35 * mid * mid and mid * mid >= 1.6
             out["wind"][q] = {"ms": mid * mid, "lo": lo * lo, "hi": hi * hi, "bft": bft_of(mid * mid),
                               "deg": (math.degrees(math.atan2(-u, -v)) % 360.0) if steady else None,
@@ -336,3 +352,69 @@ class LocalModel:
         p = _sig(self._heads(np.repeat(x[None], len(M), 0), M)["logit"][:, j])
         out = [(self.groups[g], 100.0 * float(p[0] - p[r + 1])) for r, g in enumerate(known)]
         return sorted(out, key=lambda v: -abs(v[1]))
+
+
+class WorldModel(LocalModel):
+    """Réseau pour les lieux hors de France (2.47.0) : climat du lieu inconnu, remplacé par un climat moyen selon la
+    latitude, la saison et l'heure solaire. Le réseau sait que ce climat est approximatif (entrée « clim_inconnu ») et
+    s'appuie sur les observations ; la mémoire du lieu (LocalMemory) apprend ensuite le reste.
+
+    Hémisphère sud : saison décalée de six mois, nord et sud échangés pour le vent et la pression. Autour d'une dépression
+    l'air tourne dans l'autre sens : vue dans un miroir, la situation est celle que le réseau connaît."""
+
+    _shared = None
+
+    def __init__(self, path=WORLD_ASSET):
+        super().__init__(path)
+        with np.load(path, allow_pickle=False) as z:
+            self.basis = z["base"].astype(np.float64)  # [grandeur, coefficients]
+            self.is_p = z["base_proba"].astype(bool)
+
+    @classmethod
+    def shared(cls):
+        if cls.__dict__.get("_shared") is None:
+            cls._shared = cls()
+        return cls._shared
+
+    def _season_shift(self, lat):
+        return 182.62 if lat < 0 else 0.0
+
+    def domain(self, lat, lon):
+        return ("monde" if abs(lat) <= WORLD_MAX_LAT else "hors"), "", 0.0
+
+    @staticmethod
+    def _phi(la, mo, hs):
+        """Base du climat moyen (même ordre qu'à l'apprentissage, outils/ia_meteo/donnees_monde.py)."""
+        z, a, b = la / 45.0, 2 * math.pi * (mo + 0.5) / 12, 2 * math.pi * hs / 24
+        f = [1.0, z, z * z]
+        for k in (math.sin(a), math.cos(a)):
+            f += [k, k * z, k * z * z]
+        for k in (math.sin(b), math.cos(b), math.sin(2 * b), math.cos(2 * b)):
+            f += [k, k * z]
+        return np.array(f + [math.cos(b) * math.cos(a) * z, math.cos(b) * math.sin(a) * z])
+
+    def climate(self, lat, lon, when, alt=None):
+        la = abs(lat)
+        doy = (when.timetuple().tm_yday - 1 + self._season_shift(lat)) % 365.25
+        mo = min(int(doy / 30.4375), 11) if lat < 0 else when.month - 1
+        h = when.hour + when.minute / 60.0
+
+        def value(name, shift=0):
+            i = self.clim_i[name]
+            y = float(self.basis[i] @ self._phi(la, mo, (h + shift + lon / 15.0) % 24.0))
+            if name == "T" and alt is not None:
+                y -= 0.0065 * max(0.0, float(alt) - 50.0)  # l'air se refroidit en montant ; stations apprises près de la mer
+            return float(_sig(y)) if self.is_p[i] else max(y, 0.1) if name == "ff" else min(1.0, max(0.0, y)) if name == "n" else y
+
+        return value
+
+    def features(self, inputs, when, lat, lon, alt=None):
+        if lat < 0:
+            inputs = dict(inputs)
+            if inputs.get("vent") is not None and inputs["vent"][1] is not None:
+                inputs["vent"] = (inputs["vent"][0], (180.0 - float(inputs["vent"][1])) % 360.0)
+            if inputs.get("gradient") is not None:
+                inputs["gradient"] = (inputs["gradient"][0], -inputs["gradient"][1])
+        x, m, c = super().features(inputs, when, lat, lon, alt)
+        x[self.names.index("clim_inconnu")] = 1.0
+        return x, m, c

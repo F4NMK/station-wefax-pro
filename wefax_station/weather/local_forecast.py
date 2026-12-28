@@ -30,6 +30,12 @@ CHART_FRESH_H = 9.0  # lecture d'une carte (dépression, isobares)
 SYNOP_KM, SYNOP_H = 50.0, 2.0
 GRADIENT_KM = 600.0
 
+# 2.47.0 — hors de France : part de la fiabilité annoncée réellement constatée (vent, température), sur des lieux jamais
+# appris ; la réussite constatée sur place prend ensuite le relais (LocalMemory.blend)
+WORLD_TRUST = (0.8, 0.75)
+WORLD_NOTE = ("Hors de France : climat du lieu inconnu au départ. Répondez chaque jour aux questions ; la station compare "
+              "ses prévisions à vos réponses et se corrige pour votre secteur.")
+
 UNKNOWN = "Je ne sais pas"
 BFT_CHOICES = (
     "0 — calme, la fumée monte droit", "1 — la fumée dérive à peine", "2 — on sent le vent sur le visage",
@@ -242,11 +248,17 @@ class LocalMemory:
     SLOT_H = 3
     PRIOR = 10.0  # « contrôles fictifs » : une correction ne prend du poids qu'après une dizaine de vrais contrôles
     MAX_LOGIT, MAX_WIND, MAX_TEMP = 1.5, 1.2, 3.0
+    # 2.47.0 — hors de France le climat du lieu n'est pas connu d'avance : la mémoire l'apprend, avec des bornes plus larges
+    # et sans jamais se figer (l'écart change avec la saison)
+    WIDE_WIND, WIDE_TEMP, WIDE_N = 2.0, 8.0, 40.0
+    BY_PLACE = ("logit", "wind", "temp", "score", "altitude_m")
+    MAX_PLACES = 8
 
     def __init__(self, path=None):
         self.path = Path(path) if path else None
+        self.wide = False
         self.d = {"version": 1, "answers": [], "forecasts": [], "logit": {}, "wind": [0.0, 0.0], "temp": [0.0, 0.0],
-                  "score": {}, "place": None, "altitude_m": None}
+                  "score": {}, "place": None, "altitude_m": None, "elsewhere": []}
         if self.path and self.path.is_file():
             try:
                 got = json.loads(self.path.read_text(encoding="utf-8"))
@@ -285,11 +297,19 @@ class LocalMemory:
         return datetime.fromisoformat(s)
 
     def set_place(self, lat, lon):
-        """Changement de lieu (plus de 30 km) : les corrections apprises ailleurs ne valent plus rien, on repart de zéro."""
+        """Changement de lieu (plus de 30 km) : les corrections apprises ailleurs ne valent plus rien ici. 2.47.0 — elles
+        sont mises de côté et retrouvées au retour : un opérateur peut suivre plusieurs secteurs."""
         old = self.d.get("place")
         if old and distance_km(tuple(old), (lat, lon)) > 30:
-            self.d.update(logit={}, wind=[0.0, 0.0], temp=[0.0, 0.0], score={}, forecasts=[], answers=[])
+            aside = [r for r in self.d.get("elsewhere") or [] if isinstance(r, dict) and isinstance(r.get("place"), list)]
+            keep = {k: self.d[k] for k in self.BY_PLACE}
+            aside = [r for r in aside if distance_km(tuple(r["place"]), tuple(old)) > 30] + [{"place": old, **keep}]
+            back = next((r for r in aside if distance_km(tuple(r["place"]), (lat, lon)) <= 30), None)
+            fresh = {"logit": {}, "wind": [0.0, 0.0], "temp": [0.0, 0.0], "score": {}, "altitude_m": None}
+            self.d.update({k: (back or {}).get(k, v) for k, v in fresh.items()}, forecasts=[], answers=[],
+                          elsewhere=[r for r in aside if r is not back][-self.MAX_PLACES:])
         self.d["place"] = [round(lat, 3), round(lon, 3)]
+        self.wide = LocalModel.for_place(lat, lon).domain(lat, lon)[0] == "monde"
 
     # ---- réponses
     def add_answer(self, key, value, now, inputs=None):
@@ -341,6 +361,9 @@ class LocalMemory:
     def _learn_shift(self, name, err, limit):
         b, n = self.d[name]
         n += 1
+        if self.wide:
+            n = min(n, self.WIDE_N)
+            limit = self.WIDE_WIND if name == "wind" else self.WIDE_TEMP
         b += err / (n + self.PRIOR)
         self.d[name] = [round(max(-limit, min(limit, b)), 4), n]
 
@@ -435,23 +458,23 @@ def official_near(outlook, max_km=150.0):
 
 def build_forecast(now, qth, inputs, sources, memory=None, outlook=None, altitude=None, model=None, ask=True):
     """Prévision locale complète, prête à afficher (dict). {"available": False, "why": …} hors du domaine appris."""
-    model = model or LocalModel.shared()
     lat, lon = qth
+    model = model or LocalModel.for_place(lat, lon)
     dom, ref, km = model.domain(lat, lon)
     if dom == "hors":
         return {"available": False, "now": now,
-                "why": f"Le modèle a appris le temps de la France métropolitaine. Votre position est à {km:.0f} km de la "
-                       f"station de référence la plus proche ({ref}) : pas de prévision locale ici."}
+                "why": "Au-delà de 60° de latitude, le modèle n'a rien appris : pas de prévision locale ici."}
     fc = model.predict(inputs, now, lat, lon, altitude, memory.corrections() if memory else None)
     fc.update(available=True, now=now, domain=dom, reference=(ref, km), inputs=dict(inputs), sources=dict(sources))
     # lieu non représenté dans l'apprentissage : 3 points de moins sur le vent, plus loin 10 % de moins (constaté à l'essai)
     k = 0.9 if dom == "loin" else 1.0
     off = 0.03 if km > 40 else 0.0
+    kw, kt = WORLD_TRUST if dom == "monde" else (1.0, 1.0)
     rel = {}
     for a, b, key, h in WINDOW_WORDS:
         p = fc["p"][key]
-        rel[h] = {"pluie": k * max(p, 1 - p), "vent": k * max(0.0, fc["wind"][h]["p_ok"] - off),
-                  "temperature": k * fc["temp"][h]["p_ok"]}
+        rel[h] = {"pluie": k * max(p, 1 - p), "vent": k * kw * max(0.0, fc["wind"][h]["p_ok"] - off),
+                  "temperature": k * kt * fc["temp"][h]["p_ok"]}
     if memory is not None:
         rel = {h: {name: memory.blend(name, v) for name, v in row.items()} for h, row in rel.items()}
     fc["reliability"] = rel
@@ -570,6 +593,9 @@ def forecast_lines(fc, memory=None, width=78):
         L.append("  Constaté chez vous : " + memory.score_text() + ".")
     if fc["domain"] == "loin":
         L.append(f"  Station de référence la plus proche : {fc['reference'][0]}, à {fc['reference'][1]:.0f} km (fiabilité réduite).")
+    elif fc["domain"] == "monde":
+        L.append("  " + WORLD_NOTE)
     L.append("  Calcul statistique (observations Météo-France 2012-2022), PAS une prévision officielle : les bulletins et la "
-             "vigilance de Météo-France priment.")
+             + ("vigilance de Météo-France priment." if fc["domain"] != "monde" else
+                "vigilance du service météo national priment."))
     return L

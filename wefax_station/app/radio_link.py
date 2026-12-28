@@ -850,10 +850,43 @@ class RadioLinkMixin:
     PREAMP_STRONG_RAW = 160  # S9+20 dB sur l'échelle CI-V 0-241 de l'IC-705
 
     def _preamp_ceiling(self):
-        """Cran de préampli maximal : 2 au-dessus de 10 MHz ; 1 en dessous ; 0 en dessous si le signal dépasse S9+20."""
+        """Cran de préampli maximal : 2 au-dessus de 10 MHz ; 1 en dessous ; 0 en dessous si le signal dépasse S9+20.
+        2.47.0 — jamais plus que le réglage de base quand le préampli ne peut rien changer (_preamp_pointless)."""
         if float(self.radio.actual_freq_khz) >= self.PREAMP_LOW_BAND_KHZ:
-            return min(2, int(getattr(self.radio, "preamp_max", 2)))
-        return 0 if int(self.radio.s_meter_raw) >= self.PREAMP_STRONG_RAW else 1
+            cap = min(2, int(getattr(self.radio, "preamp_max", 2)))
+        else:
+            cap = 0 if int(self.radio.s_meter_raw) >= self.PREAMP_STRONG_RAW else 1
+        if self._preamp_pointless():
+            cap = min(cap, int(getattr(getattr(self, "auto_preamp", None), "base_level", 1)))
+        return cap
+
+    # 2.47.0 — un préampli n'aide que si le bruit propre du poste dépasse ce que l'antenne apporte. Dans 3 kHz, ce bruit
+    # vaut environ −119 dBm (facteur de bruit de 20 dB, préampli coupé). Un S-mètre à S5 (−97 dBm, S9 = −73 dBm pour tous
+    # les postes HF) en est 22 dB au-dessus, que ce soit du signal ou du bruit de bande : le préampli monterait les deux
+    # ensemble. Règle valable pour toute station, sans rien régler. Chez F4NMK du 25 au 28/12/2026 : S-mètre +8 à +11 dB
+    # en passant de P.AMP 0 à 1, S/N −0,3 à 0,0 dB (40 passages) ; 77 essais de montée pendant ces 4 jours, 3 gardés.
+    PREAMP_NEED_DBM = -97.0
+    PREAMP_GAIN_DB = (0.0, 10.0, 16.0)
+    PREAMP_LEVEL_WINDOW_S = 90.0
+
+    def _note_antenna_level(self, now):
+        """Niveau reçu, ramené à ce qu'il serait sans préampli : mesures des 90 dernières secondes sur cette fréquence."""
+        r = self.radio
+        key = round(float(r.actual_freq_khz), 1)
+        if self.__dict__.get("_ant_level_key") != key:
+            self._ant_level_key, self._ant_levels = key, []
+        if not getattr(r, "s_meter_valid", False) or r.actual_att:
+            return
+        level = max(0, min(2, int(r.actual_preamp)))
+        self._ant_levels = [(t, v) for t, v in self._ant_levels if now - t <= self.PREAMP_LEVEL_WINDOW_S]
+        self._ant_levels.append((now, float(getattr(r, "s_meter_dbm", -127.0)) - self.PREAMP_GAIN_DB[level]))
+
+    def _preamp_pointless(self):
+        """Vrai si le niveau reçu dépasse déjà largement le bruit propre d'un récepteur (médiane d'au moins 5 mesures)."""
+        if self.__dict__.get("_ant_level_key") != round(float(self.radio.actual_freq_khz), 1):
+            return False
+        v = [x for _t, x in self.__dict__.get("_ant_levels", ())]
+        return len(v) >= 5 and float(np.median(v)) >= self.PREAMP_NEED_DBM
 
     def _log_preamp_cap(self, cap):
         key = (round(float(self.radio.actual_freq_khz)), cap)
@@ -861,7 +894,10 @@ class RadioLinkMixin:
             self._preamp_cap_logged = key
             self.log_event(
                 f"📶 [P.AMP auto] Plafond P.AMP {cap} sur {self.radio.actual_freq_khz:.1f} kHz ({self.radio.s_meter_label}) : "
-                "sous 10 MHz le bruit de bande dépasse celui du récepteur, un préampli n'ajouterait que de l'intermodulation."
+                + ("le niveau reçu dépasse déjà largement le bruit propre du poste, un préampli monterait le bruit autant "
+                   "que le signal." if self._preamp_pointless() else
+                   "sous 10 MHz le bruit de bande dépasse celui du récepteur, un préampli n'ajouterait que de "
+                   "l'intermodulation.")
             )
 
     def _auto_preamp_tick(self, mode):
@@ -900,6 +936,7 @@ class RadioLinkMixin:
             self._ap_profile_epoch = epoch
             ap.expected_level = int(self.radio.actual_preamp)
         now = time.monotonic()
+        self._note_antenna_level(now)
         snr = self._auto_preamp_snr(mode)
         chart_active = self._auto_preamp_chart_active(mode)
         rg = self._auto_rf_gain_obj()

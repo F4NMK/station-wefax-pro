@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Station WEFAX PRO 2.46.0 — Guide illustré / Illustrated guide</title>
+<title>Station WEFAX PRO 2.47.0 — Guide illustré / Illustrated guide</title>
 <style>
   :root { --ink:#16202c; --muted:#5b6878; --line:#d8dee6; --accent:#0e7490; --amber:#b45309; --bg:#f7f9fb; --warn:#fff7ed; --warnline:#fdba74; --ok:#ecfdf5; --okline:#6ee7b7; }
   * { box-sizing:border-box; }
@@ -55,7 +55,7 @@
 </head>
 <body class="fr">
 <header class="top">
-  <div class="brand">Station WEFAX PRO <small>2.46.0</small></div>
+  <div class="brand">Station WEFAX PRO <small>2.47.0</small></div>
   <div class="lang">
     <button type="button" data-set="fr" aria-pressed="true">Français</button>
     <button type="button" data-set="en" aria-pressed="false">English</button>
@@ -67,7 +67,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.46.0, décembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.47.0, décembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -112,8 +112,8 @@
 <h2 id="fr-installation">3. Installation et premier démarrage</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64 bits)</b> pour Windows, puis dans une invite de commandes :<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.46.0</code>.</li>
-  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.46.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
+  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.47.0</code>.</li>
+  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.47.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
   <li><b>Poste allumé et relié</b>, cliquez sur <b>Démarrer en auto</b> : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, secteur, profil ADRASEC éventuel.</li>
 </ol>
@@ -234,9 +234,10 @@
   <li><b>Données reçues</b> : observations SYNOP / SHIP des bulletins RTTY (pression et pente du champ de pression), GRIB Winlink, station météo reliée. La prévision officielle du DWD la plus proche est rappelée à côté du calcul ; en mer, c'est elle qui compte.</li>
   <li><b>Questions à l'opérateur</b> : pluie, ciel, vent (ce qu'on voit), distance de vue, tonnerre, thermomètre, baromètre ou téléphone. Les plus utiles à cet instant sont en haut ; aucune n'est obligatoire. Deux questions se lisent sur les cartes reçues, que le logiciel n'interprète pas lui-même.</li>
   <li><b>Fiabilité</b> : les pourcentages affichés ont été contrôlés sur 2023-2024, années non apprises, dans 39 villes. Avec toutes les réponses : pluie ou temps sec juste à 89, 86 et 80 % (0-3, 3-6, 6-12 h) contre 84, 84 et 77 % pour le climat seul ; vent à une force près 93, 90 et 87 % ; température à 2 °C près 82, 72 et 64 % à +3, +6 et +12 h.</li>
-  <li><b>Votre lieu</b> : la station compare ses prévisions à vos réponses suivantes, affiche son score chez vous et corrige le vent, la température et le brouillard.</li>
+  <li><b>Votre lieu</b> : la station compare ses prévisions à vos réponses suivantes, affiche son score chez vous et corrige le vent, la température et le brouillard. Ce qui est appris pour un secteur est gardé quand vous en suivez un autre.</li>
+  <li><b>Hors de France</b> (2.47.0) : un second modèle, partout entre 60° nord et 60° sud. Il ne connaît pas le climat du lieu et l'apprend de vos réponses : premiers jours nettement moins sûrs, l'essentiel de la précision est retrouvé après une quarantaine de comparaisons. En pays sec, il annonce la pluie trop souvent.</li>
 </ul>
-<p><b>Limites</b> : France métropolitaine en dessous de 500 m ; fiabilité réduite de 120 à 300 km d'une station de référence, aucune prévision au-delà. Ce n'est pas une prévision officielle : la vigilance et les bulletins de Météo-France priment. Apprentissage : observations SYNOP de Météo-France 2012-2022 (Licence Ouverte).</p>
+<p><b>Limites</b> : en dessous de 500 m ; fiabilité réduite de 120 à 300 km d'une station de référence française. Ce n'est pas une prévision officielle : la vigilance et les bulletins de Météo-France priment. Apprentissage : observations SYNOP de Météo-France 2012-2022 (Licence Ouverte).</p>
 <h3>Comment se calcule l'indice de fiabilité</h3>
 <p>Chaque élément ajoute ou retire des points, affichés ligne par ligne sous l'indice : prévision officielle reçue et récente, distance du point de prévision, modèle GRIB, observations, accord entre prévision et modèle, accord entre observation et prévision, lisibilité des textes reçus, carte d'analyse récente. Une situation qui évolue vite retire des points ; une seule source plafonne l'indice. <b>A</b> ≥ 80 %, <b>B</b> ≥ 62 %, <b>C</b> ≥ 42 %, <b>D</b> en dessous. Sans aucune donnée : 0 % [D] et rien n'est inventé.</p>
 
@@ -290,7 +291,7 @@
 <!-- ============================================================== ENGLISH -->
 <section data-lang="en">
 <h1>Illustrated guide</h1>
-<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.46.0, December 2026.</p>
+<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.47.0, December 2026.</p>
 
 <nav class="toc">
   <a href="#en-presentation">1. What the software does</a>
@@ -335,8 +336,8 @@
 <h2 id="en-installation">3. Installation and first start</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64-bit)</b> for Windows, then in a command prompt:<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.46.0</code>.</li>
-  <li><b>Start</b> with <code>lancer_station_wefax_2.46.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
+  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.47.0</code>.</li>
+  <li><b>Start</b> with <code>lancer_station_wefax_2.47.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
   <li>With the <b>radio on and connected</b>, click <b>Démarrer en auto</b> (auto start): CAT link, audio input, reception settings, best-frequency search.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, area, ADRASEC profile if relevant.</li>
 </ol>
@@ -453,7 +454,8 @@
   <li><b>Received data</b>: SYNOP / SHIP observations from RTTY bulletins (pressure and pressure gradient), Winlink GRIB, connected weather station. The nearest official DWD forecast is shown beside the calculation; at sea, it is the one that counts.</li>
   <li><b>Questions to the operator</b>: rain, sky, wind (from what you see), visibility, thunder, thermometer, barometer or phone. The most useful ones at that moment come first; none is mandatory. Two questions are read by you on the received charts, which the software does not interpret itself.</li>
   <li><b>Reliability</b>: the displayed percentages were checked on 2023-2024, years not used for training, in 39 towns. With every answer given: rain or dry correct 89, 86 and 80% of the time (0-3, 3-6, 6-12 h) against 84, 84 and 77% for climate alone; wind within one Beaufort force 93, 90 and 87%; temperature within 2 °C 82, 72 and 64% at +3, +6 and +12 h.</li>
-  <li><b>Your place</b>: the station compares its forecasts with your later answers, shows its score at your place and corrects wind, temperature and fog.</li>
+  <li><b>Your place</b>: the station compares its forecasts with your later answers, shows its score at your place and corrects wind, temperature and fog. What it learnt for one area is kept when you follow another.</li>
+  <li><b>Outside France</b> (2.47.0): a second model, anywhere between 60° N and 60° S. It does not know the local climate and learns it from your answers: the first days are clearly less reliable, and most of the accuracy is back after about forty comparisons. In dry countries it announces rain too often.</li>
 </ul>
 <p><b>Limits</b>: mainland France below 500 m; reduced reliability from 120 to 300 km of a reference station, no forecast beyond. This is not an official forecast: Météo-France warnings and bulletins take precedence. Training data: Météo-France SYNOP observations 2012-2022 (Licence Ouverte).</p>
 <h3>How the reliability index is computed</h3>
@@ -478,7 +480,7 @@
 </table>
 <p>Dire Wolf (<code>direwolf.conf</code>): <code>ADEVICE USB</code>, <code>CHANNEL 0</code>, <code>MYCALL F4XYZ</code>, <code>MODEM 1200</code>, <code>PTT COM6 RTS</code> (the radio's port B). The messaging program connects to it with KISS over TCP, 127.0.0.1 port 8001. Message: callsign with its SSID, 67 characters at most. Sending has not been tried with this station.</p>
 <p><b>Second SDR receiver</b>: an SDR and its software (SDR++, SDR#, GQRX) sending audio to a virtual cable (VB-CABLE). <i>Réglages › Radio › Second récepteur</i>: cable input, rigctl control (SDR++ "Rigctl Server", port 4532; GQRX "Remote control", port 7356) or a manually tuned frequency. <b>Sister</b> role: another frequency of the same station during each chart, merged with the radio's copy. <b>APRS</b> role: continuous VHF watch without moving the radio.</p>
-<p><b>Update, checks, readability</b>: <i>Aide › Mettre à jour le logiciel</i> waits for the end of the chart, updates (git clone installation, Git installed) and restarts by itself; every release is tested on GitHub. Chart history shows <b>reliable pixels</b> and a <b>readability index</b> that your opinions (👍 / ≈ / 👎) calibrate. <i>Réception › Essai du réducteur de bruit</i>: 2-minute A/B test between two charts.</p>
+<p><b>Update, checks, readability</b>: <i>Aide › Mettre à jour le logiciel</i> waits for the end of the chart, updates (git clone installation, Git installed) and restarts by itself; every release is tested on GitHub. Chart history shows <b>reliable pixels</b> and a <b>readability index</b> that your opinions (👍 / ≈ / 👎) calibrate. <i>Réception › Essai du réducteur de bruit</i>: 2-minute A/B test between two charts; since 2.47.0 it never advises turning noise reduction on, because a steady carrier says nothing about a chart.</p>
 
 <h2 id="en-troubleshooting">10. Troubleshooting</h2>
 <table>
@@ -495,7 +497,7 @@
 </section>
 
 <footer>
-  Station WEFAX PRO 2.46.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.46.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.46.0; the illustrated bulletin uses demonstration data.
+  Station WEFAX PRO 2.47.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.47.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.47.0; the illustrated bulletin uses demonstration data.
 </footer>
 </main>
 <script>

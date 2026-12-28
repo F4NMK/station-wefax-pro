@@ -22,13 +22,19 @@ from wefax_station.weather.reliability import WeatherReliabilityEstimator
 
 
 class FrequencyChoiceMixin:
+    # 2.47.0 — durée pendant laquelle une écoute dit encore quelque chose de la carte à venir (30 min auparavant). Journaux
+    # de F4NMK du 25 au 28/12/2026, S/N moyen de 3 min d'écoute contre S/N moyen des 10 min d'une carte : corrélation 0,52
+    # tout de suite, 0,46 à 5 min, 0,62 à 15 min, 0,15 à 30 min, 0,12 à une heure. Au-delà, l'historique et la prévision
+    # de propagation valent mieux qu'une vieille mesure.
+    MEASURE_VALID_S = 900.0
+
     def best_family_station(self, fam, now_ts=None):
-        """2.9.2 — meilleure fréquence d'une famille WEFAX : mesure de propagation (≤ 30 min) ET spectre du
+        """2.9.2 — meilleure fréquence d'une famille WEFAX : mesure de propagation (≤ 15 min) ET spectre du
         poste (≤ 5 min). Une observation spectrale plus récente que la mesure retenue, ou une mesure qui
         n'a pas reconnu d'émission, cède la place à la station vue forte sur le spectre. Le 19/11 à 06:33,
         au retour du RTTY, le poste est allé sur DDK6 (ancienne mesure) alors que DDK3 était fort."""
         ids = [s["id"] for s in WEFAX_STATIONS if s.get("family") == fam]
-        best = self.prop.best(ids, max_age_s=1800)
+        best = self.prop.best(ids, max_age_s=self.MEASURE_VALID_S)
         reason = f"mesure de propagation ({best})" if best else ""
         hint = None
         if hasattr(self.app, "spectral_best"):
@@ -140,7 +146,7 @@ class FrequencyChoiceMixin:
             period = str(st.get("period", "")).upper()
             fits = ("JOUR" in period) if is_day else ("NUIT" in period)
             e = self.prop.get(st["id"])
-            q = e.quality if (e is not None and e.age_s() <= 1800) else 0
+            q = e.quality if (e is not None and e.age_s() <= self.MEASURE_VALID_S) else 0
             return (
                 not self._forecast_closed(st["id"], when),  # 2.27.11 : jamais une fréquence prévue fermée
                 fits,

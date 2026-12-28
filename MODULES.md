@@ -107,6 +107,7 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `radio/qrm_hunt.py` | Chasse au parasite du secteur : lecture en direct et verdict par appareil (2.46.0) | nouveau |
 | `qt/qrm_view.py` | Fenêtre « Parasite du secteur en direct » (2.46.0) | nouveau |
 | `dsp/gap_realign.py` | Suite d'une carte remise en place après une perte de son (2.45.0) | nouveau |
+| `dsp/noise_shape.py` | Pente du son du poste, mesurée des deux côtés du signal : S/N juste sur n'importe quelle station (2.47.0) | nouveau |
 | `core/chart_job.py` | Seconde passe d'une carte calculée dans un programme séparé, à priorité basse (2.44.0) | nouveau |
 | `propagation/model.py`, `propagation/space_weather.py`, `propagation/advisor.py`, `qt/propagation_view.py` | Prévision de propagation : modèle F2 / MUF / absorption, flux solaire, Kp et ionosondes, conseil de fréquence, fenêtre des 24 h (2.26.0) | nouveau |
 | `qt/app.py`, `qt/view.py`, `qt/widgets.py`, `qt/dialogs.py`, `qt/settings.py`, `qt/bulletins.py`, `qt/winlink.py`, `qt/history.py` | Interface Qt (PySide6) : 2.16.0, toutes les fenêtres en 2.17.0 | nouveau |
@@ -140,7 +141,7 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `weather/reliability.py` | `WeatherReliabilityEstimator` | hf_bulletins |
 | `weather/synop.py` | Décodeur SYNOP / navires / bouées (AAXX, BBXX) | nouveau (2.8.7) |
 | `weather/grib.py` | Décodeur GRIB 1 sans bibliothèque externe | nouveau (2.8.7) |
-| `weather/local_model.py` | IA embarquée : réseau de neurones en numpy, climat des stations voisines, choix des questions (`assets/ia_meteo.npz`) | nouveau (2.38.0) |
+| `weather/local_model.py` | IA embarquée : réseau de neurones en numpy, climat des stations voisines, choix des questions (`assets/ia_meteo.npz`) ; `WorldModel` pour les lieux hors de France, climat inconnu (`assets/ia_meteo_monde.npz`, 2.47.0) | nouveau (2.38.0) |
 | `weather/local_forecast.py` | Prévision à terre 0-12 h : questions, données reçues, mémoire du lieu, lignes du bulletin | nouveau (2.38.0) |
 | `rtty/sequence.py` | RTTY décodé par séquence complète : vraisemblance des deux tonalités, suite de caractères la plus probable | nouveau (2.40.0) |
 | `radio/install_test.py` | Essais de l'installation : mesure à réglages fixes, comparaison de deux montages, verdict | nouveau (2.39.0) |

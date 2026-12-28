@@ -749,6 +749,129 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2470(app, root):
+    """2.47.0 — règles qui valent pour toute station : préampli, pente du son, essai du NR, IA météo hors de France."""
+    print("2.47.0 — toute station : préampli jugé sur le bruit du poste, S/N corrigé de la pente du son, NR jamais conseillé, IA partout")
+    from datetime import datetime, timedelta, timezone
+
+    import numpy as np
+
+    from wefax_station.dsp import noise_shape as ns
+    from wefax_station.dsp.engine import WefaxSignalAndImageEngine
+    from wefax_station.dsp.scan_diagnostics import assess_scan_audio
+    from wefax_station.weather import local_forecast as lf
+    from wefax_station.weather.local_model import LocalModel, WorldModel
+
+    # --- préampli : inutile dès que l'antenne apporte bien plus que le bruit propre du poste
+    r = app.radio
+    names = ("actual_freq_khz", "s_meter_raw", "s_meter_dbm", "s_meter_valid", "actual_preamp", "actual_att")
+    saved = {n: getattr(r, n) for n in names}
+    keep = {n: app.__dict__.get(n) for n in ("_ant_level_key", "_ant_levels")}
+
+    def caps(khz, dbm, level, n=6, att=False):
+        app.__dict__.pop("_ant_level_key", None)
+        r.actual_freq_khz, r.s_meter_dbm, r.actual_preamp, r.s_meter_raw = khz, dbm, level, 90
+        r.s_meter_valid, r.actual_att = True, att
+        for i in range(n):
+            app._note_antenna_level(100.0 + 6 * i)
+        return app._preamp_ceiling()
+
+    try:
+        busy, quiet = caps(13882.5, -73.0, 1), caps(13882.5, -109.0, 0)  # S9 ; S3
+        short, amplified = caps(13882.5, -73.0, 1, n=2), caps(13882.5, -91.0, 1)  # S6 lu au P.AMP 1 = S4 sans lui
+        r.actual_freq_khz = 7880.0
+        moved = app._preamp_pointless()
+        low = caps(7880.0, -79.0, 1)
+    finally:
+        for n, v in saved.items():
+            setattr(r, n, v)
+        for n, v in keep.items():
+            app.__dict__.pop(n, None) if v is None else app.__dict__.__setitem__(n, v)
+    check("Préampli : pas d'essai au-dessus du réglage quand l'antenne domine (S9), permis si elle apporte peu (S3, ou S6 lu au P.AMP 1)",
+          busy == 1 and quiet == 2 and amplified == 2 and low == 1, f"{busy} {quiet} {amplified} {low}")
+    check("Préampli : rien n'est conclu sur deux mesures, ni après un changement de fréquence", short == 2 and not moved)
+
+    # --- pente du son : corrigée sur un poste au son incliné, nulle sinon
+    fs, rng = 22050, np.random.default_rng(4)
+    n = fs * 2
+    t = np.arange(n) / fs
+    f_inst = 1900.0 + 400.0 * np.sign(np.sin(2 * np.pi * 37.0 * t))
+    tone = np.sin(2 * np.pi * np.cumsum(f_inst) / fs)
+
+    def shaped(x, tilt=0.0, top=None):
+        X = np.fft.rfft(x)
+        f = np.fft.rfftfreq(len(x), 1 / fs)
+        g = (np.maximum(f, 50.0) / 1900.0) ** (tilt / 6.02)
+        if top:
+            g = g / np.sqrt(1 + (f / top) ** 24)
+        return np.fft.irfft(X * g, len(x))
+
+    kept_obs, res = list(ns.SHAPE.obs), {}
+    try:
+        for name, kw in (("plat", {}), ("incliné", {"tilt": -6.0}), ("filtre", {"top": 2500.0})):
+            ns.SHAPE.obs.clear()
+            e, got = WefaxSignalAndImageEngine(fs), []
+            for _ in range(ns.MIN_OBS + 5):
+                x = 0.1 * shaped(tone + rng.normal(0, 1.6, n), **kw)
+                ns.SHAPE._last = -1e9
+                got.append((e.analyze_live_audio_spectrum(x, False)["snr_raw_db"], assess_scan_audio(x, fs)["proxy_db"]))
+            res[name] = (np.median(got[:5], axis=0), np.median(got[-4:], axis=0), ns.SHAPE.tilt())
+    finally:
+        ns.SHAPE.obs.clear()
+        ns.SHAPE.obs.extend(kept_obs)
+    flat, tilted, narrow = res["plat"], res["incliné"], res["filtre"]
+    check("Son plat ou filtre étroit : aucune correction, le S/N affiché ne bouge pas", flat[2] == 0.0 and narrow[2] == 0.0,
+          f"{flat[2]:.1f} {narrow[2]:.1f}")
+    check("Son qui baisse de 6 dB par octave : le S/N était sous-estimé d'au moins 3 dB, il revient à moins de 2,5 dB du vrai",
+          flat[0][0] - tilted[0][0] > 3.0 and abs(tilted[1][0] - flat[1][0]) < 2.5 and abs(tilted[1][1] - flat[1][1]) < 2.5,
+          f"avant {tilted[0].round(1)} après {tilted[1].round(1)} vrai {flat[1].round(1)}")
+
+    # --- IA météo : partout, en France comme avant
+    now, home = datetime(2026, 12, 25, 12, tzinfo=timezone.utc), (43.576, 7.019)
+
+    def fc_of(qth, answers, when=now, mem=None):
+        mem = mem or lf.LocalMemory()
+        mem.set_place(*qth)
+        for k, v in answers.items():
+            mem.add_answer(k, v, when)
+        return lf.build_forecast(when, qth, *lf.gather(when, qth, mem.current(when), None, None, (), None), mem)
+
+    here = LocalModel.for_place(*home)
+    places = {"Lisbonne": (38.7, -9.1), "Naples": (40.9, 14.3), "Hambourg": (53.6, 10.0), "Boston": (42.4, -71.0),
+              "Nouméa": (-22.3, 166.4), "Le Cap": (-33.9, 18.4)}
+    fine = {"pression": 1032.0, "tendance": 0.5, "ciel": 0, "vent": (1, 0.0), "pluie": 0, "humidite": 50.0}
+    bad = {"pression": 994.0, "tendance": -5.0, "ciel": 4, "vent": (6, 180.0), "pluie": 3, "humidite": 95.0}
+    order = {k: (fc_of(q, fine)["p"]["pluie_3_6"], fc_of(q, bad)["p"]["pluie_3_6"]) for k, q in places.items()}
+    check("IA météo : prévision partout, dans le bon ordre entre beau temps et dépression ; en France, le réseau d'avant",
+          type(here) is LocalModel and all(b > a + 0.2 for a, b in order.values())
+          and all(fc_of(q, {})["domain"] == "monde" for q in places.values()) and not fc_of((78.2, 15.6), {})["available"],
+          " ".join(f"{k} {a:.2f}/{b:.2f}" for k, (a, b) in order.items()))
+    w = WorldModel.shared()
+    july = datetime(2026, 7, 25, 12, tzinfo=timezone.utc)
+    north = w.predict({"vent": (8.0, 200.0), "pression": 1000.0}, now, 40.0, 0.0)
+    south = w.predict({"vent": (8.0, 340.0), "pression": 1000.0}, july, -40.0, 0.0)
+    check("Hémisphère sud : même situation vue dans un miroir, même pluie ; et l'hiver y est en juillet",
+          abs(north["p"]["pluie_3_6"] - south["p"]["pluie_3_6"]) < 0.02
+          and w.climate(-40.0, 0.0, july)("T") < w.climate(-40.0, 0.0, now)("T") - 3.0,
+          f"{north['p']['pluie_3_6']:.3f} {south['p']['pluie_3_6']:.3f}")
+    text = "\n".join(lf.forecast_lines(fc_of(places["Naples"], fine)))
+    mem = lf.LocalMemory()
+    raw0 = fc_of(places["Lisbonne"], {"temperature": 8.0}, mem=lf.LocalMemory())["temp"][6]["c"]
+    for i in range(60):
+        when = now + timedelta(hours=3 * i)
+        fc = fc_of(places["Lisbonne"], {"temperature": 16.0, "ciel": 2, "pluie": 0, "vent": (2, 0.0)}, when, mem)
+        mem.verify(when, *lf.gather(when, places["Lisbonne"], mem.current(when), None, None, (), None))
+        mem.record(when, fc)
+    learnt, score = mem.d["temp"][0], mem.score_text()
+    mem.set_place(*places["Hambourg"])
+    reset = mem.d["temp"][0]
+    mem.set_place(*places["Lisbonne"])
+    check("Plusieurs secteurs : ce qui est appris à un endroit est mis de côté, puis retrouvé au retour",
+          reset == 0.0 and mem.d["temp"][0] == learnt and mem.score_text() == score != "" and "service météo national" in text,
+          f"{raw0:.1f} {learnt} {reset}")
+    check("IA du monde : fichier léger", (app_assets() / "ia_meteo_monde.npz").stat().st_size < 300_000)
+
+
 def test_v2460(app, root):
     """2.46.0 — bulletins pris à l'heure malgré un créneau jamais émis ; chasse au parasite en direct."""
     print("2.46.0 — créneaux jamais entendus : le bulletin part à l'heure ; parasite du secteur en direct, appareil par appareil")
@@ -1902,8 +2025,9 @@ def test_v2380(app, root):
     check("Valeurs impossibles refusées ; pression de téléphone ramenée au niveau de la mer",
           refused == 4 and abs(lf.sea_level(1003.0, 80, 12) - 1012.6) < 0.4, f"{refused} {lf.sea_level(1003.0, 80, 12):.1f}")
     far, sea = fc_of({}, qth=(28.1, -15.4))[0], fc_of({}, qth=(41.9, 8.7))[0]
-    check("Hors du domaine appris (Canaries) : pas de prévision, et c'est dit", not far["available"] and bool(far["why"])
-          and sea["available"])
+    check("Loin de la France (Canaries) : prévision par le second réseau depuis la 2.47.0, et c'est dit ; au pôle, aucune",
+          far["available"] and far["domain"] == "monde" and sea["domain"] != "monde"
+          and not fc_of({}, qth=(82.0, 0.0))[0]["available"])
     mem = lf.LocalMemory()
     for i in range(80):  # huit relevés par jour, un lieu 2,5 °C plus froid que calculé
         when = now + timedelta(hours=3 * i)
@@ -9542,6 +9666,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2470,
             test_v2460,
             test_v2450,
             test_v2441,

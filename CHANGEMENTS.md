@@ -1,3 +1,18 @@
+# Version 2.47.0 (28/12/2026) — des règles qui valent pour toute station ; prévision IA partout
+
+Demande de F4NMK : ne plus travailler sur des seuils réglés sur sa seule station, comprendre les aléas du signal, et une IA météo valable pour tout secteur, sans rien casser. Quatre jours de journaux (25 au 28/12), 19 vrais sons et le banc HF ont servi de contrôle.
+
+- **Le signal change tout seul** : à réglage constant, deux mesures de S/N à 20 s d'écart diffèrent de 6,8 dB en écart-type (3 989 paires), 72 % de plus de 1,5 dB. Un essai avant / après isolé ne prouve rien.
+- **P.AMP automatique** : 77 essais de montée en quatre jours, 3 gardés ; de P.AMP 0 à 1 sous 10 MHz, S-mètre +8 à +11 dB, S/N −0,3 et 0,0 dB (40 passages). Désormais, aucun essai au-dessus du réglage de l'opérateur quand le niveau reçu, ramené à P.AMP 0, atteint S5 (−97 dBm) : l'antenne domine alors de 22 dB le bruit propre d'un récepteur HF (environ −119 dBm dans 3 kHz, facteur de bruit de 20 dB). Médiane de 90 s, 5 mesures au moins. Règle physique, valable pour tout poste ; en dessous de S5, l'essai reste permis. Le reste du module est inchangé.
+- **S/N affiché et S/N des scans** : la pente du son du poste est mesurée des deux côtés du signal et compensée (`dsp/noise_shape.py`). Vrais sons passés dans un poste simulé à −6 dB par octave : erreur du S/N des scans −5,7 → +0,2 dB (17 sons sur 19 corrigés). Sur l'IC-705 de F4NMK : 0 dB sur les 19 sons, rien ne change. Un simple filtre étroit n'est pas pris pour une pente.
+- **Essai A/B du réducteur de bruit** : il conseillait « à essayer » pour +2,1 dB. Il écoute une porteuse fixe, ce qu'un NR nettoie le mieux. Au banc, un réducteur de bruit simulé abîme une vraie carte à tous les niveaux (0,951 → 0,903 à 4 dB, 0,968 → 0,936 à 8 dB, 0,964 → 0,944 à 12 dB). L'essai montre maintenant l'écart de chaque période et ne conseille plus jamais d'allumer le NR. Le NR de l'IC-705 lui-même n'a pas été essayé sur une carte.
+- **Choix de la fréquence** : une mesure sert 15 min au lieu de 30. Lien entre 3 min d'écoute et la carte qui suit : corrélation 0,52, 0,46 et 0,62 à 0, 5 et 15 min, puis 0,15 à 30 min. Ensuite, l'historique et la prévision de propagation décident.
+- **IA météo hors de France** : second réseau (`WorldModel`, 84 Ko), de 60° nord à 60° sud, appris sur 58 stations dont 19 d'outre-mer, sans connaître le climat du lieu ; hémisphère sud traité en miroir. En France, le réseau d'origine est inchangé. Contrôlé sur des lieux écartés de l'apprentissage (`outils/ia_meteo/LISEZ-MOI.md`) : départ nettement moins sûr, puis correction par les réponses de l'opérateur. Aucune station apprise entre 22° et 38° ni au-dessus de 51°.
+- **Plusieurs secteurs** : ce que l'IA apprend dans un lieu est gardé quand on en suit un autre (8 lieux), au lieu d'être effacé.
+- **Essayé et écarté** : un décodeur par suite la plus probable à un seul trajet (bruit seul 8 dB : 0,968 → 0,996 ; fading moyen : 0,788 → 0,683) ; six autres pondérations de la fusion (0,3 point de mieux au plus).
+
+test_v2470.
+
 # Version 2.46.0 (28/12/2026) — bulletins pris à l'heure ; parasite du secteur en direct
 
 Bilan des journaux de F4NMK du 25 au 28/12 : 157 cartes DWD au programme, 77 perdues station arrêtée ou sourde, 26 jamais vues ces jours-là, 54 recevables dont 46 reçues complètes.

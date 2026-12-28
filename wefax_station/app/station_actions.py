@@ -379,7 +379,13 @@ class StationActionsMixin:
     def nr_ab_test(self):
         """Essai du réducteur de bruit (NR) du poste : 6 périodes de 20 s, NR arrêté puis en marche, SNR mesuré
         par le démodulateur à chaque période. Seulement entre deux cartes ; interrompu par un START. Le NR est
-        remis à l'arrêt à la fin (réglage du profil WEFAX) : le résultat est un conseil, rien n'est gardé."""
+        remis à l'arrêt à la fin (réglage du profil WEFAX).
+
+        2.47.0 — l'essai ne recommande plus jamais le NR. Le 28/12/2026 il a dit à F4NMK « améliore nettement, à essayer »
+        pour +2,1 dB : c'était faux deux fois. Il mesure une porteuse fixe, le son qu'un NR nettoie le mieux, alors qu'une
+        carte change de fréquence à chaque trait ; et 2 dB sont dans les variations du fading. Au banc, un réducteur de
+        bruit par soustraction spectrale abîme la carte à tous les niveaux (détails retrouvés 0,951 → 0,903 à 4 dB,
+        0,968 → 0,936 à 8 dB, 0,964 → 0,944 à 12 dB). L'essai sert à voir si le NR du poste dégrade déjà la porteuse."""
         from wefax_station.core import self_update
 
         r = self.radio
@@ -391,7 +397,7 @@ class StationActionsMixin:
             self.notify_warning("Essai du réducteur de bruit", f"Essai impossible maintenant : {why}. À refaire entre "
                                 "deux cartes, sur la porteuse de la station.")
             return False
-        self._nr_test = {"phase": 0, "samples": {False: [], True: []}, "freq": float(r.actual_freq_khz)}
+        self._nr_test = {"phase": 0, "samples": {False: [], True: []}, "by_phase": {}, "freq": float(r.actual_freq_khz)}
         self.log_event(f"🔬 Essai A/B du réducteur de bruit sur {r.actual_freq_khz:.1f} kHz : 6 × {self.NR_PHASE_S} s, "
                        "NR arrêté puis en marche.")
         self._nr_phase()
@@ -416,7 +422,9 @@ class StationActionsMixin:
         if t is None:
             return
         try:
-            t["samples"][on].append(float(getattr(self.dsp.stream, "snr_env_db", 0.0) or 0.0))
+            v = float(getattr(self.dsp.stream, "snr_env_db", 0.0) or 0.0)
+            t["samples"][on].append(v)
+            t["by_phase"].setdefault(t["phase"], []).append(v)
         except Exception as _exc:
             note_swallowed("app.station_actions:417", _exc)
         if time.monotonic() < t["t_end"]:
@@ -436,15 +444,20 @@ class StationActionsMixin:
             return
         m_off, m_on = float(np.median(off)), float(np.median(on))
         d = m_on - m_off
-        verdict = ("le NR améliore nettement le rapport signal/bruit : à essayer sur une carte de nuit"
-                   if d >= 2.0 else "le NR ne change presque rien : le laisser à l'arrêt (réglage du profil WEFAX)"
-                   if d > -1.0 else "le NR dégrade le signal : le laisser à l'arrêt")
+        ph = {k: float(np.median(v)) for k, v in t["by_phase"].items() if v}  # 1, 3, 5 : arrêté ; 2, 4, 6 : en marche
+        gaps = [ph[k] - 0.5 * (ph[k - 1] + ph.get(k + 1, ph[k - 1])) for k in (2, 4, 6) if k in ph and k - 1 in ph]
+        worse = len(gaps) == 3 and max(gaps) <= -1.0
+        verdict = ("le NR dégrade déjà la porteuse, trois fois sur trois : le laisser à l'arrêt" if worse else
+                   "le laisser à l'arrêt : un gain sur la porteuse ne dit rien d'une carte")
+        spread = " / ".join(f"{g:+.1f}" for g in gaps)
         msg = (f"🔬 Réducteur de bruit sur {t['freq']:.1f} kHz : SNR médian {m_off:.1f} dB à l'arrêt, {m_on:.1f} dB en "
-               f"marche ({d:+.1f} dB) — {verdict}. NR remis à l'arrêt.")
+               f"marche ({d:+.1f} dB ; période par période : {spread}) — {verdict}. NR remis à l'arrêt.")
         self.log_event(msg)
-        self.notify_info("Essai du réducteur de bruit", msg[2:] + "\n\nMesure faite sur la porteuse entre deux "
-                         "cartes : une carte réelle peut réagir autrement. Le NR du poste agit sur l'audio : sur un "
-                         "signal WEFAX (modulation de fréquence), un niveau fort peut effacer les traits fins.")
+        self.notify_info("Essai du réducteur de bruit", msg[2:] + "\n\nPourquoi ne pas le garder même s'il "
+                         "« gagne » quelques dB ? La porteuse est un son fixe, ce qu'un réducteur de bruit nettoie le mieux. "
+                         "Une carte change de note à chaque trait : le NR les prend en partie pour du bruit. Essayé par "
+                         "calcul sur une vraie carte, un réducteur de bruit l'abîme à tous les niveaux de signal. Et quelques "
+                         "dB d'écart peuvent venir du seul fading.")
 
     # ------------------------------------------------------------------ mise à jour différée (2.28.0)
     UPDATE_POLL_MS = 5000

@@ -391,8 +391,9 @@ def forecast_html(fc, memory=None):
         H.append("<p style='color:#94a3b8'>Répondez de temps en temps, idéalement toutes les 3 heures : la station compare ses "
                  "prévisions à vos réponses et se corrige pour votre lieu.</p>")
     far = (f" Station de référence la plus proche : {e(fc['reference'][0])}, {fc['reference'][1]:.0f} km, fiabilité réduite."
-           if fc["domain"] == "loin" else "")
+           if fc["domain"] == "loin" else " " + e(lf.WORLD_NOTE) if fc["domain"] == "monde" else "")
+    who = "du service météo national" if fc["domain"] == "monde" else "de Météo-France"
     H.append("<p style='color:#94a3b8; font-size:9pt'>Calculé sur ce PC, sans Internet, d'après 11 ans d'observations de "
              "Météo-France (2012-2022, Licence Ouverte). Ce n'est pas une prévision officielle : la vigilance et les bulletins "
-             f"de Météo-France priment.{far}</p>")
+             f"{who} priment.{far}</p>")
     return "".join(H)

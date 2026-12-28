@@ -1,6 +1,8 @@
 """Moteur de démodulation FM WEFAX 120 RPM et de restauration d'image."""
 
 import math
+import time
+
 import numpy as np
 from wefax_station.dsp.chart_restore import restore_chart
 import cv2
@@ -8,6 +10,7 @@ from scipy import signal as sp_signal
 from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
 from wefax_station.weather.geometry import estimate_geometry
 from wefax_station.dsp.fast_psd import welch_psd
+from wefax_station.dsp.noise_shape import SHAPE
 
 
 class WefaxSignalAndImageEngine:
@@ -93,7 +96,10 @@ class WefaxSignalAndImageEngine:
             if 2265.0 <= detected_white_hz <= 2335.0:
                 self.afc_white_freq_hz = 0.85 * self.afc_white_freq_hz + 0.15 * detected_white_hz
 
-        raw_snr = max(0.0, max(peak_2300, band_wefax, peak_1500) - inband_noise)
+        if rms_dbfs > -100.0:
+            SHAPE.feed(freqs, psd_db, time.monotonic())
+        tilt_fix = SHAPE.correction_db()  # 2.47.0 — son du poste incliné : 0 sur un poste au son plat
+        raw_snr = max(0.0, max(peak_2300, band_wefax, peak_1500) - inband_noise + tilt_fix)
         effective_snr_db = max(0.0, raw_snr - self.last_fading_penalty_db)
 
         carrier_2300 = ((peak_2300 - inband_noise) >= 7.0) and ((peak_2300 - peak_1500) >= 6.0)

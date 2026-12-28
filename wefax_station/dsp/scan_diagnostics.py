@@ -3,6 +3,7 @@
 import numpy as np
 from scipy import signal as sp_signal
 from wefax_station.dsp.fast_psd import welch_psd
+from wefax_station.dsp.noise_shape import SHAPE
 
 
 def assess_scan_audio(audio, fs):
@@ -34,6 +35,8 @@ def assess_scan_audio(audio, fs):
     band = (f >= 1400) & (f <= 2400)
     ref = ((f >= 700) & (f <= 1200)) | ((f >= 2600) & (f <= 2900))
     floor = max(float(np.median(p[ref])), 1e-30)
+    # 2.47.0 — plancher ramené à 1 900 Hz quand le son du poste est incliné (0 dB sur un poste au son plat)
+    floor = floor * 10.0 ** (-SHAPE.correction_db() / 10.0)
     r["proxy_db"] = float(10 * np.log10(max(np.mean(p[band]) / floor, 1e-12)))
     j = np.flatnonzero(band)[int(np.argmax(p[band]))]
     r["peak_hz"] = float(f[j])
