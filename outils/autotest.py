@@ -749,6 +749,126 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2460(app, root):
+    """2.46.0 — bulletins pris à l'heure malgré un créneau jamais émis ; chasse au parasite en direct."""
+    print("2.46.0 — créneaux jamais entendus : le bulletin part à l'heure ; parasite du secteur en direct, appareil par appareil")
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.hybrid.observed_programme import ObservedProgramme
+    from wefax_station.hybrid.scheduler import ReceptionScheduler, RttyItem, ScheduleState
+    from wefax_station.radio import qrm_hunt as qh
+
+    # --- le poste écoute, part vers le bulletin 71 s après l'heure : la leçon est retenue, et s'oublie
+    slots = ((9, 30, "FUXX500", "Altitude"), (9, 45, "SST", "Température"))
+    obs = ObservedProgramme(None)
+
+    def morning(day, leave_s, start_s=None, arrive_s=-60, ok=True):
+        t0 = datetime(2026, 12, day, 9, 30, tzinfo=timezone.utc)
+        for s in range(arrive_s, 420, 10):
+            if start_s is not None and s >= start_s > s - 10:
+                obs.note_start("DWD", t0 + timedelta(seconds=s), slots)
+            obs.tick(t0 + timedelta(seconds=s), "DWD", slots, s < leave_s, False, ok and s < leave_s)
+
+    at = lambda d: datetime(2026, 12, d, 9, 29, tzinfo=timezone.utc)
+    morning(26, 71, ok=False)  # signal mauvais : ne prouve rien
+    morning(27, 71, arrive_s=30)  # arrivé après l'heure : ne prouve rien
+    none = obs.doubtful("DWD", "09:30", at(28))
+    morning(28, 71)
+    one = obs.doubtful("DWD", "09:30", at(29))
+    morning(29, 71)
+    two = obs.doubtful_slots("DWD", slots, at(30))
+    later = obs.doubtful("DWD", "09:30", at(29) + timedelta(days=9))
+    morning(30, 400, start_s=20)
+    check("Créneau quitté après une minute sans START : douteux au bout de 2 jours, oublié après 7, innocenté par un START",
+          not none and not one and two == {(9, 30)} and not later and not obs.doubtful("DWD", "09:30", at(31)),
+          f"{none} {one} {two} {later}")
+    shifted = ObservedProgramme(None)
+    shifted._rec("DWD", "18:47").update(jours_muet=["2026-12-25", "2026-12-27"], ecarts=[["2026-12-13", 281]])
+    check("Carte émise avec quelques minutes de décalage : son créneau n'est jamais dit douteux",
+          not shifted.doubtful("DWD", "18:47", at(28)))
+
+    sch = ReceptionScheduler()
+    now = datetime(2026, 12, 31, 9, 29, 5, tzinfo=timezone.utc)
+    it = RttyItem(now.replace(minute=30, second=0), now.replace(minute=54, second=0), 1, "BULLETIN", "Bulletin Atlantique Nord")
+    base = dict(now=now, pipeline="WEFAX", chart_drawing=False, seconds_since_chart=9999.0, rtty_text_active=False,
+                rtty_service_s=0.0, rtty_no_signal_s=0.0, rtty_end_marker=False, chart_slots=slots)
+    sch.due_item = lambda st, exclude=(): it
+    acts = [sch.decide(ScheduleState(**base)).action, sch.decide(ScheduleState(**base, doubtful_slots=frozenset({(9, 30)}))).action,
+            sch.decide(ScheduleState(**dict(base, now=now.replace(minute=41)), doubtful_slots=frozenset({(9, 30)}))).action]
+    check("Bulletin de 09:30 : retenu par la carte de 09:30, pris à l'heure si elle est douteuse, retenu par la vraie carte de 09:45",
+          acts == ["STAY", "GO_RTTY", "STAY"], str(acts))
+
+    # --- chasse au parasite
+    rng = np.random.default_rng(4)
+
+    def hunt(levels, counts=(8, 9, 9)):
+        h, t = qh.QrmHunt(), 0.0
+        codes = []
+        for s, (lv, n) in enumerate(zip(levels, counts)):
+            if s == 1:
+                h.unplug(t, "Box")
+            if s == 2:
+                h.replug(t)
+            for _ in range(n):
+                t += 4.5
+                h.add(t, max(0.3, lv + rng.normal(0, 0.5)))
+            if s:
+                codes.append(h.result(0, t)["code"])
+        return codes
+
+    got = {"coupable": hunt((7, 1, 7)), "innocent": hunt((7, 7, 7)), "hasard": hunt((7, 2, 2)), "court": hunt((7, 1, 7), (8, 3, 9)),
+           "rien": hunt((0.6, 0.6, 0.6))}
+    check("Chasse au parasite : coupable seulement s'il tombe puis revient ; innocent, hasard, essai trop court, rien à chercher",
+          all(v[-1] == k for k, v in got.items()) and got["coupable"][0] == "suspect", str(got))
+    fs = 44100
+    t = np.arange(int(4.5 * fs)) / fs
+    noise = rng.normal(size=len(t)).astype(np.float32) * 0.05
+    quiet = qh.read_level(noise, fs)
+    loud = qh.read_level(noise * np.where((t * 100.0) % 1.0 < 0.2, 1.0, 0.25), fs)
+    check("Lecture en direct (son à 44,1 kHz) : bruit ordinaire absent, bouffées du secteur fortes, silence refusé",
+          quiet["db"] < 1.5 and loud["db"] > 8 and qh.read_level(np.zeros(len(t)), fs) is None, f"{quiet} {loud}")
+
+    # --- station : lecture refusée juste après un changement de fréquence ou pendant une carte ; poste tenu
+    mine = ("audio_live_connected", "last_audio_callback", "audio_long_ring", "audio_fs", "rx_current_line", "carrier_scan_active",
+            "waiting_after_stop", "qrm_hold_until")
+    before = {k: getattr(app, k, None) for k in mine}
+    arb = app.hybrid_arbiter
+    old = arb.__dict__.get("disarm_base_periodic_scan_timers")
+    try:
+        app.audio_live_connected, app.audio_long_ring, app.audio_fs = True, loud_ring(noise, t), fs
+        app.rx_current_line, app.carrier_scan_active, app.waiting_after_stop = 0, False, False
+        app.__dict__.pop("_qrm_khz", None)
+        app.last_audio_callback = 1000.0
+        a = app.qrm_reading(1000.0)
+        app.last_audio_callback = 1010.0
+        b = app.qrm_reading(1010.0)
+        app.rx_current_line = 40
+        c = app.qrm_reading(1010.0)
+        check("Station : lecture après 5 s sur la fréquence, pas de jugement pendant une carte",
+              a["db"] is None and b["usable"] and b["db"] > 8 and not c["usable"] and c["db"] is not None, f"{a} {b} {c}")
+        app.rx_current_line = 0
+        seen = []
+        arb.disarm_base_periodic_scan_timers = lambda: seen.append(1)
+        app.qrm_hold_until = time.monotonic() + 20
+        arb.evaluate_hybrid_schedule()
+        held = not seen
+        app.qrm_hold_until = 0.0
+        arb.evaluate_hybrid_schedule()
+        check("Chasse au parasite : l'automatisme laisse le poste sur sa fréquence, puis reprend", held and seen == [1])
+    finally:
+        for k, v in before.items():
+            setattr(app, k, v)
+        app.qrm_hold_until = 0.0
+        if old is None:
+            arb.__dict__.pop("disarm_base_periodic_scan_timers", None)
+        else:
+            arb.disarm_base_periodic_scan_timers = old
+
+
+def loud_ring(noise, t):
+    return (noise * np.where((t * 100.0) % 1.0 < 0.2, 1.0, 0.25)).astype(np.float32)
+
+
 def test_v2450(app, root):
     """2.45.0 — perte de son : durée mesurée après stabilisation, suite de la carte remise en place ; station sourde au repos."""
     print("2.45.0 — perte de son : carte remise en place ; mise à jour seulement opérateur présent ; station sourde au repos")
@@ -9422,6 +9542,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2460,
             test_v2450,
             test_v2441,
             test_v2440,

@@ -399,6 +399,8 @@ class ScheduleState:
     chart_reliable_pct: object = None
     # 2.33.4 — structure WEFAX (phasage, START…) reconnue par un scan sur la fréquence écoutée il y a moins de 3 min
     chart_signal_recent: bool = False
+    # 2.46.0 — {(h, m)} des créneaux jamais entendus (hybrid/observed_programme.doubtful) : ils ne retiennent plus un bulletin
+    doubtful_slots: frozenset = frozenset()
 
 
 @dataclass
@@ -532,6 +534,7 @@ class ReceptionScheduler:
         from wefax_station.core.schedules import chart_slots_around
 
         slots = chart_slots_around(st.chart_slots, st.now, before_s=before_s, after_s=after_s)
+        slots = [s for s in slots if (s[0].hour, s[0].minute) not in st.doubtful_slots]
         return slots[0] if slots else None
 
     def chart_interrupt(self, st: ScheduleState):

@@ -18,11 +18,16 @@ configuration/programme_observe.json (aucun réseau).
 * un créneau muet au moins RETIRE_DAYS jours différents et jamais reçu sort de l'attente (l'automatisme
   ne l'attend plus et ne le nomme plus) ; il y revient dès qu'un START y est entendu. Le programme officiel
   n'est pas modifié : seul l'usage qu'en fait l'automatisme change.
-"""
+
+2.46.0 — créneaux douteux : la carte d'altitude de 09:30 n'a jamais été vue, mais le poste l'attendait chaque matin et
+laissait commencer sans lui le bulletin de 09:30. Il partait 71 s plus tard, trop tôt pour que le créneau soit jugé « muet » : il
+ne l'apprenait donc jamais. Une écoute qui couvre l'heure dite et la minute suivante compte maintenant (« jours_court »). Après
+DOUBT_DAYS jours différents sans START, le créneau ne retient plus un bulletin ; il reste écouté quand aucun bulletin n'est dû, et
+il est attendu de nouveau au bout de DOUBT_VALID_DAYS jours sans nouvelle preuve."""
 
 from wefax_station.core.errors import note_swallowed
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 MATCH_S = 240
 LISTEN_BEFORE_S = 30
@@ -31,6 +36,9 @@ SUSPECT_DAYS = 3
 RECAL_WINDOW_S = 900  # 2.28.0 — un START à moins de 15 min d'un créneau en donne l'écart
 RECAL_MIN_S = 60  # écart en dessous duquel le créneau n'est pas recalé
 RECAL_SPREAD_S = 150  # concordance exigée entre les derniers écarts
+LISTEN_SHORT_S = 60  # 2.46.0 — écoute minimale après l'heure pour qu'un départ vers un bulletin laisse une trace
+DOUBT_DAYS = 2  # jours différents sans START avant de ne plus retenir un bulletin
+DOUBT_VALID_DAYS = 7  # au-delà, le créneau est attendu de nouveau
 RETIRE_DAYS = 5  # jours muets (jamais reçu) avant de sortir un créneau de l'attente
 
 
@@ -39,6 +47,7 @@ class ObservedProgramme:
         self.path = path
         self.data = {}
         self._listened = {}  # (fam, date, HH:MM) -> bool (écoute conforme à l'heure prévue)
+        self._short = {}  # 2.46.0 — idem, de 30 s avant à 60 s après seulement
         self._evaluated = set()
         try:
             if path and path.is_file():
@@ -78,6 +87,25 @@ class ObservedProgramme:
         """Créneau muet au moins RETIRE_DAYS jours différents et jamais reçu : hors de l'attente."""
         rec = (self.data.get(fam) or {}).get(hm) or {}
         return not rec.get("recu") and len(set(rec.get("jours_muet") or [])) >= RETIRE_DAYS
+
+    def doubtful(self, fam, hm, now):
+        """2.46.0 — créneau jamais reçu et sans START au moins DOUBT_DAYS jours différents, le dernier il y a moins de
+        DOUBT_VALID_DAYS jours. Un START entendu à moins de 15 min (créneau décalé) l'innocente."""
+        rec = (self.data.get(fam) or {}).get(hm) or {}
+        if rec.get("recu") or rec.get("ecarts"):
+            return False
+        days = sorted(set(rec.get("jours_muet") or []) | set(rec.get("jours_court") or []))
+        if len(days) < DOUBT_DAYS:
+            return False
+        try:
+            return (now.date() - datetime.strptime(days[-1], "%Y-%m-%d").date()).days <= DOUBT_VALID_DAYS
+        except ValueError:
+            return False
+
+    def doubtful_slots(self, fam, slots, now):
+        """{(h, m)} des créneaux douteux du programme."""
+        return frozenset((int(h), int(m)) for h, m, _c, _d in slots or ()
+                         if self.doubtful(fam, f"{int(h):02d}:{int(m):02d}", now))
 
     def calibrated(self, fam, slots):
         """Créneaux tels que l'automatisme doit les attendre : recalés, sans les créneaux retirés."""
@@ -164,6 +192,8 @@ class ObservedProgramme:
                 ok = bool(on_air) and (not chart_drawing) and bool(signal_ok)
                 prev = self._listened.get(key)
                 self._listened[key] = ok if prev is None else (prev and ok)
+                if dt <= LISTEN_SHORT_S and (key in self._short or dt <= 5):
+                    self._short[key] = self._short.get(key, True) and ok
             if MATCH_S <= dt <= MATCH_S + 600 and key not in self._evaluated and key in self._listened:
                 self._evaluated.add(key)
                 if self._listened.get(key):
@@ -171,11 +201,16 @@ class ObservedProgramme:
                     rec["muet"] += 1
                     rec["jours_muet"] = (rec["jours_muet"] + [key[1]])[-10:]
                     muted.append((hm, code, desc))
+                elif self._short.get(key):  # 2.46.0 — parti vers un bulletin après une minute sans START
+                    rec = self._rec(fam, hm)
+                    rec["jours_court"] = (rec.get("jours_court") or [])[-9:] + [key[1]]
+                    self.save()
         if muted:
             self.save()
         if len(self._listened) > 400:
             for k in sorted(self._listened)[:200]:
                 self._listened.pop(k, None)
+                self._short.pop(k, None)
         return muted
 
     def suspects(self, fam=None):

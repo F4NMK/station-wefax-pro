@@ -905,6 +905,13 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             self.app.log_event(f"Programme observé : recalage impossible ({exc!r}), programme officiel utilisé.")
             return slots
 
+    def doubtful_slots(self, fam, now):
+        """2.46.0 — créneaux jamais entendus : un bulletin dû à ce moment-là est pris à l'heure."""
+        obs = getattr(self, "observed", None)
+        if obs is None or not fam or fam not in self.OBSERVED_FAMILIES:
+            return frozenset()
+        return obs.doubtful_slots(fam, (getattr(self.app, "schedule_data", None) or {}).get(fam, ()), now)
+
     OBSERVED_FAMILIES = ("DWD", "GYA")
 
     FAMILY_SCAN_TRUST_S = 2400.0
@@ -937,13 +944,16 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             self._calib_logged_day = day
             for fam in self.OBSERVED_FAMILIES:
                 shifted, retired = obs.calibration_report(fam)
-                if shifted or retired:
+                doubt = sorted(f"{h:02d}:{m:02d}" for h, m in self.doubtful_slots(fam, now) if f"{h:02d}:{m:02d}" not in retired)
+                if shifted or retired or doubt:
                     parts = []
                     if shifted:
                         parts.append("recalés sur les START entendus : " + ", ".join(
                             f"{hm} ({off / 60:+.1f} min)" for hm, off in shifted))
                     if retired:
                         parts.append("jamais émis en 5 jours d'écoute, plus attendus : " + ", ".join(retired))
+                    if doubt:
+                        parts.append("jamais entendus au moins 2 jours, ne retardent plus un bulletin : " + ", ".join(doubt))
                     self.app.log_event(f"🗓️ [PROGRAMME OBSERVÉ] {fam} — " + " ; ".join(parts) + ".")
         cur = get_wefax_station_by_freq(float(getattr(self.app.radio, "actual_freq_khz", 0.0)))
         cur_fam = cur["family"] if (cur and self.active_pipeline == "WEFAX") else None
@@ -1567,6 +1577,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             return
         if getattr(self.app, "audio_deaf", False) and not getattr(self.app, "carrier_scan_active", False):
             return  # 2.45.0 — Windows ne livre que du silence : ni scan, ni mesure, ni bulletin tant que le son n'est pas revenu
+        if time.monotonic() < float(getattr(self.app, "qrm_hold_until", 0.0) or 0.0) and not getattr(self.app, "carrier_scan_active", False):
+            return  # 2.46.0 — chasse au parasite : le poste reste sur sa fréquence (une carte qui commence ici est tracée)
         if getattr(self.app, "carrier_scan_active", False):
             # 2.34.0 — la veille et le test de fading ont aussi leur limite (120 s) : une erreur dans leur chaîne de
             # mesures laissait `veille_active` levé et l'automatisme arrêté pour de bon
@@ -1679,6 +1691,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             else "",
             athens_enabled=bool(self.plan.get("athens_enabled", True)) and self.requested_mode != "RTTY",
             chart_slots=self.effective_slots(self.upcoming_wefax_family()),
+            doubtful_slots=self.doubtful_slots(self.upcoming_wefax_family(), now),
             received_recent=self.received_recent_labels(),
             preferred_family=self.preferred_family(),
             pref_slots=self.effective_slots(self.preferred_family()),

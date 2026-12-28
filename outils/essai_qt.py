@@ -417,6 +417,36 @@ def exercise_all(st, win, app):
     run("essai du poste", rig_check_window)
 
     def install_window():
+        # 2.46.0 — chasse au parasite : mesure de départ, débranché, rebranché, verdict au journal, poste rendu à la fermeture
+        d = win.open_qrm_hunt()
+        expect("Pas de mesure" in d.level.text() and not d.b_off.isEnabled(), "chasse au parasite : rien sans son du poste")
+        d.timer.stop()
+        saved_log, lines = st.log_event, []
+        st.log_event = lines.append
+        t = 5000.0
+        try:
+            for phase, db in (("avant", 7.0), ("coupe", 1.0), ("remis", 7.0)):
+                clock = __import__("time").monotonic
+                if phase != "avant":
+                    d.name.setEditText("Box Internet")
+                    (d.hunt.unplug(t, d.name.currentText()) if phase == "coupe" else d.hunt.replug(t))
+                for k in range(9):
+                    t += 4.6
+                    d._opened = t
+                    d.tick(t, {"db": db + 0.2 * (k % 3), "gain_db": 2.0, "khz": 3855.0, "usable": True, "why": ""})
+                if phase == "avant":
+                    expect(d.b_off.isEnabled() and not d.b_on.isEnabled(), "prêt après la mesure de départ")
+                if phase == "coupe":
+                    expect("Rebranchez" in d.step.text() and d.b_on.isEnabled(), "baisse vue : rebrancher demandé")
+            app.processEvents()
+            if os.environ.get("ESSAI_QT_IMAGES"):
+                d.grab().save(os.path.join(os.environ["ESSAI_QT_IMAGES"], "parasite.png"))
+            expect("C'est lui" in d.table.toPlainText() and any("Box Internet" in x for x in lines) and st.qrm_hold_until > clock() - 1,
+                   "coupable désigné et noté au journal")
+        finally:
+            st.log_event = saved_log
+        d.close()
+        expect(st.qrm_hold_until == 0.0, "poste rendu à l'automatisme")
         # 2.39.0 — essais de l'installation : montage noté après coup, refus clair sans poste, comparaison affichée
         from datetime import datetime, timezone
         from wefax_station.qt.install_view import parse_since

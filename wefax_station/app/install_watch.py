@@ -279,6 +279,35 @@ class InstallWatchMixin:
         if not self.audio_live_connected:
             self._hotplug_pending = True  # entrée absente de la nouvelle liste : la reconnexion automatique prend le relais
 
+    def qrm_reading(self, now=None):
+        """2.46.0 — parasite du secteur sur le dernier son reçu (radio/qrm_hunt.py) : hauteur, gain possible, et si la lecture
+        peut servir à juger un appareil (pas de carte en cours, de scan ni de changement de fréquence récent)."""
+        import time
+
+        from wefax_station.radio.qrm_hunt import WINDOW_S, read_level
+
+        now = time.monotonic() if now is None else now
+        r = self.radio
+        khz = float(getattr(r, "actual_freq_khz", 0.0) or 0.0)
+        out = {"db": None, "gain_db": None, "khz": khz, "usable": False, "why": ""}
+        scanning = bool(getattr(self, "carrier_scan_active", False))
+        if khz != getattr(self, "_qrm_khz", None) or scanning:
+            self._qrm_khz, self._qrm_since = khz, now
+        if not self.audio_live_connected or now - float(getattr(self, "last_audio_callback", 0.0) or 0.0) > 3.0:
+            out["why"] = "Le son du poste n'arrive pas : vérifiez que la station est reliée au poste."
+            return out
+        if now - self._qrm_since < WINDOW_S + 0.5:
+            out["why"] = "Changement de fréquence en cours, un instant."
+            return out
+        m = read_level(self.audio_long_ring.copy(), float(self.audio_fs))
+        if m is None:
+            out["why"] = "Son absent ou interrompu, un instant."
+            return out
+        out.update(db=m["db"], gain_db=m["gain_db"], usable=True)
+        if int(getattr(self, "rx_current_line", 0) or 0) >= 10 and not getattr(self, "waiting_after_stop", False):
+            out.update(usable=False, why="Carte en cours : elle cache en partie le parasite. L'essai reprend à la fin de la carte.")
+        return out
+
     def signal_row(self, now=None):
         """Une ligne du suivi, ou None s'il n'y a rien à noter (poste absent, scan, veille APRS, relecture…)."""
         r = self.radio

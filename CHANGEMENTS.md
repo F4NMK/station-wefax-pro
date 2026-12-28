@@ -1,3 +1,12 @@
+# Version 2.46.0 (28/12/2026) — bulletins pris à l'heure ; parasite du secteur en direct
+
+Bilan des journaux de F4NMK du 25 au 28/12 : 157 cartes DWD au programme, 77 perdues station arrêtée ou sourde, 26 jamais vues ces jours-là, 54 recevables dont 46 reçues complètes.
+
+- **Bulletins retardés par une carte jamais émise.** Chaque matin, la carte d'altitude de 09:30 UTC était attendue, puis abandonnée 71 à 92 s après l'heure pour le bulletin de 09:30, déjà commencé. Le poste partait trop tôt pour que le créneau soit jugé muet : il ne l'apprenait jamais. Une écoute sans START qui couvre l'heure et la minute suivante compte maintenant. Après deux jours différents, le créneau ne retient plus un bulletin. Il reste écouté quand aucun bulletin n'est dû, il est attendu de nouveau après 7 jours sans nouvelle preuve, et un seul START l'innocente. Effet attendu après deux jours d'écoute.
+- **Parasite du secteur en direct** : *Réception › Essais › Parasite du secteur en direct : trouver l'appareil*. Hauteur des bouffées toutes les 4,5 s, courbe de 5 min, un appareil débranché puis rebranché à la fois. Le coupable n'est désigné que si le parasite tombe puis revient, car il varie aussi tout seul. Éprouvé sur les 19 enregistrements des 27 et 28/12, en simulant le branchement : 1,4 % de fausses accusations, 90 % de coupables trouvés au premier essai (70 % s'il ne pèse que 3 dB). Le poste reste sur sa fréquence, 30 min au plus. Aucune connexion Internet.
+
+test_v2460.
+
 # Version 2.45.0 (28/12/2026) — cartes décalées par les pertes de son ; mises à jour en présence de l'opérateur
 
 Journée du 28/12 de F4NMK (journaux, 8 cartes, sons).
