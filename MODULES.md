@@ -104,6 +104,7 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `dsp/second_pass.py`, `rtty/navtex_merge.py` | Seconde passe WEFAX sur l'audio de la carte (boucle avant + arrière) ; combinaison des rediffusions NAVTEX (2.25.0) | nouveau |
 | `dsp/multipath.py` | Échos de propagation : retard et force des deux trajets mesurés dans le son de la carte, trajets séparés, remis à l'heure et additionnés (2.43.0) | nouveau |
 | `dsp/mains_noise.py` | Recherche de QRM dans le son de la carte (parasite du secteur, autres rythmes, porteuses fixes) et correction du parasite du secteur (2.44.0) | nouveau |
+| `dsp/gap_realign.py` | Suite d'une carte remise en place après une perte de son (2.45.0) | nouveau |
 | `core/chart_job.py` | Seconde passe d'une carte calculée dans un programme séparé, à priorité basse (2.44.0) | nouveau |
 | `propagation/model.py`, `propagation/space_weather.py`, `propagation/advisor.py`, `qt/propagation_view.py` | Prévision de propagation : modèle F2 / MUF / absorption, flux solaire, Kp et ionosondes, conseil de fréquence, fenêtre des 24 h (2.26.0) | nouveau |
 | `qt/app.py`, `qt/view.py`, `qt/widgets.py`, `qt/dialogs.py`, `qt/settings.py`, `qt/bulletins.py`, `qt/winlink.py`, `qt/history.py` | Interface Qt (PySide6) : 2.16.0, toutes les fenêtres en 2.17.0 | nouveau |

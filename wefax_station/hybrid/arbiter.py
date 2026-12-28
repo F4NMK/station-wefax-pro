@@ -1565,6 +1565,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         if getattr(self.app, "aprs_session_active", False):  # 2.30.0 — veille APRS en VHF : rien ne bouge
             self.current_activity = "APRS"
             return
+        if getattr(self.app, "audio_deaf", False) and not getattr(self.app, "carrier_scan_active", False):
+            return  # 2.45.0 — Windows ne livre que du silence : ni scan, ni mesure, ni bulletin tant que le son n'est pas revenu
         if getattr(self.app, "carrier_scan_active", False):
             # 2.34.0 — la veille et le test de fading ont aussi leur limite (120 s) : une erreur dans leur chaîne de
             # mesures laissait `veille_active` levé et l'automatisme arrêté pour de bon

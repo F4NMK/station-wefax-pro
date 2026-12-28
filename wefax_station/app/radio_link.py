@@ -479,10 +479,14 @@ class RadioLinkMixin:
                     except queue.Full:
                         self.audio_drop_count = getattr(self, "audio_drop_count", 0) + 1
 
+            # 2.45.0 — accès direct au pilote (essai quand Windows rend muette la voie normale) : tous les canaux de la carte
+            api_name = str(sd.query_hostapis(int(dev_info.get("hostapi", 0))).get("name", ""))
+            channels = max(1, int(dev_info.get("max_input_channels", 1))) if "WDM-KS" in api_name else 1
+
             def _open(latency):
                 return sd.InputStream(
                     device=dev_id,
-                    channels=1,
+                    channels=channels,
                     samplerate=self.audio_fs,
                     dtype="float32",
                     blocksize=int(self.audio_fs * 0.10),
@@ -527,6 +531,12 @@ class RadioLinkMixin:
     def audio_gap_report(self):
         """2.26.2 — trous d'audio comblés depuis le dernier appel, pour le journal (fil de l'interface)."""
         gap = getattr(self, "audio_gap", None)
+        # 2.45.0 — le programme lui-même était-il figé au moment d'une perte ? (plus long silence entre deux passages ici)
+        tick = time.monotonic()
+        beats = self.__dict__.setdefault("_gap_beats", [])
+        beats.append(tick)
+        while beats and tick - beats[0] > 15.0:
+            beats.pop(0)
         if gap is None:
             return
         # drapeaux d'état de la carte son (débordement d'entrée…) : notés au journal, au plus toutes les 10 min
@@ -542,11 +552,18 @@ class RadioLinkMixin:
         while gap.events:
             _w, k, why = gap.events.popleft()
             ms = k / float(gap.fs) * 1000.0
+            if why == "vérification":  # 2.45.0
+                self.log_event(f"🩹 Perte de son revérifiée : {abs(ms):.0f} ms de silence {'ajoutés' if k > 0 else 'retirés'} "
+                               f"(≈ {abs(ms) / 500.0 * 1809:.0f} px).")
+                continue
             self.audio_gap_fills = getattr(self, "audio_gap_fills", 0) + 1
             line = int(getattr(self, "rx_current_line", 0) or 0)
+            hold = max([b - a for a, b in zip(beats, beats[1:])], default=0.0)
             self.log_event(
                 f"🩹 La carte son a perdu ≈ {ms:.0f} ms d'audio ({why}) vers la ligne {line} : autant de silence "
-                f"inséré, la suite de la carte garde son alignement (≈ {ms / 500.0 * 1809:.0f} px évités)."
+                f"inséré, la suite de la carte garde son alignement (≈ {ms / 500.0 * 1809:.0f} px évités). Programme "
+                + (f"figé {hold:.1f} s au même moment." if hold >= 0.5 * ms / 1000.0 and hold > 0.8
+                   else f"actif pendant ce temps (au plus {hold:.1f} s d'attente) : perte côté Windows ou USB.")
             )
 
     def clear_audio_gap(self):
@@ -564,8 +581,22 @@ class RadioLinkMixin:
             self.audio_stream = None
         self.audio_live_connected = False
 
-    def _auto_connect_ic705_audio(self):
-        """Choisit l'entrée audio du poste ; relit la liste des cartes son (radio branchée à chaud)."""
+    def _direct_audio_index(self, dev_list):
+        """2.45.0 — rang, dans la liste, de l'entrée du poste vue par le pilote sans passer par Windows Audio (WDM-KS)."""
+        try:
+            apis = [str(a.get("name", "")) for a in sd.query_hostapis()]
+            for i, item in enumerate(dev_list):
+                if is_radio_audio_input(item):
+                    d = sd.query_devices(int(item.split(":", 1)[0]), "input")
+                    if "WDM-KS" in apis[int(d.get("hostapi", 0))]:
+                        return i
+        except Exception as _exc:
+            note_swallowed("app.radio_link:wdmks", _exc)
+        return None
+
+    def _auto_connect_ic705_audio(self, direct=False):
+        """Choisit l'entrée audio du poste ; relit la liste des cartes son (radio branchée à chaud).
+        `direct` (2.45.0) : entrée du pilote WDM-KS si elle existe, sinon la voie habituelle."""
         if not HAS_AUDIO:
             self.log_event("ℹ️ Module sounddevice absent — Décodage en mode Simulation interne.")
             return False
@@ -583,6 +614,13 @@ class RadioLinkMixin:
             elif "USB" in up and best_idx == 0:
                 best_idx = i
 
+        if direct:
+            k = self._direct_audio_index(dev_list)
+            if k is not None:
+                self.show_audio_devices(dev_list, k)
+                self._on_audio_device_selected()
+                if self.audio_live_connected:
+                    return True
         self.show_audio_devices(dev_list, best_idx)
         self._on_audio_device_selected()
         return bool(self.audio_live_connected)

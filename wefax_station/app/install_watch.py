@@ -220,6 +220,7 @@ class InstallWatchMixin:
         flowing = now - float(getattr(self, "last_audio_callback", 0.0) or 0.0) < 3.0
         if not (r.port_open and r.handshake_ok and self.audio_live_connected and flowing) or getattr(self, "replay_active", False):
             self._zero_since = None
+            self.audio_deaf = False
             return
         if self.audio_ring.any():
             if getattr(self, "_zero_told", False):
@@ -228,6 +229,7 @@ class InstallWatchMixin:
                 if alert is not None and self._zero_tries >= 3:
                     alert(None)
             self._zero_since, self._zero_told, self._zero_tries = None, False, 0
+            self.audio_deaf = False
             return
         if getattr(self, "_zero_since", None) is None:
             self._zero_since = self._zero_last = now
@@ -248,7 +250,9 @@ class InstallWatchMixin:
                 self._on_audio_device_selected()
                 return
             text = ("⚠ Station sourde : Windows ne transmet plus que du silence, alors que le poste reçoit. Aucune carte ne peut "
-                    "être décodée. " + self._silent_audio_hint() + " Nouvel essai toutes les 5 min.")
+                    "être décodée. " + self._silent_audio_hint() + " Nouvel essai toutes les 5 min ; le poste reste sur sa "
+                    "fréquence en attendant.")
+            self.audio_deaf = True  # 2.45.0 — l'automatisme se tait : 5 h de scans et de mesures à vide le 28/12
             self.log_event(text)
             alert = getattr(self, "show_alert_banner", None)
             if alert is not None:
@@ -269,7 +273,9 @@ class InstallWatchMixin:
         from wefax_station.app.post_mortem import wake_display
 
         wake_display()
-        self._auto_connect_ic705_audio()
+        # 2.45.0 — une fois sur deux, l'entrée est ouverte directement au pilote (WDM-KS) : Windows rend muette sa voie normale
+        # pour un programme lancé session verrouillée. Essai non vérifié sur un vrai poste.
+        self._auto_connect_ic705_audio(direct=self._zero_tries % 2 == 0)
         if not self.audio_live_connected:
             self._hotplug_pending = True  # entrée absente de la nouvelle liste : la reconnexion automatique prend le relais
 

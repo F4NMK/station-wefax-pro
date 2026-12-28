@@ -114,6 +114,22 @@ class ChartSheet:
         self.roll_conf(-cut, n)
         self.phase_offset_px = (int(self.phase_offset_px) + int(cut)) % self.width
 
+    def shift_tail(self, row: int, s: int):
+        """2.45.0 — carte terminée : lignes à partir de `row` décalées de −s colonnes, son compris (seconde passe)."""
+        n, row, s = int(self.line), int(row), int(s)
+        for name in ("raw", "processed", "conf"):
+            arr = getattr(self, name)
+            arr[row:n] = np.roll(arr[row:n], -s, axis=1)
+        self.phase_offset_px = (int(self.phase_offset_px) + s) % self.width
+        tail = self.audio[row:n]
+        if len(self.audio) != n or not tail or any(x is None for x in tail):
+            return
+        flat = np.concatenate(tail)
+        k = int(round(s / self.width * float(np.median([len(x) for x in tail]))))
+        pad = np.zeros(abs(k), dtype=flat.dtype)
+        flat = np.concatenate([flat[k:], pad]) if k > 0 else np.concatenate([pad, flat[: len(flat) + k]])
+        self.audio[row:n] = np.split(flat, np.cumsum([len(x) for x in tail])[:-1])
+
     # ------------------------------------------------------------------ saut de ligne
     def check_line_jump(self):
         """Saut de phase de ligne (audio perdu) : la suite est remise d'un seul tenant. Renvoie

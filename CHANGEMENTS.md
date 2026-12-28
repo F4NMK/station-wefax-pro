@@ -1,3 +1,19 @@
+# Version 2.45.0 (28/12/2026) — cartes décalées par les pertes de son ; mises à jour en présence de l'opérateur
+
+Journée du 28/12 de F4NMK (journaux, 8 cartes, sons).
+
+- **Station sourde de 12:02 à 17:18 UTC, encore après une mise à jour.** Installée à 11:01, opérateur parti ; relancée à 12:02, session Windows verrouillée : 18 951 s de silence total, malgré un essai toutes les 5 min. Le matin, écran éteint, la station **déjà ouverte** avait reçu quatre cartes de suite. C'est donc la relance session verrouillée qui rend sourd.
+  - Une mise à jour, automatique ou demandée au menu, attend maintenant que l'opérateur soit devant le PC (session ouverte, clavier ou souris depuis moins de 10 min).
+  - Station sourde : plus de scans, de mesures ni de bulletins à vide ; le poste reste sur sa fréquence. Un essai sur deux ouvre l'entrée directement au pilote (WDM-KS). Non vérifié sur un vrai poste.
+  - Ligne « 💤 » corrigée : elle disait « aucune réception possible », ce qui est faux quand la station tourne déjà.
+- **Suite des cartes décalée après une perte de son.** Environ toutes les 1 à 4 h, le son s'interrompt 3 s. Le silence inséré à la place était trop court de 26 à 54 ms, toujours dans le même sens : la suite sautait de 95 à 195 colonnes. Cinq cartes sur la soixantaine des 25 au 28/12, dont la prévision H+108 de 08:28 recadrée à la main.
+  - La durée perdue est lue après stabilisation, puis revérifiée 8, 16 et 24 s plus tard (vérifié sur simulateur seulement).
+  - À la fin de la carte, le décalage restant est mesuré sur le dessin ou la marge blanche, et la suite remise en place, son compris (`dsp/gap_realign.py`). Vérifié sur les vraies cartes : les cinq sont réparées, les autres inchangées.
+  - Le journal dit si le programme était figé au moment de la perte : la cause des coupures de 3 s reste à trouver.
+- **Fiabilité des cartes corrigées du parasite du secteur** : elle affichait toujours 100 %. Elle reprend celle de la première passe, et la fusion des rediffusions ne reçoit plus cette fausse confiance.
+
+test_v2450.
+
 # Version 2.44.1 (28/12/2026) — la nuit sans cartes du 27 au 28/12
 
 Journaux envoyés par F4NMK. Dernière carte à 00:24 UTC (GYA1), puis deux pannes à la suite, sans rapport avec la propagation ni avec la fréquence choisie.

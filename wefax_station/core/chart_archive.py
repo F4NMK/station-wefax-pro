@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from wefax_station.dsp.gap_realign import find_gap_shifts
 from wefax_station.dsp.chart_restore import find_clipped_edge, find_frame_line, find_wrap_cut, trim_blank_rows, trim_phasing_rows
 from wefax_station.storage import layout
 from wefax_station.storage.atomic import (
@@ -32,7 +33,7 @@ from wefax_station.storage.atomic import (
 LINE_PX = 1809
 
 
-def finalize_sheet_geometry(sheet, phase_locked_from_header=False, slant_px_per_line=0.0):
+def finalize_sheet_geometry(sheet, phase_locked_from_header=False, slant_px_per_line=0.0, dwd=False):
     """Nettoie la géométrie de la feuille (en place). Renvoie la liste des messages à journaliser."""
     msgs = []
 
@@ -58,6 +59,13 @@ def finalize_sheet_geometry(sheet, phase_locked_from_header=False, slant_px_per_
             msgs.append(f"✂️ Lignes vides retirées : {top} en tête, {n - bottom} en queue.")
             n = int(sheet.line)
             conf = conf_of(n)
+    # 1 bis. 2.45.0 — suite d'une carte décalée par une perte de son (dsp/gap_realign.py)
+    if n >= 240 and conf is not None:
+        for row, s, how in find_gap_shifts(sheet.raw[:n], conf, dwd=dwd):
+            sheet.shift_tail(row, s)
+            msgs.append(f"🩹 Après la perte de son de la ligne {row}, la suite de la carte était décalée de {abs(s)} colonnes : "
+                        f"remise en place (mesuré sur {'le dessin' if how == 'dessin' else 'la marge blanche'}).")
+        conf = conf_of(n)
     # 2. recadrage horizontal final (carte sans phasage) sur toute la hauteur
     if n >= 200 and not phase_locked_from_header:
         cut, width, score = find_wrap_cut(sheet.raw[:n], conf)

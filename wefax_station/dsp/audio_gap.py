@@ -18,6 +18,9 @@ Deux parades :
    inséré à l'endroit du trou, avant de tout relâcher : la suite de la carte garde son origine de ligne,
    seules les lignes du trou sont vides (réparées par la restauration). Le reste d'erreur (quelques ms, la
    gigue des rappels) est rattrapé par le détecteur de saut sur l'image.
+3. 2.45.0 — sur l'IC-705 de F4NMK, la durée perdue était sous-estimée de 26 à 54 ms à chaque fois (cinq cartes des 25 au
+   28/12) : juste après la reprise, l'écart passe par un creux avant de se stabiliser. Il est maintenant lu en fin de mesure,
+   puis revérifié 8, 16 et 24 s plus tard ; le silence manquant est ajouté, ou retiré. dsp/gap_realign.py contrôle l'image.
 """
 
 from __future__ import annotations
@@ -29,7 +32,10 @@ import numpy as np
 
 
 class GapCompensator:
-    EVAL_S = 2.5  # durée de mesure après un incident (blocs retenus pendant ce temps)
+    EVAL_S = 4.0  # durée de mesure après un incident (blocs retenus pendant ce temps)
+    SETTLED_S = 2.0  # 2.45.0 — seule la fin de la mesure compte : la reprise passe par un creux
+    VERIFY_S = 8.0  # 2.45.0 — écart revérifié sur 8 s, trois fois
+    VERIFY_MAX_S = 0.25  # au-delà, ce n'est plus un reste de mesure
     HISTORY_S = 12.0  # écart de référence : minimum sur les rappels de cette durée avant l'incident
     LATE_S = 0.15  # rappel en retard de plus que cela sur la durée de son bloc : incident possible
     MIN_GAP_S = 0.008
@@ -43,6 +49,7 @@ class GapCompensator:
         self.prev_n = 0
         self.held = []  # blocs retenus pendant une mesure
         self.pending = None  # (instant de l'incident, écart de référence)
+        self.verify = None  # 2.45.0 — [début de la fenêtre, écart de référence, plus petit écart vu, contrôles restants]
         self.events = deque(maxlen=50)  # (instant, échantillons insérés, motif) pour le journal
         self.lock = threading.Lock()  # rappel audio (fil de la carte son) et station (vidage du flux)
 
@@ -55,6 +62,7 @@ class GapCompensator:
         out = self.held
         self.held = []
         self.pending = None
+        self.verify = None
         self.hist.clear()
         self.prev_wall = None
         return out
@@ -77,6 +85,7 @@ class GapCompensator:
             ref = min(d for _t, d in self.hist)
             why = "débordement signalé par la carte son" if overflow else "rappel audio en retard"
             self.pending = (wall, ref, why, float("inf"))
+            self.verify = None
         self.prev_wall, self.prev_n = wall, n
         self.count += n
         d = self._gap(wall)
@@ -84,10 +93,11 @@ class GapCompensator:
             self.hist.append((wall, d))
             while self.hist and wall - self.hist[0][0] > self.HISTORY_S:
                 self.hist.popleft()
-            return [block]
+            return self._verify(block, wall, d)
         self.held.append(block)
         t0, ref, why, low = self.pending
-        low = min(low, d)  # rappels rattrapés : l'écart redescend à son niveau réel
+        if wall - t0 >= self.EVAL_S - self.SETTLED_S:
+            low = min(low, d)  # rappels rattrapés : l'écart est revenu à son niveau réel
         self.pending = (t0, ref, why, low)
         if wall - t0 < self.EVAL_S:
             return []
@@ -101,5 +111,32 @@ class GapCompensator:
             self.count += k
             self.events.append((wall, k, why))
             self.hist.clear()  # l'historique d'avant le trou ne sert plus de référence
+            self.verify = [wall, ref, float("inf"), 3]
         self.hist.append((wall, self._gap(wall)))
         return out
+
+    def _verify(self, block, wall, d):
+        """2.45.0 — après un trou comblé : l'écart doit être revenu à sa valeur d'avant. Sinon le reste est corrigé."""
+        v = self.verify
+        if v is None:
+            return [block]
+        v[2] = min(v[2], d)
+        if wall - v[0] < self.VERIFY_S:
+            return [block]
+        rest = int(round(v[2] - v[1]))
+        v[0], v[2], v[3] = wall, float("inf"), v[3] - 1
+        if v[3] <= 0:
+            self.verify = None
+        if not self.MIN_GAP_S * self.fs <= abs(rest) <= self.VERIFY_MAX_S * self.fs:
+            return [block]
+        self.events.append((wall, rest, "vérification"))
+        self.hist.clear()
+        self.count += rest
+        if rest > 0:
+            return [np.zeros(rest, dtype=np.asarray(block).dtype), block]
+        return [block[-rest:]] if -rest < len(block) else self._drop(block, -rest)
+
+    def _drop(self, block, k):
+        """Silence en trop plus long qu'un bloc : seul ce bloc est retiré, le contrôle suivant finira."""
+        self.count += k - len(block)
+        return []

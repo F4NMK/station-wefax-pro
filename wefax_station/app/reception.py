@@ -1324,6 +1324,7 @@ class ReceptionMixin:
             self._sheet_obj(),
             phase_locked_from_header=bool(getattr(self, "phase_locked_from_header", False)),
             slant_px_per_line=float(self.slant_value()) * 25.0,
+            dwd=str(getattr(self.radio, "active_station_id", "") or "").startswith("DD"),
         ):
             self.log_event(msg)
         self.auto_margin_locked_for_chart = True
@@ -1566,11 +1567,14 @@ class ReceptionMixin:
             signed = self.signed_chart(body, stamp, reason, meta)
             stem2 = Path(str(stem) + "_2e_passe")
             meta2 = dict(meta or {})
+            pct = reliable_pixels_pct(res["confiance"])
+            if b.get("qrm_corrige") and meta2.get("pixels_fiables_pct") is not None:
+                pct = meta2["pixels_fiables_pct"]  # 2.45.0 — même signal reçu : corriger l'image ne le rend pas plus fiable
             meta2.update(
                 {
                     "seconde_passe": b,
-                    "pixels_fiables_pct": reliable_pixels_pct(res["confiance"]),
-                    **self._readability_meta(res["decodee"], reliable_pixels_pct(res["confiance"])),
+                    "pixels_fiables_pct": pct,
+                    **self._readability_meta(res["decodee"], pct),
                     "source": "échos séparés : les trajets reçus ont été isolés, remis à l'heure et additionnés, puis redécodés"
                     if b.get("echos")
                     else "parasite du secteur corrigé : instants bruités peu crus, puis remplis par leurs voisins sûrs"

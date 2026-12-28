@@ -476,7 +476,6 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
         rows = fill(rows, conf, cancel=cancel)
         if rows is None:
             return None
-        conf = np.maximum(np.asarray(conf), 0.6)  # trous déjà remplis : la restauration ne les refait pas
     conf_u8 = np.clip(np.asarray(conf) * 255.0, 0, 255).astype(np.uint8)
     if echo is not None or noise is not None:
         rows, conf_u8 = follow_crop(raw, rows, conf_u8)  # pas de recalage ligne à ligne : il remettrait les sauts de l'écho
@@ -484,7 +483,10 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
         rows, conf_u8 = align_to(raw, rows, conf_u8)
         stats["lignes_reprises_passe1"] = int(align_to.rows_from_reference)
     # image remplie : son grain a disparu, le rendu doux la laisserait grise et floue
-    body = render_body(rows, conf_u8, slope_px_per_line, rotation_quarters, restore, gentle=None if noise is None else False)
+    # trous déjà remplis : la restauration ne les refait pas. 2.45.0 — pour le rendu seulement ; la confiance archivée reste
+    # la vraie (elle valait 100 % partout, et la fusion des rediffusions s'y fiait)
+    body_conf = conf_u8 if noise is None else np.maximum(conf_u8, 153)
+    body = render_body(rows, body_conf, slope_px_per_line, rotation_quarters, restore, gentle=None if noise is None else False)
     n = min(len(raw), len(rows))
     stats.update(
         duree_s=round(time.monotonic() - t0, 1),

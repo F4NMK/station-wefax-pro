@@ -749,6 +749,137 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2450(app, root):
+    """2.45.0 — perte de son : durée mesurée après stabilisation, suite de la carte remise en place ; station sourde au repos."""
+    print("2.45.0 — perte de son : carte remise en place ; mise à jour seulement opérateur présent ; station sourde au repos")
+    import cv2
+
+    import wefax_station.app.post_mortem as pm
+    from wefax_station.core import self_update
+    from wefax_station.core.chart_archive import finalize_sheet_geometry
+    from wefax_station.core.chart_sheet import ChartSheet
+    from wefax_station.dsp.audio_gap import GapCompensator
+    from wefax_station.dsp.gap_realign import find_gap_shifts
+
+    # --- compensateur : juste après la reprise, l'écart passe par un creux (blocs remis en avance), puis se stabilise
+    fs, blk = 44100, 4410
+
+    def run(dip_s, dip_len_s, late_extra=0.0):
+        g, out, wall, rng = GapCompensator(fs), 0, 100.0, np.random.default_rng(5)
+        real = 0.0  # son réellement écoulé (s) depuis le début
+        for i in range(700):
+            real += 0.1
+            if i == 200:
+                real += 3.0
+            t = real
+            since = (i - 200) * 0.1
+            if i >= 200 and since < dip_len_s:
+                t -= dip_s  # rappels en avance pendant le creux
+            if late_extra and since > 5.0:
+                t += late_extra
+            out += sum(len(b) for b in g.push(np.ones(blk, np.float32), wall + t + rng.uniform(0, 0.004), overflow=i == 200))
+        out += sum(len(b) for b in g.held)
+        return 1000.0 * (real + late_extra - out / fs), list(g.events)
+
+    e1, ev1 = run(0.045, 1.5)
+    e2, ev2 = run(0.045, 6.0)
+    e3, ev3 = run(0.0, 0.0)
+    check("Perte de 3 s : reste d'erreur sous 8 ms, même si l'écart ne se stabilise qu'après 1,5 s ou 6 s (vérification)",
+          abs(e1) < 8 and abs(e2) < 8 and abs(e3) < 8 and any(w == "vérification" for _a, _b, w in ev2)
+          and not any(w == "vérification" for _a, _b, w in ev3), f"{e1:.1f} {e2:.1f} {e3:.1f} ms ; {len(ev1)} {len(ev2)} {len(ev3)}")
+
+    # --- carte : 6 lignes de silence puis suite trop à gauche ; perte dans l'en-tête blanc ; carte saine
+    def card(gap, shift, noise=0.0):
+        rng = np.random.default_rng(2)
+        a = np.full((900, 1809), 255, np.uint8)
+        yy = np.arange(90, 905, 5)
+        for k in range(15):
+            cv2.polylines(a, [np.c_[140 + k * 108 + 50 * np.sin(yy / 90.0 + k), yy].astype(np.int32)], False, 0, 3)
+        cv2.rectangle(a, (97, 90), (1742, 890), 0, 2)
+        for _ in range(90):
+            x0, y0 = int(rng.integers(120, 1600)), int(rng.integers(110, 880))
+            cv2.putText(a, str(rng.integers(960, 1045)), (x0, y0), cv2.FONT_HERSHEY_SIMPLEX, 0.6, 0, 2)
+        if noise:
+            a = np.where(rng.random(a.shape) < noise, rng.integers(0, 255, a.shape), a).astype(np.uint8)
+        c = np.full(a.shape, 220, np.uint8)
+        b = a.copy()
+        if gap is not None:
+            b[gap + 6:] = np.roll(a[gap + 6:], shift, axis=1)
+            b[gap:gap + 6], c[gap:gap + 6] = 128, 0
+        return a, b, c
+
+    ok, notes = True, []
+    for gap, shift, noise in ((40, -170, 0.03), (30, -120, 0.0), (420, -140, 0.03), (420, 0, 0.03), (None, 0, 0.03)):
+        ref, img, conf = card(gap, shift, noise)
+        got = find_gap_shifts(img, conf, dwd=True)
+        want = [] if not shift else [shift]
+        good = len(got) == len(want) and all(abs(g[1] - w) <= (25 if gap < 90 else 6) for g, w in zip(got, want))
+        ok &= good
+        notes.append(f"{gap}/{shift} → {[g[1:] for g in got]}")
+    check("Suite de carte décalée par une perte de son : mesurée sur le dessin ou la marge ; carte saine intacte", ok, " ; ".join(notes))
+    ref, img, conf = card(420, -140, 0.0)
+    sh = ChartSheet()
+    lens = 5512
+    line_audio = [np.interp(np.linspace(0, 1808, lens), np.arange(1809), r).astype(np.int16) for r in img]
+    for r, c, x in zip(img, conf, line_audio):
+        sh.add_line(r, c / 255.0, audio=x, audio_fs=11025.0)
+    msgs = finalize_sheet_geometry(sh, phase_locked_from_header=True, dwd=True)
+    k = int(sh.line) - 200
+    back = np.interp(np.linspace(0, lens - 1, 1809), np.arange(lens), sh.audio[k].astype(float))
+    same = np.corrcoef(back, sh.raw[k].astype(float))[0, 1]
+    check("Archivage : suite remise en place, son des lignes compris (la seconde passe voit la même carte)",
+          any("remise en place" in m for m in msgs) and same > 0.9 and len(sh.audio) == sh.line, f"{same:.2f} {msgs}")
+
+    # --- mise à jour : jamais session verrouillée
+    saved = (pm.operator_present, self_update.can_update_now, self_update.apply)
+    keep = {k: app.__dict__.get(k) for k in ("_update_pending", "_update_wait_logged", "show_status", "call_later", "run_on_ui_thread")}
+    calls, status, later = [], [], []
+    try:
+        self_update.can_update_now = lambda s, *a: (True, "")
+        self_update.apply = lambda: calls.append(1) or (False, "essai")
+        app.show_status = lambda text, *a: status.append(text)
+        app.call_later = lambda ms, fn: later.append(ms)
+        app.run_on_ui_thread = lambda fn: None
+        res = []
+        for present in (False, True, None):
+            pm.operator_present = lambda p=present: p
+            calls.clear()
+            app._update_pending, app._update_wait_logged = True, ""
+            app._software_update_poll()
+            t_end = time.time() + 3
+            while present is not False and not calls and time.time() < t_end:
+                time.sleep(0.01)
+            res.append((len(calls), bool(app._update_pending)))
+        check("Mise à jour : attend l'opérateur (session verrouillée = station sans son au redémarrage), sinon se fait",
+              res == [(0, True), (1, False), (1, False)] and "personne devant le PC" in status[0] and len(later) == 1, str(res))
+    finally:
+        pm.operator_present, self_update.can_update_now, self_update.apply = saved
+        for k, v in keep.items():
+            if v is None:
+                app.__dict__.pop(k, None)
+            else:
+                app.__dict__[k] = v
+
+    # --- station sourde : l'automatisme ne bouge plus
+    arb = app.hybrid_arbiter
+    seen = []
+    old = arb.__dict__.get("disarm_base_periodic_scan_timers")
+    try:
+        arb.disarm_base_periodic_scan_timers = lambda: seen.append(1)
+        scan, app.carrier_scan_active, app.audio_deaf = app.carrier_scan_active, False, True
+        arb.evaluate_hybrid_schedule()
+        quiet = not seen
+        app.audio_deaf = False
+        arb.evaluate_hybrid_schedule()
+        check("Station sourde : ni scan, ni mesure, ni changement de fréquence ; reprise dès le retour du son", quiet and seen == [1])
+    finally:
+        app.carrier_scan_active, app.audio_deaf = scan, False
+        if old is None:
+            arb.__dict__.pop("disarm_base_periodic_scan_timers", None)
+        else:
+            arb.disarm_base_periodic_scan_timers = old
+
+
 def test_v2441(app, root):
     """2.44.1 — nuit du 27 au 28/12 : PC endormi pendant une mise à jour, son à zéro, porteuse parasitée prise pour une carte."""
     print("2.44.1 — station sourde signalée et relancée ; PC éveillé pendant une mise à jour ; parasite du secteur sans fausse carte")
@@ -846,7 +977,7 @@ def test_v2441(app, root):
         pm._wevtutil = saved_w
     check("Veilles du PC : longue veille notée au journal, courte ignorée, veille sans fin gardée",
           len(per) == 2 and per[0] == (t0, t0 + timedelta(minutes=250)) and per[1][1] is None
-          and len(logs) == 1 and "00:52" in logs[0] and "05:02" in logs[0], f"{per} {logs}")
+          and len(logs) == 1 and "aucune réception" not in logs[0] and "00:52" in logs[0] and "05:02" in logs[0], f"{per} {logs}")
 
     # --- son à zéro : essais espacés sans fin, bandeau, retour
     r = app.radio
@@ -859,7 +990,7 @@ def test_v2441(app, root):
         r.port_open = r.handshake_ok = True
         app._zero_since = None
         app._on_audio_device_selected = lambda event=None: soft_open.append(1)
-        app._auto_connect_ic705_audio = lambda: full_open.append(1) or True
+        app._auto_connect_ic705_audio = lambda **k: full_open.append(1) or True
         app.show_alert_banner = lambda text, notify=False: banners.append(text)
         app.log_event = logs.append
         app.audio_live_connected, app.audio_ring = True, np.zeros(1000, np.float32)
@@ -1574,7 +1705,7 @@ def test_v2393(app, root):
               and any("Antenne revenue" in x for x in logs), str(logs)[:200])
         opened = []
         app._on_audio_device_selected = lambda event=None: opened.append(1)
-        app._auto_connect_ic705_audio = lambda: opened.append(1) or True  # 2.44.1 — 3e essai : liste audio relue
+        app._auto_connect_ic705_audio = lambda **k: opened.append(1) or True  # 2.44.1 — 3e essai : liste audio relue
         app.audio_live_connected, app.audio_ring = True, np.zeros(1000, np.float32)
         for i in range(12):
             app.last_audio_callback = 5000.0 + 6 * i
@@ -9291,6 +9422,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2450,
             test_v2441,
             test_v2440,
             test_v2430,

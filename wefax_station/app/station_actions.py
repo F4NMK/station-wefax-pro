@@ -496,7 +496,7 @@ class StationActionsMixin:
             self._update_pending = True
             self._update_wait_logged = ""
             self.log_event(f"⬇️ Mise à jour automatique programmée ({n} modification(s)) : elle sera faite entre deux "
-                           "cartes ou bulletins, sans rien couper.")
+                           "cartes ou bulletins, quand vous serez devant le PC.")
             self.call_later(1000, self._software_update_poll)
 
     def auto_update_enabled(self):
@@ -590,6 +590,13 @@ class StationActionsMixin:
         if getattr(self, "closing", False) or not getattr(self, "_update_pending", False):
             return
         ok, why = self_update.can_update_now(self)
+        if ok:
+            # 2.45.0 — 28/12 : relancée session verrouillée, la station n'a reçu que du silence, 3 h la nuit et 5 h l'après-midi.
+            # Vaut aussi pour une mise à jour demandée au menu : celle de 09:34 n'a pu se faire qu'à 11:01, opérateur parti
+            from wefax_station.app.post_mortem import operator_present
+
+            if operator_present() is False:
+                ok, why = False, "personne devant le PC : relancée session verrouillée, la station serait sans son"
         if not ok:
             if why != getattr(self, "_update_wait_logged", ""):
                 self._update_wait_logged = why

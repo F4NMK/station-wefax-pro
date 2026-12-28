@@ -297,13 +297,16 @@ def sleep_periods(events, min_s=600.0):
 
 
 def report_sleep(log, hours=24):
-    """2.44.1 — les veilles du PC des dernières 24 h, au journal : pendant ce temps, la station n'entend rien."""
+    """2.44.1 — les veilles du PC des dernières 24 h, au journal. 2.45.0 — une seule ligne, sans dire que la réception était
+    impossible : le 28/12, « en veille » de 09:40 à 12:01, écran éteint, la station a reçu quatre cartes."""
     stamp = _iso(_now() - timedelta(hours=hours)).replace("Z", ".000Z")
     ids = " or ".join(f"EventID={i}" for i in ("1", "42", "107", "506", "507"))
     evs = _wevtutil("System", f"*[System[({ids}) and TimeCreated[@SystemTime>='{stamp}']]]", count=300)
-    for a, b in sleep_periods(evs)[-6:]:
-        log(f"💤 Le PC était en veille de {a:%d/%m %H:%M} à " + (f"{b:%H:%M} UTC" if b else "… (fin non notée)")
-            + " : aucune réception possible pendant ce temps.")
+    per = sleep_periods(evs)[-6:]
+    if per:
+        log("💤 PC en veille ou écran éteint, dernières 24 h (UTC) : "
+            + " · ".join(f"{a:%d/%m %H:%M} → " + (f"{b:%H:%M}" if b else "…") for a, b in per)
+            + ". Une station déjà ouverte continue de recevoir ; relancée à ce moment-là, elle peut rester sans son.")
 
 
 def session_locked():
@@ -321,6 +324,28 @@ def session_locked():
         return False
     except Exception as _exc:
         note_swallowed("app.post_mortem:session", _exc)
+        return None
+
+
+def operator_present(idle_max_s=600.0):
+    """2.45.0 — quelqu'un devant le PC (session ouverte, clavier ou souris depuis moins de 10 min) ? None si on ne sait pas."""
+    locked = session_locked()
+    if locked is None:
+        return None
+    if locked:
+        return False
+    try:
+        class _Last(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+        info = _Last()
+        info.cbSize = ctypes.sizeof(info)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return None
+        now = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        return ((now - info.dwTime) & 0xFFFFFFFF) / 1000.0 <= idle_max_s
+    except Exception as _exc:
+        note_swallowed("app.post_mortem:presence", _exc)
         return None
 
 
