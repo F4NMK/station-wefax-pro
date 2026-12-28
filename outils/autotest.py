@@ -749,6 +749,138 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2441(app, root):
+    """2.44.1 — nuit du 27 au 28/12 : PC endormi pendant une mise à jour, son à zéro, porteuse parasitée prise pour une carte."""
+    print("2.44.1 — station sourde signalée et relancée ; PC éveillé pendant une mise à jour ; parasite du secteur sans fausse carte")
+    import subprocess
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+
+    import wefax_station.app.post_mortem as pm
+    import wefax_station.launcher as L
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
+
+    # --- porteuse blanche sans carte + 100 (ou 120) bouffées de bruit par seconde
+    fs, rng = 11025, np.random.default_rng(3)
+    n = int(40 * fs)
+    t = np.arange(n) / fs
+
+    def seen(audio):
+        d = WefaxStreamDemodulator(fs)
+        rows, conf = [], []
+        for i in range(int(len(audio) / (fs / 2))):
+            q = d.process_line(audio[int(round(i * fs / 2)):int(round((i + 1) * fs / 2))], shift=850.0)
+            rows.append(q[0])
+            conf.append(q[2])
+        rows, conf = np.array(rows), np.array(conf)
+        hits = [is_chart_structure(*line_structure(rows[i:i + 8], conf[i:i + 8])) for i in range(1, len(rows) - 8)]
+        return float(np.mean(hits)), rows, conf
+
+    import wefax_station.dsp.wefax_signature as WS
+
+    noise = rng.normal(size=n)
+    got = []
+    saved_comb = WS.is_mains_comb
+    for rate in (100.0, 120.0):
+        burst = np.where((t * rate) % 1.0 < 0.22, 1.1, 0.12)
+        audio = np.sin(2 * np.pi * 2325.0 * t) + burst * noise
+        new = seen(audio)[0]
+        WS.is_mains_comb = lambda *a: False
+        try:
+            old = seen(audio)[0]
+        finally:
+            WS.is_mains_comb = saved_comb
+        got.append((old, new))
+    check("Porteuse sans carte avec parasite du secteur (50 et 60 Hz) : prise pour une carte avant, plus maintenant",
+          all(o > 0.05 and nw < 0.01 for o, nw in got), str([(round(a, 2), round(b, 2)) for a, b in got]))
+    # vraie carte avec le même parasite ; image douce (satellite) ; hachures verticales régulières d'un autre pas
+    w = 1809
+    x = np.arange(w)
+    lines = np.full((80, w), 255.0)
+    for k in range(18):
+        for y in range(80):
+            c = int(60 + k * 97 + 25 * np.sin(y / 15.0 + k))
+            lines[y, c:c + 5] = 0
+    f = 1475.0 + 850.0 * lines[(t * 2).astype(int).clip(0, 79), ((t * 2) % 1.0 * w).astype(int).clip(0, w - 1)] / 255.0
+    chart_audio = np.sin(2 * np.pi * np.cumsum(f) / fs) + np.where((t * 100.0) % 1.0 < 0.22, 0.8, 0.1) * noise
+    share = seen(chart_audio)[0]
+    soft = np.array([128 + 90 * np.sin(x / 170.0 + y / 30.0) + 20 * np.sin(x / 47.0) for y in range(8)])
+    check("Vraie carte avec le même parasite et image satellite douce : toujours reconnues",
+          share > 0.8 and is_chart_structure(*line_structure(soft, np.ones_like(soft))), f"{share:.2f}")
+
+    # --- gardien : relu après une mise à jour, PC gardé éveillé
+    d = Path(tempfile.mkdtemp())
+    calls = []
+    saved = (L._diagnostic_dir, L.hold_awake, sys.argv)
+    try:
+        L._diagnostic_dir = lambda: d
+        L.hold_awake = lambda on: calls.append(bool(on))
+        rc = L.run_child([sys.executable, "-c", "import time; time.sleep(1.2)"], None, poll_s=0.1, awake_s=0.4)
+    finally:
+        L._diagnostic_dir, L.hold_awake, sys.argv = saved
+    check("Gardien : PC gardé éveillé après une relance, puis rendu à la station", rc == 0 and calls == [True, False], str(calls))
+    child = d / "enfant.py"
+    child.write_text("import os, sys\nf = sys.argv[0] + '.n'\nn = len(open(f).read()) if os.path.exists(f) else 0\n"
+                     "open(f, 'a').write('x')\nsys.exit(75 if n < 2 else 0)\n", encoding="utf-8")
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import wefax_station.launcher as L; first = id(L.run_child)\n"
+            "child = sys.argv[2]; sys.argv = [child]; rc = L.supervise(child); print('RC', rc, id(L.run_child) != first)")
+    env = dict(os.environ, HOME=str(d))
+    out = subprocess.run([sys.executable, "-c", code, str(Path(L.__file__).resolve().parents[1]), str(child)], env=env,
+                         capture_output=True, text=True, timeout=60).stdout
+    check("Gardien : deux mises à jour de suite, son propre code relu à chaque fois, station relancée",
+          "RC 0 True" in out and (d / "enfant.py.n").read_text() == "xxx", out[-200:])
+
+    # --- veilles du PC lues dans le journal de Windows
+    t0 = datetime(2026, 12, 28, 0, 52, tzinfo=timezone.utc)
+    kp = "Microsoft-Windows-Kernel-Power"
+    evs = [{"time": t0 + timedelta(minutes=m), "provider": kp, "id": i, "data": []}
+           for m, i in ((0, "506"), (250, "507"), (260, "506"), (262, "507"), (300, "42"))]
+    per = pm.sleep_periods(evs)
+    logs = []
+    saved_w = pm._wevtutil
+    try:
+        pm._wevtutil = lambda *a, **k: evs[:2]
+        pm.report_sleep(logs.append)
+    finally:
+        pm._wevtutil = saved_w
+    check("Veilles du PC : longue veille notée au journal, courte ignorée, veille sans fin gardée",
+          len(per) == 2 and per[0] == (t0, t0 + timedelta(minutes=250)) and per[1][1] is None
+          and len(logs) == 1 and "00:52" in logs[0] and "05:02" in logs[0], f"{per} {logs}")
+
+    # --- son à zéro : essais espacés sans fin, bandeau, retour
+    r = app.radio
+    keep = {k: getattr(r, k, None) for k in ("port_open", "handshake_ok")}
+    mine = ("_on_audio_device_selected", "_auto_connect_ic705_audio", "show_alert_banner", "log_event", "audio_live_connected",
+            "audio_ring", "last_audio_callback", "_zero_since", "_zero_last", "_zero_tries", "_zero_told")
+    before = {k: app.__dict__[k] for k in mine if k in app.__dict__}
+    banners, logs, soft_open, full_open = [], [], [], []
+    try:
+        r.port_open = r.handshake_ok = True
+        app._zero_since = None
+        app._on_audio_device_selected = lambda event=None: soft_open.append(1)
+        app._auto_connect_ic705_audio = lambda: full_open.append(1) or True
+        app.show_alert_banner = lambda text, notify=False: banners.append(text)
+        app.log_event = logs.append
+        app.audio_live_connected, app.audio_ring = True, np.zeros(1000, np.float32)
+        for i in range(600):  # une heure
+            app.last_audio_callback = 9000.0 + 6 * i
+            app._zero_audio_guard(now=9000.0 + 6 * i)
+        n_full = len(full_open)
+        app.audio_ring = np.full(1000, 1e-3, np.float32)
+        app.last_audio_callback = 9000.0 + 3600
+        app._zero_audio_guard(now=9000.0 + 3600)
+        check("Son à zéro pendant une heure : essais toutes les 5 min avec la liste audio relue, un seul bandeau, levé au retour",
+              len(soft_open) == 2 and 11 <= n_full <= 13 and len(banners) == 2 and "sourde" in banners[0] and banners[1] is None
+              and len(logs) == 5, f"{len(soft_open)} {n_full} {len(banners)} {len(logs)}")
+    finally:
+        for k, v in keep.items():
+            setattr(r, k, v)
+        for k in mine:
+            app.__dict__.pop(k, None)
+        app.__dict__.update(before)
+
+
 def test_v2440(app, root):
     """2.44.0 — recherche de QRM, parasite du secteur corrigé, bord droit replié."""
     print("2.44.0 — QRM : parasite du secteur reconnu et corrigé ; recadrage d'une image qui va jusqu'au bord")
@@ -1424,7 +1556,8 @@ def test_v2393(app, root):
     names = ("port_open", "handshake_ok", "s_meter_valid", "actual_att", "actual_rf_gain", "actual_preamp", "actual_freq_khz", "s_meter_raw")
     saved = {k: getattr(r, k, None) for k in names}
     mine = {k: app.__dict__.get(k) for k in ("log_event", "show_alert_banner", "audio_ring", "last_audio_callback", "audio_live_connected",
-                                             "_on_audio_device_selected", "carrier_scan_active", "connection_busy", "_cut_watch")}
+                                             "_on_audio_device_selected", "_auto_connect_ic705_audio", "carrier_scan_active",
+                                             "connection_busy", "_cut_watch")}
     try:
         r.port_open = r.handshake_ok = r.s_meter_valid = True
         r.actual_att, r.actual_rf_gain, r.actual_preamp, r.actual_freq_khz = False, 255, 1, 7880.0
@@ -1441,6 +1574,7 @@ def test_v2393(app, root):
               and any("Antenne revenue" in x for x in logs), str(logs)[:200])
         opened = []
         app._on_audio_device_selected = lambda event=None: opened.append(1)
+        app._auto_connect_ic705_audio = lambda: opened.append(1) or True  # 2.44.1 — 3e essai : liste audio relue
         app.audio_live_connected, app.audio_ring = True, np.zeros(1000, np.float32)
         for i in range(12):
             app.last_audio_callback = 5000.0 + 6 * i
@@ -9157,6 +9291,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2441,
             test_v2440,
             test_v2430,
             test_v2420,

@@ -1,3 +1,16 @@
+# Version 2.44.1 (28/12/2026) — la nuit sans cartes du 27 au 28/12
+
+Journaux envoyés par F4NMK. Dernière carte à 00:24 UTC (GYA1), puis deux pannes à la suite, sans rapport avec la propagation ni avec la fréquence choisie.
+
+- **De 00:50 à 05:10 UTC, station arrêtée.** Le dernier signe de vie tombe au moment où la 2.44.0, publiée à 00:48, s'installait. En se fermant, la station levait sa protection contre la veille du PC, puis fermait le son, étape déjà vue bloquée le 27/12. Plus rien ne gardait alors le PC éveillé. Que le PC se soit endormi est l'explication la plus probable, pas une certitude : les veilles ne figuraient pas toutes au journal.
+  - La protection reste active pendant une fermeture pour mise à jour, et le lanceur la tient à son tour jusqu'à 5 min après la relance.
+  - Le lanceur relit son propre code après chaque mise à jour. Avant, ses corrections (dont celle de la 2.42.0 contre les fermetures gelées) n'agissaient qu'après une fermeture et une relance à la main. **À faire une dernière fois pour cette version.**
+  - Les veilles du PC de plus de 10 min des dernières 24 h sont écrites au journal au démarrage (« 💤 »), veille moderne comprise.
+- **De 05:10 à 08:03 UTC, station sourde.** Le poste répondait, le S-mètre montrait S9+10 dB et le spectre voyait DDH3, mais Windows ne livrait que du silence : zéro exact pendant 10 379 s. La station a rouvert l'entrée trois fois en 37 s, puis n'a plus rien tenté ni signalé. Le son est revenu à 08:03:52, 8 s avant le premier clic de l'opérateur et 83 s avant le changement de fréquence : c'est le retour devant le PC qui l'a rétabli.
+  - Bandeau rouge « Station sourde », avec la cause si la session Windows est verrouillée.
+  - Nouvel essai toutes les 5 min, sans fin : écran réveillé un instant, liste des cartes son relue, entrée rouverte. Non vérifié sur un vrai silence de Windows.
+- **Porteuse sans carte prise pour une carte** : trouvé en cherchant la cause, sur le son DDH3 de 22:49 UTC. Le parasite du secteur fait exactement 50 bouffées par ligne : deux lignes de bruit se ressemblent comme deux lignes de carte. Une « carte en cours » de 21 min bloquait alors tout changement de fréquence. La ressemblance est maintenant refusée quand elle ne vient que de ce peigne. Part des lignes prises pour une carte : ce son, 18 % → 0 ; les dix vraies réceptions du 27/12 gardent leur reconnaissance (écart nul sur sept, 1 à 4 points sur les trois autres). test_v2441.
+
 # Version 2.44.0 (28/12/2026) — recherche de QRM, parasite du secteur corrigé, recadrage
 
 Idée de F4NMK : « une recherche de QRM embarquée dans le logiciel qui servirait à corriger les données reçues ».

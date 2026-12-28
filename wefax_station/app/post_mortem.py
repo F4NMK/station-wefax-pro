@@ -276,6 +276,65 @@ def windows_events_since(since):
     return sorted([e for e in found if e["time"] is not None], key=lambda e: e["time"])
 
 
+_SLEEP_IN = {("Microsoft-Windows-Kernel-Power", "42"), ("Microsoft-Windows-Kernel-Power", "506")}
+_SLEEP_OUT = {("Microsoft-Windows-Kernel-Power", "507"), ("Microsoft-Windows-Kernel-Power", "107"),
+              ("Microsoft-Windows-Power-Troubleshooter", "1")}
+
+
+def sleep_periods(events, min_s=600.0):
+    """[(début, fin ou None)] : veilles du PC d'au moins `min_s`, d'après les événements de Windows (veille classique 42,
+    veille moderne 506 / 507)."""
+    out, start = [], None
+    for e in sorted((e for e in events if e["time"] is not None), key=lambda e: e["time"]):
+        key = (e["provider"], e["id"])
+        if key in _SLEEP_IN:
+            start = start or e["time"]
+        elif key in _SLEEP_OUT and start is not None:
+            if (e["time"] - start).total_seconds() >= min_s:
+                out.append((start, e["time"]))
+            start = None
+    return out + ([(start, None)] if start is not None else [])
+
+
+def report_sleep(log, hours=24):
+    """2.44.1 — les veilles du PC des dernières 24 h, au journal : pendant ce temps, la station n'entend rien."""
+    stamp = _iso(_now() - timedelta(hours=hours)).replace("Z", ".000Z")
+    ids = " or ".join(f"EventID={i}" for i in ("1", "42", "107", "506", "507"))
+    evs = _wevtutil("System", f"*[System[({ids}) and TimeCreated[@SystemTime>='{stamp}']]]", count=300)
+    for a, b in sleep_periods(evs)[-6:]:
+        log(f"💤 Le PC était en veille de {a:%d/%m %H:%M} à " + (f"{b:%H:%M} UTC" if b else "… (fin non notée)")
+            + " : aucune réception possible pendant ce temps.")
+
+
+def session_locked():
+    """Session Windows verrouillée ? True / False, None si on ne sait pas (lecture seule)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        u32 = ctypes.windll.user32
+        u32.OpenInputDesktop.restype = ctypes.c_void_p
+        u32.CloseDesktop.argtypes = [ctypes.c_void_p]
+        h = u32.OpenInputDesktop(0, False, 0x0001)  # refusé à un programme ordinaire quand l'écran est verrouillé
+        if not h:
+            return True
+        u32.CloseDesktop(h)
+        return False
+    except Exception as _exc:
+        note_swallowed("app.post_mortem:session", _exc)
+        return None
+
+
+def wake_display():
+    """Rallume l'écran un instant, comme un mouvement de souris (rien de permanent)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(0x00000001 | 0x00000002))
+    except Exception as _exc:
+        note_swallowed("app.post_mortem:ecran", _exc)
+        return False
+
+
 def describe_event(ev):
     """Une ligne en français pour l'opérateur."""
     t = ev["time"].strftime("%d/%m %H:%M:%S UTC")
@@ -364,7 +423,13 @@ def crash_trace_summary(path):
 
 
 def report_previous_session(marker, crash_dir, log, lookback_days=7):
-    """Au démarrage (fil de travail) : dit au journal comment la session précédente s'est terminée."""
+    """Au démarrage (fil de travail) : fin de la session précédente, puis veilles du PC (2.44.1)."""
+    _report_previous_end(marker, crash_dir, log, lookback_days)
+    report_sleep(log)
+
+
+def _report_previous_end(marker, crash_dir, log, lookback_days=7):
+    """Dit au journal comment la session précédente s'est terminée."""
     prev = marker.previous
     kept = sorted(Path(crash_dir).glob("plantage_qt_*.txt"))
     if prev is None:

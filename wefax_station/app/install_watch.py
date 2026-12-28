@@ -166,6 +166,7 @@ class InstallWatchMixin:
     # ------------------------------------------------------------------ surveillance
     GUARD_MS = 6000
     ZERO_AUDIO_S = 12.0
+    ZERO_AUDIO_SLOW_S = 300.0  # 2.44.1 — après trois essais rapides, un essai toutes les 5 min tant que le son est à zéro
     antenna_cut = False  # vrai pendant une coupure : la relève et le préampli automatiques attendent
 
     def _signal_guard_loop(self):
@@ -209,7 +210,9 @@ class InstallWatchMixin:
 
     def _zero_audio_guard(self, now=None):
         """Son du poste à zéro exact alors que le poste répond : flux Windows muet. Le 25/12, 3 min de silence total après un
-        redémarrage, scan compris, sans un mot dans le journal. L'entrée audio est rouverte, trois fois au plus."""
+        redémarrage, scan compris, sans un mot dans le journal. L'entrée audio est rouverte trois fois de suite.
+        2.44.1 — puis toutes les 5 min : le 28/12, trois essais en 37 s, puis plus rien pendant 2 h 53, et le son n'est revenu
+        qu'au retour de l'opérateur devant le PC."""
         import time
 
         now = time.monotonic() if now is None else now
@@ -221,18 +224,54 @@ class InstallWatchMixin:
         if self.audio_ring.any():
             if getattr(self, "_zero_told", False):
                 self.log_event(f"🔊 Son du poste revenu après {now - self._zero_since:.0f} s de silence total.")
+                alert = getattr(self, "show_alert_banner", None)
+                if alert is not None and self._zero_tries >= 3:
+                    alert(None)
             self._zero_since, self._zero_told, self._zero_tries = None, False, 0
             return
         if getattr(self, "_zero_since", None) is None:
             self._zero_since = self._zero_last = now
             self._zero_tries, self._zero_told = 0, False
             return
-        if now - self._zero_last >= self.ZERO_AUDIO_S and self._zero_tries < 3:
+        if self._zero_tries >= 3:
+            if now - self._zero_last >= self.ZERO_AUDIO_SLOW_S:
+                self._zero_last = now
+                self._zero_tries += 1
+                self._reopen_silent_audio()
+            return
+        if now - self._zero_last >= self.ZERO_AUDIO_S:
             self._zero_last, self._zero_told = now, True
             self._zero_tries += 1
             self.log_event(f"🔇 Le poste répond mais son audio est à zéro exact depuis {now - self._zero_since:.0f} s : entrée audio "
                            f"rouverte (essai {self._zero_tries}/3). Si cela dure : volume ou micro coupé dans Windows ?")
-            self._on_audio_device_selected()
+            if self._zero_tries < 3:
+                self._on_audio_device_selected()
+                return
+            text = ("⚠ Station sourde : Windows ne transmet plus que du silence, alors que le poste reçoit. Aucune carte ne peut "
+                    "être décodée. " + self._silent_audio_hint() + " Nouvel essai toutes les 5 min.")
+            self.log_event(text)
+            alert = getattr(self, "show_alert_banner", None)
+            if alert is not None:
+                alert(text, notify=True)
+            self._reopen_silent_audio()
+
+    @staticmethod
+    def _silent_audio_hint():
+        from wefax_station.app.post_mortem import session_locked
+
+        locked = session_locked()
+        if locked:
+            return "La session Windows est verrouillée : déverrouillez-la, le son devrait revenir."
+        return "Touchez une touche ou la souris du PC, puis vérifiez le volume et l'accès au micro dans Windows."
+
+    def _reopen_silent_audio(self):
+        """Écran réveillé un instant, liste des cartes son relue, entrée du poste rouverte (aucun réglage changé)."""
+        from wefax_station.app.post_mortem import wake_display
+
+        wake_display()
+        self._auto_connect_ic705_audio()
+        if not self.audio_live_connected:
+            self._hotplug_pending = True  # entrée absente de la nouvelle liste : la reconnexion automatique prend le relais
 
     def signal_row(self, now=None):
         """Une ligne du suivi, ou None s'il n'y a rien à noter (poste absent, scan, veille APRS, relecture…)."""

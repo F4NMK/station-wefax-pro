@@ -149,7 +149,35 @@ def note_closing(code, reason):
         pass
 
 
-def run_child(cmd, env, limit_s=None, poll_s=0.5):
+AWAKE_AFTER_S = 300.0  # le PC reste éveillé 5 min après une relance ; la station prend ensuite le relais
+
+
+def hold_awake(on):
+    """2.44.1 — empêche la mise en veille du PC pendant une relance (aucun réglage de Windows n'est changé). Nuit du 27
+    au 28/12 : la station lève sa protection en se fermant ; entre deux versions, plus rien ne gardait le PC éveillé."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0)))
+    except Exception:
+        return False
+
+
+def fresh_launcher():
+    """2.44.1 — gardien relu dans la version installée. Avant, une correction du gardien n'agissait qu'après une
+    fermeture et une relance à la main : le programme gardien, lui, ne redémarrait jamais. None si la relecture échoue."""
+    import importlib
+
+    try:
+        return importlib.reload(sys.modules[__name__])
+    except Exception as exc:
+        print(f"Gardien : nouvelle version non relue ({exc}) ; la précédente continue.")
+        return None
+
+
+def run_child(cmd, env, limit_s=None, poll_s=0.5, awake_s=0.0):
     """Lance la station et rend son code de sortie. 2.42.0 — si elle a annoncé sa fermeture et tourne encore après
     30 s, elle est arrêtée d'ici, avec le code qu'elle voulait rendre. Le 27/12 à 17:43 UTC, la garde interne de la
     2.41.1 n'a rien pu faire pendant 4 min : le blocage gardait le verrou de Python, seul un autre programme peut agir."""
@@ -162,8 +190,11 @@ def run_child(cmd, env, limit_s=None, poll_s=0.5):
         flag.unlink(missing_ok=True)
     except OSError:
         pass
+    if awake_s > 0:
+        hold_awake(True)
     child = subprocess.Popen(cmd, env=env)
     asked = None
+    release = time.monotonic() + awake_s if awake_s > 0 else None
     while True:
         try:
             return child.wait(timeout=poll_s)
@@ -173,10 +204,15 @@ def run_child(cmd, env, limit_s=None, poll_s=0.5):
             child.wait()
             raise
         if asked is None:
+            if release is not None and time.monotonic() >= release:
+                hold_awake(False)
+                release = None
             try:
                 asked = (time.monotonic(), json.loads(flag.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 continue
+            hold_awake(True)  # 2.44.1 — la station se ferme : le PC ne doit pas s'endormir avant la relance
+            release = None
         elif time.monotonic() - asked[0] >= limit_s:
             code = int(asked[1].get("code", 0))
             print(f"Fermeture bloquée depuis {limit_s:.0f} s : la station est arrêtée par le gardien (code {code}).")
@@ -186,7 +222,7 @@ def run_child(cmd, env, limit_s=None, poll_s=0.5):
             return code
 
 
-def supervise(script=None):
+def supervise(script=None, after_update=False):
     """Gardien : lance la station comme sous-programme et la relance après un plantage (2.24.0).
 
     F4NMK, 10-11/12/2026 : deux arrêts brutaux, la station restée arrêtée 7 h puis 13 h. Renvoie le code de
@@ -205,10 +241,11 @@ def supervise(script=None):
     else:
         cmd = [sys.executable, str(Path(script or sys.argv[0]).resolve())] + sys.argv[1:] + [CHILD_FLAG]
     starts = []
+    awake_s = AWAKE_AFTER_S if after_update else 0.0
     env = dict(os.environ)
     while True:
         try:
-            rc = run_child(cmd, env)
+            rc = run_child(cmd, env, awake_s=awake_s)
         except KeyboardInterrupt:
             return 0
         except OSError as exc:
@@ -218,9 +255,17 @@ def supervise(script=None):
             _restart_log(0, "mise a jour")
             print("Mise à jour appliquée : relance dans la nouvelle version.")
             env.pop("WEFAX_RELANCE_INFO", None)
+            os.environ.pop("WEFAX_RELANCE_INFO", None)
+            newer = fresh_launcher()
+            if newer is not None and "after_update" in newer.supervise.__code__.co_varnames:
+                return newer.supervise(script, after_update=True)
+            awake_s = AWAKE_AFTER_S
             continue
         if not restart_wanted(rc):
+            hold_awake(False)
             return rc
+        hold_awake(True)
+        awake_s = AWAKE_AFTER_S
         now = time.time()
         starts = [t for t in starts if now - t < RESTART_WINDOW_S] + [now]
         code = f"0x{rc & 0xFFFFFFFF:08X}" if rc >= 0 else f"signal {-rc}"
@@ -230,6 +275,7 @@ def supervise(script=None):
                    f"code {code}) : relance automatique suspendue. Relancez-la vous-même ; la cause est écrite au "
                    "journal au démarrage (lignes 🩺).")
             print(msg)
+            hold_awake(False)
             _pause(msg)
             return rc
         print(f"Station arrêtée brutalement (code {code}) : relance automatique dans {RESTART_DELAY_S} s "

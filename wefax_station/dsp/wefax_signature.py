@@ -20,8 +20,44 @@ IMAGE_MIN_CORR = 0.5
 IMAGE_MIN_STD = 12.0
 
 
+# 2.44.1 — bouffées du secteur : 100 (réseau 50 Hz) ou 120 (60 Hz) par seconde, soit 50 ou 60 tout rond par ligne d'une
+# demi-seconde. Deux lignes de bruit pur se ressemblent alors comme deux lignes de carte.
+MAINS_PER_LINE = (50, 60)
+MAINS_CLOSE = 0.2  # la ressemblance ne baisse pas de plus que cela quand on décale d'une bouffée entière…
+MAINS_CONTRAST = 0.2  # … et chute d'au moins cela quand on décale d'une demi-bouffée
+
+
+def _shifted_corr(rows, confs, shift):
+    """Ressemblance médiane de chaque ligne avec la suivante décalée de `shift` points (0.0 si non mesurable)."""
+    out = []
+    for a, b, ca, cb in zip(rows[:-1], rows[1:], confs[:-1], confs[1:]):
+        b, cb = np.roll(b, shift), np.roll(cb, shift)
+        m = (ca > 0.5) & (cb > 0.5)
+        if np.sum(m) > 300 and np.std(a[m]) > 4 and np.std(b[m]) > 4:
+            out.append(float(np.corrcoef(a[m], b[m])[0, 1]))
+    return float(np.median(out)) if out else 0.0
+
+
+def is_mains_comb(rows, confs, corr):
+    """Vrai si la ressemblance entre lignes ne vient que des bouffées du secteur (peigne régulier).
+
+    F4NMK, 27/12 à 22:49 UTC : 21 min de porteuse sans carte sur DDH3, prises pour une carte en cours. Un peigne se
+    superpose à lui-même décalé d'une bouffée et s'oppose à lui-même décalé d'une demie ; un dessin perd sa ressemblance
+    dans les deux cas, une image douce (satellite) la garde dans les deux cas."""
+    n = rows.shape[1]
+    for k in MAINS_PER_LINE:
+        full, half = int(round(n / k)), int(round(n / k / 2))
+        same = max(_shifted_corr(rows, confs, full), _shifted_corr(rows, confs, -full))
+        if same < corr - MAINS_CLOSE:
+            continue
+        if same - max(_shifted_corr(rows, confs, half), _shifted_corr(rows, confs, -half)) >= MAINS_CONTRAST:
+            return True
+    return False
+
+
 def line_structure(rows, confs):
-    """(corrélation médiane entre lignes successives, écart-type vidéo) sur des lignes démodulées."""
+    """(corrélation médiane entre lignes successives, écart-type vidéo) sur des lignes démodulées.
+    2.44.1 — corrélation rendue nulle quand elle ne vient que du parasite du secteur."""
     rows = np.asarray(rows, dtype=np.float64)
     confs = np.asarray(confs, dtype=np.float64)
     corrs = []
@@ -34,6 +70,8 @@ def line_structure(rows, confs):
     corr = round(float(np.median(corrs)), 3) if len(corrs) >= max(1, int(0.7 * (len(rows) - 1))) else 0.0
     sel = confs > 0.5
     std = round(float(np.std(rows[sel])) if np.any(sel) else 0.0, 1)
+    if corr >= IMAGE_MIN_CORR and std >= IMAGE_MIN_STD and is_mains_comb(rows, confs, corr):
+        corr = 0.0
     return corr, std
 
 

@@ -823,7 +823,8 @@ class StationCoreMixin:
             self.save_bulletin_draft()
         except OSError as exc:
             self.log_event("Brouillon non sauve : " + repr(exc))
-        self._set_power(False)
+        if reason != "mise a jour":  # 2.44.1 — le PC pouvait s'endormir au milieu d'une mise à jour (nuit du 28/12)
+            self._set_power(False)
         # 2.21.3 — gain RF baissé par l'automatisme rendu à l'opérateur avant de couper la liaison : sinon le
         # poste reste au palier réduit et, au démarrage suivant, ce palier devient la « référence de
         # l'opérateur » (F4NMK, 03/12 : 100 % la veille, 80 % au matin, plafond abaissé sans le savoir).
