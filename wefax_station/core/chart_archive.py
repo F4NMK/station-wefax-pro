@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wefax_station.dsp.chart_restore import find_frame_line, find_wrap_cut, trim_blank_rows, trim_phasing_rows
+from wefax_station.dsp.chart_restore import find_clipped_edge, find_frame_line, find_wrap_cut, trim_blank_rows, trim_phasing_rows
 from wefax_station.storage import layout
 from wefax_station.storage.atomic import (
     CONFIDENCE_LEVELS,
@@ -69,6 +69,14 @@ def finalize_sheet_geometry(sheet, phase_locked_from_header=False, slant_px_per_
                 f"📐 Recadrage final : coupe au milieu d'une bande blanche de {width} px "
                 f"(décalage {cut} px, confiance {score:.0f} %)."
             )
+    # 2 bis. 2.44.0 — image du DWD qui va jusqu'au bord : ses dernières colonnes étaient repliées à gauche
+    if n >= 240:
+        cut = find_clipped_edge(sheet.raw[:n])
+        if cut is not None:
+            sheet.raw[:n] = np.roll(sheet.raw[:n], -cut, axis=1)
+            sheet.roll_conf(-cut, n)
+            sheet.phase_offset_px = (sheet.phase_offset_px + cut) % LINE_PX
+            msgs.append(f"📐 Bord droit replié à gauche ({cut} colonnes, encre coupée net) : image remise d'un seul tenant.")
     # 3. 2.9.7 — bord droit replié à gauche du trait de cadre (Northwood dessine jusque dans l'impulsion
     #    de phasage : 82 px de la carte GYA3 du 19/11 17:12 étaient à gauche du cadre). La marge blanche
     #    des cartes DWD n'est jamais concernée (aucun dessin à gauche).

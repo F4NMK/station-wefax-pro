@@ -23,7 +23,7 @@ os.environ["WEFAX_NO_UPDATE_WATCH"] = "1"  # 2.31.2 — pas d'interrogation de G
 
 
 def main():
-    faulthandler.dump_traceback_later(int(os.environ.get("ESSAI_QT_DELAI", "100")), exit=True)
+    faulthandler.dump_traceback_later(int(os.environ.get("ESSAI_QT_DELAI", "180")), exit=True)
     from wefax_station.storage import portable as P
 
     P.PortableWorkspaceManager._resolve_explicit_portable_root = lambda self: TMP / "StationWEFAXPro"

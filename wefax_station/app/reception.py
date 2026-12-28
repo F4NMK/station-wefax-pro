@@ -1517,7 +1517,7 @@ class ReceptionMixin:
             return
         import threading
 
-        from wefax_station.dsp.second_pass import build_second_pass
+        from wefax_station.core import chart_job
         from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
 
         params = dict(
@@ -1539,7 +1539,7 @@ class ReceptionMixin:
 
         def work():
             try:
-                res = build_second_pass(**params)
+                res = chart_job.run(params)  # 2.44.0 — programme séparé : la réception et l'interface ne sont pas ralenties
             except Exception as exc:
                 self.log_event("🔁 Seconde passe impossible : " + repr(exc))
                 self.run_on_ui_thread(lambda: self._launch_fusion(key))
@@ -1554,6 +1554,7 @@ class ReceptionMixin:
 
         try:
             b = res["bilan"]
+            self._note_qrm(b.get("qrm"), meta)
             if not b.get("retenue", True):
                 self.log_event(
                     f"🔁 Seconde passe non archivée : signal au-dessus du seuil FM (clics {b.get('clics_pct', 0):.2f} % "
@@ -1572,6 +1573,8 @@ class ReceptionMixin:
                     **self._readability_meta(res["decodee"], reliable_pixels_pct(res["confiance"])),
                     "source": "échos séparés : les trajets reçus ont été isolés, remis à l'heure et additionnés, puis redécodés"
                     if b.get("echos")
+                    else "parasite du secteur corrigé : instants bruités peu crus, puis remplis par leurs voisins sûrs"
+                    if b.get("qrm_corrige")
                     else "seconde passe : audio de la carte redémodulé (accord final, boucle avant + arrière)",
                 }
             )
@@ -1587,6 +1590,9 @@ class ReceptionMixin:
                     f"{echo['part_echo'] * 100:.0f} % de la puissance. Les deux ont été remis ensemble et la carte redécodée : "
                     f"{files[-1].name} (historique, à comparer avec la première)."
                 )
+            elif b.get("qrm_corrige"):
+                self.log_event(f"🔌 Carte redécodée en se méfiant du parasite du secteur ({b.get('duree_s', 0):.0f} s) : "
+                               f"{files[-1].name} (historique, à comparer avec la première).")
             else:
                 self.log_event(
                     f"🔁 Seconde passe terminée en {b.get('duree_s', 0):.0f} s : bruit du fond de carte "
@@ -1596,12 +1602,39 @@ class ReceptionMixin:
                     + f". Carte : {files[-1].name} (historique)."
                 )
             pend = (getattr(self, "_pending_fusions", None) or {}).get(str(stem))
-            if pend is not None and (echo or float(b.get("clics_pct", 0.0)) >= CLICKS_PREFER_PCT):
+            if pend is not None and (echo or b.get("qrm_corrige") or float(b.get("clics_pct", 0.0)) >= CLICKS_PREFER_PCT):
                 pend["decodee"], pend["confiance"] = res["decodee"], res["confiance"]
                 pend["seconde_passe"] = True
         except Exception as exc:
             self.log_event("🔁 Seconde passe non enregistrée : " + repr(exc))
         self._launch_fusion(str(stem))
+
+    def _note_qrm(self, qrm, meta):
+        """2.44.0 — recherche de QRM : une ligne au journal et une dans qrm_station.csv (évolution par heure et par fréquence)."""
+        if not qrm:
+            return
+        from wefax_station.dsp.mains_noise import describe
+
+        text = describe(qrm)
+        if text:
+            self.log_event("🔌 QRM reconnu : " + text + ".")
+        if getattr(self, "replay_active", False):
+            return
+        try:
+            from wefax_station.launcher import _diagnostic_dir
+
+            path = _diagnostic_dir() / "qrm_station.csv"
+            m, info = qrm.get("secteur") or {}, meta or {}
+            new = not path.exists()
+            with path.open("a", encoding="utf-8") as f:
+                if new:
+                    f.write("date_utc;station;frequence_khz;bouffee_db;duree_ms;part_du_bruit;gain_possible_db;rythmes_hz;porteuses_hz\n")
+                f.write(";".join(str(x) for x in (
+                    datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"), info.get("station", ""), info.get("carrier_khz", ""),
+                    m.get("bouffee_db", 0), m.get("duree_ms", 0), m.get("part_bruit", 0), m.get("gain_possible_db", 0),
+                    " ".join(map(str, qrm.get("rythmes_hz") or [])), " ".join(map(str, qrm.get("porteuses_hz") or [])))) + "\n")
+        except (OSError, ValueError) as exc:
+            self.log_event("🔌 Relevé de QRM non écrit : " + repr(exc))
 
     # ----------------------------------------------- fusion des rediffusions (2.27.0)
     def _launch_fusion(self, key):

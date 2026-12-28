@@ -517,6 +517,39 @@ def trim_phasing_rows(img, max_rows=200, dark_min=0.65):
     return end
 
 
+def find_clipped_edge(img, reach=60, block=60):
+    """2.44.0 — Petite bande du bord droit repliée à gauche : décalage à appliquer (colonnes), ou None.
+
+    Le phasage donne le début de ligne à quelques points près. Une carte DWD ordinaire a 165 colonnes de marge blanche à cet
+    endroit et le reste ne se voit pas. Mais une image qui va jusqu'au bord (vœux du DWD du 27/12/2026, 21:29) laissait ses
+    12 dernières colonnes à gauche de la feuille : des morceaux de lettres, coupés net à la même colonne sur toute la hauteur.
+    On cherche cette coupure : de l'encre contre le bord gauche, qui s'arrête à la même colonne dans presque tous les blocs,
+    suivie d'une marge blanche, et de l'encre aussi contre le bord droit (c'est la même image)."""
+    a = np.asarray(img)
+    if a.ndim != 2 or a.shape[0] < 4 * block or a.shape[1] < 4 * reach:
+        return None
+    ink = (cv2.medianBlur(np.clip(a, 0, 255).astype(np.uint8), 5) < 128).astype(np.float32)
+    head = ink[:, : 2 * reach + 8]
+    dens = head.mean(axis=0)
+    best, cut = 0.0, None
+    for x in range(4, reach + 1):
+        left, right = float(dens[max(0, x - 8) : x].mean()), float(dens[x + 1 : x + 9].mean())
+        margin = float(dens[x + 1 : x + 1 + reach].mean())
+        if left >= 0.015 and left > 4.0 * right and left > 4.0 * margin and left - right > best:
+            best, cut = left - right, x
+    if cut is None or float(ink[:, -12:].mean()) < 0.3 * float(dens[:cut].mean()):
+        return None
+    seen = good = 0
+    for r0 in range(0, len(a) - block + 1, block):
+        part = head[r0 : r0 + block].mean(axis=0)
+        if part[max(0, cut - 8) : cut].mean() < 0.03:
+            continue
+        seen += 1
+        step = [part[max(0, x - 5) : x].mean() - part[x + 1 : x + 6].mean() for x in range(4, reach + 5)]
+        good += abs(int(np.argmax(step)) + 4 - cut) <= 3
+    return int(cut) + 2 if seen >= 3 and good >= 0.7 * seen else None
+
+
 def find_frame_line(img, slope_px_per_line=0.0, search_frac=0.08, block=60):
     """2.9.7 — Trait de cadre gauche d'une carte dont le bord droit a été replié à gauche.
 

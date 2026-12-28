@@ -164,6 +164,7 @@ class WefaxStreamDemodulator:
         self.zi_num = np.zeros(len(self.h_vid) - 1)
         self.zi_den = np.zeros(len(self.h_vid) - 1)
         self.zi_mask = np.zeros(len(self.h_bb) - 1)
+        self.zi_noise = None
         self.zi_pre = np.zeros((self._sos_pre.shape[0], 2))
         self.prev_z = None
         self.snr_env_db = None
@@ -296,7 +297,7 @@ class WefaxStreamDemodulator:
 
     # ------------------------------------------------------------- traitement
     def process_line(
-        self, x, center=1900.0, shift=800.0, line_width=1809, qrn_blanker=True, conditioner=True
+        self, x, center=1900.0, shift=800.0, line_width=1809, qrn_blanker=True, conditioner=True, noise=None
     ):
         x = np.asarray(x, dtype=np.float64)
         n = len(x)
@@ -371,6 +372,12 @@ class WefaxStreamDemodulator:
         w = np.clip(r, 0.0, 1.3) ** 2
         w[r < 0.22] = 0.0
         w[bmask > 0.15] = 0.0
+        if noise is not None:  # 2.44.0 — bruit relatif connu à chaque instant (parasite du secteur, dsp/mains_noise.py)
+            h2 = self.h_bb**2 / np.sum(self.h_bb**2)  # vu à travers le filtre de bande de base
+            if self.zi_noise is None or len(self.zi_noise) != len(h2) - 1:
+                self.zi_noise = np.ones(len(h2) - 1) * sp_signal.lfilter_zi(h2, 1.0)
+            seen, self.zi_noise = sp_signal.lfilter(h2, 1.0, np.asarray(noise, np.float64), zi=self.zi_noise)
+            w = w / np.maximum(seen, 1.0)
         w[(freq < black - 350.0) | (freq > white + 350.0)] = 0.0
 
         # 5. filtre vidéo normalisé

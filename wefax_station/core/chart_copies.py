@@ -65,13 +65,14 @@ def product_key(meta):
 def _echoes_separated(stem, suffix):
     try:
         meta = json.loads((stem.parent / f"{stem.name}{suffix}.json").read_text(encoding="utf-8"))
-        return bool((meta.get("seconde_passe") or {}).get("echos"))
+        done = meta.get("seconde_passe") or {}
+        return bool(done.get("echos") or done.get("qrm_corrige"))
     except (OSError, ValueError, AttributeError):
         return False
 
 
 def _best_version(stem):
-    """Décodée et confiance d'une carte archivée. 2.43.0 — la seconde passe n'est prise que si les échos y ont été séparés :
+    """Décodée et confiance d'une carte archivée. 2.43.0 — la seconde passe n'est prise que si échos ou parasite du secteur y ont été corrigés :
     l'ancienne (boucle à verrouillage de phase) est moins bonne que la première à tous les niveaux mesurés (2.42.0)."""
     det = stem.parent / "details"
     for suffix in ("_2e_passe", ""):

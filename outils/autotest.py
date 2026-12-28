@@ -749,6 +749,108 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2440(app, root):
+    """2.44.0 — recherche de QRM, parasite du secteur corrigé, bord droit replié."""
+    print("2.44.0 — QRM : parasite du secteur reconnu et corrigé ; recadrage d'une image qui va jusqu'au bord")
+    import cv2
+
+    from wefax_station.core.chart_archive import finalize_sheet_geometry
+    from wefax_station.core.chart_sheet import ChartSheet
+    from wefax_station.dsp import mains_noise as MN
+    from wefax_station.dsp.chart_restore import find_clipped_edge, restore_chart
+    from wefax_station.dsp.second_pass import build_second_pass
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.sim.hf_channel import _rayleigh_process
+
+    fs, w, h = 11025, 1809, 120
+    chart = np.full((h, w), 255, np.uint8)
+    rng = np.random.default_rng(8)
+    for k in range(20):
+        yy = np.arange(0, h + 10, 5)
+        cv2.polylines(chart, [np.c_[90 + k * 80 + 30 * np.sin(yy / 40.0 + k), yy].astype(np.int32)], False, 0, 2)
+    for y0 in range(22, h - 4, 32):
+        for x0 in range(50, w - 90, 140):
+            cv2.rectangle(chart, (x0 - 2, y0 - 15), (x0 + 46, y0 + 3), 255, -1)
+            cv2.putText(chart, str(rng.integers(950, 1045)), (x0, y0), cv2.FONT_HERSHEY_SIMPLEX, 0.5, 0, 2)
+    t = np.arange(int(h * fs / 2)) / fs
+    pos = t / 0.5
+    line = np.minimum(pos.astype(int), h - 1)
+    col = np.minimum(((pos - line) * w).astype(int), w - 1)
+    tone = np.exp(2j * np.pi * np.cumsum(1900.0 + 421.0 * np.where(chart[line, col] > 128, 1.0, -1.0)) / fs)
+    level = 0.4 + 0.6 * _rayleigh_process(len(t), fs, 0.3, rng)
+    noise = rng.standard_normal(len(t)) * np.sqrt(0.5 * fs / 2 / 3000.0 * 10 ** (-0.8))
+    grid = 50.02 + 0.02 * np.sin(t / 9.0)  # réseau : 49,99 à 50,04 Hz
+    turn = (2.0 * np.cumsum(grid) / fs) % 1.0
+    bursts = np.where(turn < 0.2, 4.0, 1.0)  # 2 ms toutes les 10 ms, 12 dB
+
+    def cut(y):
+        e = [int(round(i * fs / 2)) for i in range(h + 1)]
+        return [np.clip(y[a:b] * 0.1 * 32767, -32768, 32767).astype(np.int16) for a, b in zip(e[:-1], e[1:])]
+
+    def detail(im):
+        hp = lambda a: a.astype(np.float32) - cv2.GaussianBlur(a.astype(np.float32), (0, 0), 6)  # noqa: E731
+        a, b = hp(np.asarray(im))[4:-4], hp(chart)
+        return max(float(np.corrcoef(a.ravel(), np.roll(b, s, 1)[4 : len(im) - 4].ravel())[0, 1]) for s in range(-20, 21))
+
+    def first(lines):
+        dem = WefaxStreamDemodulator(fs)
+        out = [dem.process_line(a / 32768.0, center=1900.0, shift=850.0, line_width=w) for a in lines]
+        rows = np.array([o[0] for o in out], np.uint8)
+        return rows, restore_chart(rows, np.array([o[2] for o in out]))
+
+    clean = np.real(level * tone)
+    air = cut(clean + noise * bursts)
+    raw, seen = first(air)
+    res = build_second_pass(raw, air, float(fs), 850.0, 0.0)
+    b = res["bilan"]
+    m = (b.get("qrm") or {}).get("secteur") or {}
+    check("QRM du secteur reconnu : 100 bouffées par seconde, environ 2 ms, malgré la carte et la dérive du réseau",
+          m.get("secteur_hz") == 50.0 and 1.2 <= m.get("duree_ms", 0) <= 3.0 and m.get("bouffee_db", 0) >= 5.0, str(m))
+    before, after = detail(seen), detail(res["corps"])
+    check("… corrigé : la carte retrouve plus de détails", b.get("qrm_corrige") is True and after > before + 0.03,
+          f"{before:.3f} → {after:.3f}")
+    from wefax_station.core import chart_job
+
+    params = dict(raw=raw, audio=air, fs=float(fs), shift=850.0, afc_hz=0.0, slope_px_per_line=0.0, rotation_quarters=0,
+                  qrn_blanker=True, conditioner=True, sharpness="AUTO", restore=(True, True, False))
+    apart = chart_job.run(dict(params, cancel=lambda: False))
+    check("Calcul de la carte dans un programme séparé : même résultat, à l'octet près",
+          np.array_equal(apart["corps"], res["corps"]) and apart["bilan"]["qrm_corrige"] is True, str(apart["bilan"])[:200])
+    t0 = time.monotonic()
+    stopped = chart_job.run(dict(params, cancel=lambda: time.monotonic() - t0 > 1.0))
+    check("… arrêté aussitôt quand la station se ferme", stopped is None and time.monotonic() - t0 < 4.0,
+          f"{time.monotonic() - t0:.1f} s")
+    plain = np.concatenate(cut(clean + noise * 1.6)) / 32768.0
+    found, _m = MN.search(plain, fs)
+    check("Bruit sans rythme : aucun QRM annoncé", MN.describe(found) is None, str(found))
+    n = np.arange(len(plain))
+    f2, _m = MN.search(plain + 0.03 * np.cos(2 * np.pi * 1003.0 * n / fs), fs)
+    f3, _m = MN.search(plain + np.where((n * 37.0 / fs) % 1.0 < 0.05, 0.4, 0.0) * rng.standard_normal(len(plain)), fs)
+    check("Autres QRM : porteuse fixe et rythme étranger au secteur nommés",
+          f2["porteuses_hz"] == [1003] and [round(x) for x in f3["rythmes_hz"]] == [37], f"{f2} {f3}")
+    LOG.clear()
+    app._note_qrm(b["qrm"], {"station": "DDH3"})
+    check("Journal : le QRM est décrit en une phrase", any("🔌 QRM reconnu : parasite du secteur, 100 bouffées" in x for x in LOG),
+          " | ".join(LOG)[:200])
+
+    wide = np.full((600, w), 255, np.uint8)
+    for y0 in range(30, 600, 25):
+        cv2.line(wide, (300, y0), (w - 1, y0 + 12), 0, 3)
+        cv2.putText(wide, "Empfaenger", (w - 120, y0), cv2.FONT_HERSHEY_SIMPLEX, 0.8, 0, 2)
+    folded = np.roll(wide, 12, axis=1)
+    framed = np.full((600, w), 255, np.uint8)
+    framed[20:580, 90:1700] = np.where(rng.random((560, 1610)) < 0.03, 0, 255)
+    cv2.rectangle(framed, (90, 20), (1700, 580), 0, 3)
+    check("Bord droit replié : 12 colonnes trouvées ; image bien calée ou carte avec marge, rien",
+          abs((find_clipped_edge(folded) or 0) - 12) <= 2 and find_clipped_edge(wide) is None and find_clipped_edge(framed) is None,
+          str(find_clipped_edge(folded)))
+    sheet = ChartSheet()
+    sheet.raw, sheet.conf, sheet.line = folded.copy(), np.ones(folded.shape, np.float32), len(folded)
+    msgs = finalize_sheet_geometry(sheet, phase_locked_from_header=True)
+    check("… et remises à droite à l'archivage, même avec un phasage reçu",
+          any("d'un seul tenant" in x for x in msgs) and (sheet.raw[: sheet.line, :20] < 128).mean() < 0.01, " | ".join(msgs))
+
+
 def test_v2430(app, root):
     """2.43.0 — échos de propagation : les deux trajets séparés puis additionnés (dsp/multipath.py)."""
     print("2.43.0 — échos : trajets séparés, remis à l'heure et additionnés")
@@ -9055,6 +9157,7 @@ def main():
             test_planner,
             test_yaesu,
             test_v2350,
+            test_v2440,
             test_v2430,
             test_v2420,
             test_v2412,

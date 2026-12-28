@@ -1,3 +1,14 @@
+# Version 2.44.0 (28/12/2026) — recherche de QRM, parasite du secteur corrigé, recadrage
+
+Idée de F4NMK : « une recherche de QRM embarquée dans le logiciel qui servirait à corriger les données reçues ».
+
+- **Le QRM de la station** : un son de 21 min de porteuse sans carte (DDH3, 27/12 à 22:49 UTC) le montre seul. 100 bouffées de bruit par seconde, d'environ 2 ms, 11 à 14 dB au-dessus du bruit calme, soit 60 à 78 % de la puissance du bruit. Le rythme suit la fréquence du réseau électrique (99,92 à 100,04 Hz) : d'où les hachures obliques qui changent de pente. C'est la signature d'un redresseur d'alimentation à découpage. Le même rythme est présent dans les onze sons du 27/12, faible sur 11 MHz, fort sur 3,8 et 8 MHz.
+- **Recherche de QRM** (`dsp/mains_noise.py`) après chaque carte : parasite du secteur (50 ou 60 Hz), autres rythmes, porteuses fixes à côté du signal. Une phrase au journal (« 🔌 QRM reconnu… ») et une ligne dans `qrm_station.csv` (configuration/demarrage) : évolution par heure et par fréquence.
+- **Correction** : la forme du bruit change à chaque bouffée (cohérence 0,02), on ne peut pas la retrancher ; mais on sait quand elle vient. Le démodulateur croit peu ces instants, et les points douteux sont remplis par leurs voisins sûrs en gardant les contours. Détails retrouvés : vraies cartes dans le vrai bruit de la station, avec fading, 0,74 → 0,80 (6 essais, tous meilleurs) ; vraie carte DDH3 de 19:15 contre son modèle net, 0,772 → 0,787. Supprimer le parasite à la source donnerait 0,85 au même banc.
+- **Emploi** : comme pour les échos, la carte corrigée est rangée à côté de la première (« 2e passe ») et sert de base à la fusion. Seulement si la bouffée dépasse 3 dB (un bruit sans rythme donne 0,3 dB), sur les cartes au trait à 120 lignes/min.
+- **Calcul séparé** (`core/chart_job.py`) : la recherche d'échos (2.43.0) et de QRM se fait dans un autre programme, à priorité basse. Dans un fil de la station, elle ralentissait l'interface : au contrôle automatique, l'essai de l'interface dépassait 100 s.
+- **Recadrage** : une image du DWD qui va jusqu'au bord laissait ses 10 à 12 dernières colonnes à gauche de la feuille (vœux du DWD du 27/12, carte des glaces du 26/12). Le phasage étant reçu, rien n'était vérifié ensuite. La coupure nette de l'encre est maintenant cherchée à l'archivage. Sur 579 images disponibles : ces deux cas trouvés, et deux petites images d'essai artificielles. test_v2440.
+
 # Version 2.43.0 (27/12/2026) — échos de propagation : les deux trajets sont séparés, puis additionnés
 
 Demande de F4NMK : « il faut comprendre la physique derrière tout cela et ne pas faire seulement des ajustements à la louche ». Nouveau module `dsp/multipath.py`.

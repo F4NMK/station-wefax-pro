@@ -194,6 +194,10 @@ def supervise(script=None):
     import os
     import time
 
+    if "--calcul-carte" in sys.argv:  # 2.44.0 — calcul d'une carte pour la station déjà ouverte (core/chart_job.py)
+        from wefax_station.core.chart_job import execute
+
+        return execute(sys.argv[sys.argv.index("--calcul-carte") + 1])
     if CHILD_FLAG in sys.argv or not auto_restart_enabled():
         return None
     if getattr(sys, "frozen", False):

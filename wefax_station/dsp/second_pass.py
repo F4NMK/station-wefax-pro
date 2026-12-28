@@ -201,7 +201,7 @@ class _Replay(WefaxStreamDemodulator):
 
 
 def redecode(lines, fs, shift, center=1900.0, afc_hz=0.0, qrn_blanker=True, conditioner=True,
-             sharpness="AUTO", pause_s=0.0, cancel=None, min_clicks_pct=None):
+             sharpness="AUTO", pause_s=0.0, cancel=None, min_clicks_pct=None, noise=None):
     """Redémodule les lignes audio (int16 ou float) d'une carte. Renvoie (image uint8, confiance 0..1, bilan).
 
     `pause_s` : courte pause toutes les 50 lignes (le fil de la seconde passe laisse la main à l'interface).
@@ -223,7 +223,7 @@ def redecode(lines, fs, shift, center=1900.0, afc_hz=0.0, qrn_blanker=True, cond
                 return None
             r, _flag, c, obs = dem.process_line(
                 as_float(a), center=center, shift=shift, line_width=1809, qrn_blanker=qrn_blanker,
-                conditioner=conditioner,
+                conditioner=conditioner, noise=None if noise is None else noise[i],
             )
             rows.append(r)
             confs.append(c)
@@ -394,15 +394,40 @@ def paper_noise(img):
     return float(np.std(f[white] - blur[white]))
 
 
+def two_tone_120(raw, audio, fs):
+    """Carte au trait à 120 lignes par minute (les corrections qui suivent supposent les deux)."""
+    from wefax_station.dsp import multipath
+
+    sizes = [len(a) for a in audio]
+    return bool(sizes) and multipath.two_tone(raw) and abs(np.median(sizes) / float(fs) - multipath.LINE_S) <= 0.002
+
+
+def find_qrm(audio, fs, shift):
+    """2.44.0 — recherche de QRM dans le son de la carte : (bilan, bruit relatif ligne par ligne ou None)."""
+    from wefax_station.dsp import mains_noise
+
+    sizes = [len(a) for a in audio]
+    y = np.concatenate([np.asarray(a) for a in audio]) if sizes else np.zeros(0)
+    y = y / 32768.0 if y.dtype == np.int16 else y.astype(np.float64)
+    if len(y) < 20 * fs:
+        return None, None
+    found, mains = mains_noise.search(y, float(fs), float(shift))
+    if found["secteur"] is None:
+        return found, None
+    level = mains_noise.relative_noise(mains)
+    ends = np.cumsum(sizes)
+    return found, [level[e - n : e] for n, e in zip(sizes, ends)]
+
+
 def separate_echoes(raw, audio, fs, shift, cancel=None):
     """2.43.0 — (lignes audio à un seul trajet, mesure de l'écho) si un écho net est présent, sinon None (dsp/multipath.py)."""
     from wefax_station.dsp import multipath
 
-    if int(round(float(shift))) not in multipath.DEVIATION or not multipath.two_tone(raw):
+    if int(round(float(shift))) not in multipath.DEVIATION:
+        return None
+    if not two_tone_120(raw, audio, fs):
         return None
     sizes = [len(a) for a in audio]
-    if not sizes or abs(np.median(sizes) / float(fs) - multipath.LINE_S) > 0.002:  # 120 lignes par minute seulement
-        return None
     y = np.concatenate([np.asarray(a) for a in audio])
     y = y / 32768.0 if y.dtype == np.int16 else y.astype(np.float64)
     out, info = multipath.separate(y, float(fs), shift, cancel=cancel, only_if_worthwhile=True)
@@ -428,20 +453,38 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
     if echo is not None:  # 2.43.0 — échos : trajets séparés puis remis ensemble, et décodage habituel
         res = redecode(echo[0], fs, shift, qrn_blanker=False, conditioner=False, sharpness=sharpness, pause_s=pause_s,
                        cancel=cancel, min_clicks_pct=float("inf"))
+    qrm = noise = None
     if res is None:
+        qrm, noise = find_qrm(audio, fs, shift)
+        if noise is not None and two_tone_120(raw, audio, fs):  # 2.44.0 — instants bruités du secteur : peu crus, puis remplis
+            res = redecode(audio, fs, shift, afc_hz=afc_hz, qrn_blanker=qrn_blanker, conditioner=conditioner,
+                           sharpness=sharpness, pause_s=pause_s, cancel=cancel, min_clicks_pct=float("inf"), noise=noise)
+        else:
+            noise = None
+    if res is None:
+        if cancel is not None and cancel():
+            return None
         res = redecode(audio, fs, shift, afc_hz=afc_hz, qrn_blanker=qrn_blanker, conditioner=conditioner,
                        sharpness=sharpness, pause_s=pause_s, cancel=cancel, min_clicks_pct=CLICKS_KEEP_PCT)
         echo = None
     if res is None:
         return None
     rows, conf, stats = res
+    if noise is not None:
+        from wefax_station.dsp.mains_noise import fill
+
+        rows = fill(rows, conf, cancel=cancel)
+        if rows is None:
+            return None
+        conf = np.maximum(np.asarray(conf), 0.6)  # trous déjà remplis : la restauration ne les refait pas
     conf_u8 = np.clip(np.asarray(conf) * 255.0, 0, 255).astype(np.uint8)
-    if echo is not None:
+    if echo is not None or noise is not None:
         rows, conf_u8 = follow_crop(raw, rows, conf_u8)  # pas de recalage ligne à ligne : il remettrait les sauts de l'écho
     else:
         rows, conf_u8 = align_to(raw, rows, conf_u8)
         stats["lignes_reprises_passe1"] = int(align_to.rows_from_reference)
-    body = render_body(rows, conf_u8, slope_px_per_line, rotation_quarters, restore)
+    # image remplie : son grain a disparu, le rendu doux la laisserait grise et floue
+    body = render_body(rows, conf_u8, slope_px_per_line, rotation_quarters, restore, gentle=None if noise is None else False)
     n = min(len(raw), len(rows))
     stats.update(
         duree_s=round(time.monotonic() - t0, 1),
@@ -450,11 +493,14 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
     )
     if echo is not None:
         stats["echos"] = echo[1]
-    stats["retenue"] = echo is not None or worth_keeping(stats)
+    if qrm is not None:
+        stats["qrm"] = qrm
+        stats["qrm_corrige"] = noise is not None
+    stats["retenue"] = echo is not None or noise is not None or worth_keeping(stats)
     return {"decodee": rows, "confiance": conf_u8, "corps": body, "bilan": stats}
 
 
-def render_body(rows, conf_u8, slope_px_per_line=0.0, rotation_quarters=0, restore=(True, True, False)):
+def render_body(rows, conf_u8, slope_px_per_line=0.0, rotation_quarters=0, restore=(True, True, False), gentle=None):
     """Carte finale à partir d'une image décodée : pente, restauration et rotation comme pour la première
     passe (sert à la seconde passe et à la fusion des rediffusions)."""
     from wefax_station.dsp.chart_restore import restore_chart
@@ -467,7 +513,7 @@ def render_body(rows, conf_u8, slope_px_per_line=0.0, rotation_quarters=0, resto
             cw[i] = np.roll(cw[i], -s)
     fft, tensor, adapt = restore
     processed = restore_chart(work, conf=cw, repair=bool(fft), flatten=bool(tensor), binarize=bool(adapt),
-                              gentle=None) if (fft or tensor or adapt) else work
+                              gentle=gentle) if (fft or tensor or adapt) else work
     return np.rot90(processed, k=-int(rotation_quarters)) if rotation_quarters else processed
 
 
