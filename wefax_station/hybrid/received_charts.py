@@ -27,7 +27,10 @@ CACHE_S = 45.0
 
 
 def well_received(meta):
-    """Vrai si cette réception (ou cette fusion) n'a plus rien à gagner."""
+    """Vrai si cette réception (ou cette fusion) n'a plus rien à gagner.
+
+    2.48.1 — la seconde passe ne compte pas : son image, lissée ou ramenée à deux tons, n'a presque plus ni point isolé ni gris,
+    et l'indice y monte à 97-100 même quand la carte reçue vaut 54 (DDH3 du 28/12 à 08:28). La carte serait restée abîmée."""
     try:
         good = float(meta.get("lisibilite_pct") or 0.0) >= GOOD_PCT and int(meta.get("lines") or 0) >= MIN_LINES
     except (TypeError, ValueError):
@@ -50,6 +53,8 @@ class ReceivedCharts:
         self._read_at, good = mono, {}
         for day in self._day_dirs(now):
             for f in (Path(day) / "cartes").glob("*.json"):
+                if f.stem.endswith("_2e_passe"):
+                    continue
                 try:
                     meta = json.loads(f.read_text(encoding="utf-8"))
                 except (OSError, ValueError):

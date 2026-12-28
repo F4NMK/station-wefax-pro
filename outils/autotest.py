@@ -776,13 +776,14 @@ def test_v2480(app, root):
         cards.mkdir()
         rc = ReceivedCharts(lambda now: [Path(tmp)])
         (cards / "a.json").write_text(_json.dumps(bad[0]), encoding="utf-8")
+        (cards / "a_2e_passe.json").write_text(_json.dumps(dict(good, lisibilite_pct=100.0)), encoding="utf-8")  # 2.48.1
         poor = rc.satisfied("DWD", SLOTS["DWD"], at(12, 30))
         (cards / "a_fusion_carte.json").write_text(_json.dumps(dict(good, fusion=["a", "b"])), encoding="utf-8")
         rc.refresh(at(12, 30), force=True)
         first, second = rc.satisfied("DWD", SLOTS["DWD"], at(12, 30)), rc.satisfied("DWD", SLOTS["DWD"], at(13, 50))
         original, tomorrow = rc.satisfied("DWD", SLOTS["DWD"], at(10, 45)), rc.satisfied(
             "DWD", SLOTS["DWD"], at(12, 30) + timedelta(days=1))
-    check("Rediffusions de 12:36 et 13:56 superflues quand l'analyse de 10:50 est bonne ; jamais l'original, ni une copie abîmée, "
+    check("Rediffusions de 12:36 et 13:56 superflues quand l'analyse de 10:50 est bonne ; jamais l'original, ni une copie abîmée (même si sa seconde passe est notée 100), "
           "ni le lendemain", not poor and set(first) == {(12, 36)} and set(second) == {(13, 56)} and not original and not tomorrow,
           f"{poor} {first} {second} {original} {tomorrow}")
 

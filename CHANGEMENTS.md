@@ -1,3 +1,10 @@
+# Version 2.48.1 (28/12/2026) — correctif : une seconde passe ne prouve pas qu'une carte est bien reçue
+
+- **Défaut de la 2.48.0** : la note de la seconde passe d'une carte suffisait à la dire « déjà bien reçue ». Or cette image, lissée ou ramenée à deux tons, n'a presque plus ni point isolé ni gris : l'indice y monte à 97-100 même quand la carte est abîmée. Le 28/12, la prévision H+108 notée 54 et l'analyse de surface notée 69 auraient ainsi perdu leur rediffusion, donc leur fusion. Seules comptent maintenant la carte telle que reçue et la fusion de plusieurs réceptions.
+- **Simulation du 28/12 refaite** : aucune rediffusion superflue ce jour-là, et non trois comme annoncé dans la 2.48.0. Aucun créneau n'aurait été donné à Northwood.
+
+test_v2480.
+
 # Version 2.48.0 (28/12/2026) — une carte bien reçue libère son créneau ; accordeur en direct
 
 - **Rediffusion d'une carte déjà bien reçue** (accord de F4NMK du 28/12). Si la carte a été reçue du début au STOP avec une lisibilité d'au moins 85 sur 100, seule ou après fusion, son créneau sert à un bulletin dû, sinon à une carte de Northwood. Celle-ci n'est prise que si elle finit avant la prochaine carte utile du DWD ; le poste revient sinon avant qu'elle commence. Sans rien d'autre à prendre, la rediffusion est reçue comme avant. Une carte abîmée, incomplète, ou jugée moyenne ou illisible par l'opérateur garde toute sa priorité. Une carte en cours n'est jamais coupée. Simulé sur les fiches du 28/12, de 12:20 à 15:00 UTC, avec les horaires seuls : 3 rediffusions superflues (12:36, 13:44, 13:56), 4 cartes de Northwood prises à leur place, aucune carte utile du DWD perdue. Que Northwood soit bien reçue à ces heures n'est pas garanti.
