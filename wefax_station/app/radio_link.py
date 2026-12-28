@@ -785,6 +785,39 @@ class RadioLinkMixin:
             self.log_event("⚠️ Suivi du VFO : " + repr(exc))
         self.call_later(self.VFO_FOLLOW_MS, self._vfo_follow_tick)
 
+    TUNER_NOTE = ("Avant d'émettre, remettez-le en service (appui bref sur TUNER) : le poste émettrait sur une antenne non "
+                  "accordée.")
+
+    def _check_tuner(self):
+        """2.48.0 — une fois par connexion : accordeur en marche mis en direct (demande F4NMK du 28/12). Accordé sur une autre
+        bande, il désadapte l'antenne en réception. Si l'opérateur le remet en marche ensuite, on n'y touche plus."""
+        r = self.radio
+        if r.tuner_checked or not bool(getattr(self, "tuner_bypass_active", True)):
+            return
+        if not (r.port_open and r.handshake_ok) or "ICOM" not in r.protocol:
+            return
+        with r.lock:
+            before, after = r.bypass_tuner()
+        if before == 2:
+            return  # accord en cours : l'opérateur émet, on revient au cycle suivant
+        r.tuner_checked = True
+        if before is None:
+            self.log_event("🔀 Accordeur : le poste ne donne pas son état. S'il y en a un dans la ligne, mettez-le en BYPASS à la main.")
+        elif before == 0:
+            self.log_event("🔀 Accordeur à l'arrêt (BYPASS) : l'antenne arrive directement au poste.")
+        elif after == 0:
+            self.tuner_was_on = True
+            self.log_event("🔀 Accordeur en marche : mis à l'arrêt (BYPASS) pour la réception, relu à l'arrêt. " + self.TUNER_NOTE)
+        else:
+            self.log_event("⚠️ Accordeur en marche et le poste n'a pas confirmé l'arrêt : mettez-le en BYPASS à la main (appui bref "
+                           "sur TUNER ; un appui long émet).")
+
+    def _toggle_tuner_bypass(self):
+        self.tuner_bypass_active = not bool(getattr(self, "tuner_bypass_active", True))
+        self.radio.tuner_checked = False
+        self.log_event("🔀 Accordeur mis en BYPASS à chaque connexion." if self.tuner_bypass_active
+                       else "🔀 L'application ne touche plus à l'accordeur.")
+
     # Boucle RF automatique : P.AMP automatique (RTTY et WEFAX) + atténuateur sur surcharge
     def _execute_closed_loop_rf_control(self):
         if self.connection_busy or self.carrier_scan_active or getattr(self, "winlink_session_active", False):
@@ -792,6 +825,8 @@ class RadioLinkMixin:
         arb = getattr(self, "hybrid_arbiter", None)
         mode = "RTTY" if (arb is not None and arb.active_pipeline == "RTTY") else "WEFAX"
         valid = self.radio.poll_hardware_state()
+        if valid:
+            self._check_tuner()
         self._sync_ui_from_hardware()
         if mode == "WEFAX" and self.upstream_hf_cond_active and self.audio_live_connected:
             if self.current_snr_db < 8.0:

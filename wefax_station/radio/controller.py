@@ -75,6 +75,7 @@ class _UnifiedRadioControllerBase:
         self.last_auto_rf_action_ts = 0.0
         self.param_status = {}
         self.tx_guard_enabled = True
+        self.tuner_checked = False  # 2.48.0
         self.cat_fail_count = 0
         # 2.22.4 — ports refusés par Windows (tenus par un autre programme) à la dernière recherche, et dernier
         # port qui a réellement commandé le poste
@@ -567,6 +568,7 @@ class _UnifiedRadioControllerBase:
             self.port_open = False
             self.handshake_ok = False
             self.s_meter_valid = False
+            self.tuner_checked = False  # 2.48.0 — accordeur revérifié à chaque connexion
 
     def _extract_civ_reply(self, raw: bytes, expected_src_addr=None) -> tuple:
         if not raw:
@@ -602,8 +604,33 @@ class _UnifiedRadioControllerBase:
             return None
         return int("".join(f"{x:02x}" for x in reversed(data)))
 
+    TUNER_READ = [0x1C, 0x01]
+    TUNER_OFF = [0x1C, 0x01, 0x00]
+
+    def read_tuner(self):
+        """2.48.0 — accordeur d'antenne d'un Icom : 0 arrêt (direct), 1 marche, 2 accord en cours, None si le poste ne le dit
+        pas. Manuel de référence CI-V de l'IC-705, commande 1C 01."""
+        if not (self.port_open and self.handshake_ok and "ICOM" in self.protocol):
+            return None
+        rep = self._civ_transaction(list(self.TUNER_READ))
+        ok = rep and len(rep) >= 3 and rep[:2] == self.TUNER_READ and rep[2] in (0, 1, 2)
+        return int(rep[2]) if ok else None
+
+    def bypass_tuner(self):
+        """2.48.0 — met l'accordeur en direct s'il est en marche, et le relit. Renvoie (état avant, état après).
+        Jamais pendant un accord : le poste émet à ce moment-là."""
+        before = self.read_tuner()
+        if before != 1:
+            return before, before
+        self._civ_transaction(list(self.TUNER_OFF))
+        return before, self.read_tuner()
+
     def _ensure_rx_safe(self, cmd_bytes):
         if not self.tx_guard_enabled:
+            return True
+        # 2.48.0 — seules exceptions, octet pour octet : LIRE l'état de l'accordeur, et l'ARRÊTER. Aucune des deux n'émet ;
+        # 1C 01 02 (accord), 1C 01 01 (marche) et tout 1C 00 (émission) restent refusés.
+        if list(cmd_bytes or ()) in (self.TUNER_READ, self.TUNER_OFF):
             return True
         if cmd_bytes and cmd_bytes[0] in (0x1C, 0x17):
             self.log("⛔ Commande TX bloquée par le garde-fou de sécurité.")

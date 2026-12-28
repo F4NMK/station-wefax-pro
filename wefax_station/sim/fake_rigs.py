@@ -73,7 +73,7 @@ class FakeYaesuLegacy:
 class FakeIcom705:
     """Répond comme un IC-705 en CI-V (adresse A4) : fréquence 0x03/0x05, mode 0x04/0x06, S-mètre 0x15 02,
     OVF 0x15 07, P.AMP 0x16 02, ATT 0x11, gain RF 0x14 02 (BCD 0000–0255) ; FB pour les autres réglages.
-    Les commandes d'émission (0x1C, 0x17) sont notées dans `tx_seen` : un test doit vérifier qu'il reste
+    Les commandes d'émission (0x1C sauf lecture et arrêt de l'accordeur, 0x17) sont notées dans `tx_seen` : un test doit vérifier qu'il reste
     faux. `vfo_hz` peut être modifié par le test pour simuler l'opérateur qui tourne le bouton."""
 
     def __init__(self, addr=0xA4, baud=19200, vfo_hz=10098900):
@@ -89,6 +89,7 @@ class FakeIcom705:
         self.out = bytearray()
         self.frames = []
         self.tx_seen = False
+        self.tuner = 0
 
     @staticmethod
     def _bcd_le(value, nbytes):
@@ -121,7 +122,12 @@ class FakeIcom705:
             cmd = f[2:]
             self.frames.append(cmd)
             c = cmd[0]
-            if c in (0x1C, 0x17):
+            if cmd == [0x1C, 0x01]:  # 2.48.0 — lecture de l'accordeur
+                self._reply([0x1C, 0x01, self.tuner])
+            elif cmd == [0x1C, 0x01, 0x00]:
+                self.tuner = 0
+                self._reply([0xFB])
+            elif c in (0x1C, 0x17):
                 self.tx_seen = True
                 self._reply([0xFB])
             elif c == 0x03:

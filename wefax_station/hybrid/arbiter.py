@@ -140,6 +140,9 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         from wefax_station.hybrid.observed_programme import ObservedProgramme
 
         self.observed = ObservedProgramme(cfg / "programme_observe.json")
+        from wefax_station.hybrid.received_charts import ReceivedCharts
+
+        self.received_charts = ReceivedCharts(lambda now: weather_dossier.day_dirs_for(self.workspace, now))
         self.veille_active = False
         self.startup_survey_pending = True
         self.last_chart_mono = time.monotonic()
@@ -913,6 +916,33 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         return obs.doubtful_slots(fam, (getattr(self.app, "schedule_data", None) or {}).get(fam, ()), now)
 
     OBSERVED_FAMILIES = ("DWD", "GYA")
+
+    def satisfied_slots(self, fam, now):
+        """2.48.0 — rediffusions dont la carte est déjà bien reçue (une ligne au journal par créneau)."""
+        rc = getattr(self, "received_charts", None)
+        if rc is None or not fam:
+            return frozenset()
+        got = rc.satisfied(fam, self.effective_slots(fam), now)
+        told = self.__dict__.setdefault("_satisfied_told", set())
+        for (h, m), q in got.items():
+            key = (fam, now.date().isoformat(), h, m)
+            if key not in told:
+                told.add(key)
+                self.app.log_event(f"✅ Carte {fam} de {h:02d}:{m:02d} UTC déjà bien reçue (lisibilité {q:.0f} sur 100) : sa "
+                                   "rediffusion laisse la place à un bulletin ou à une autre station.")
+        return frozenset(got)
+
+    def _other_family_slots(self, now, chart_drawing=False):
+        """2.48.0 — autre famille WEFAX (Northwood) à prendre quand la carte de référence est superflue."""
+        pref = self.preferred_family()
+        fam = next((f for f in self.OBSERVED_FAMILIES if f != pref), "")
+        if not fam or chart_drawing or self.requested_mode in ("RTTY", "BULLETINS") or not self.satisfied_slots(pref, now):
+            return {}
+        if all(self._forecast_closed(s["id"], now) for s in WEFAX_STATIONS if s.get("family") == fam):
+            return {}
+        skip = self.satisfied_slots(fam, now) | self.doubtful_slots(fam, now)
+        return {"other_family": fam,
+                "other_slots": tuple(s for s in self.effective_slots(fam) if (int(s[0]), int(s[1])) not in skip)}
 
     FAMILY_SCAN_TRUST_S = 2400.0
 
@@ -1692,6 +1722,9 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             athens_enabled=bool(self.plan.get("athens_enabled", True)) and self.requested_mode != "RTTY",
             chart_slots=self.effective_slots(self.upcoming_wefax_family()),
             doubtful_slots=self.doubtful_slots(self.upcoming_wefax_family(), now),
+            satisfied_slots=self.satisfied_slots(self.upcoming_wefax_family(), now),
+            pref_satisfied=self.satisfied_slots(self.preferred_family(), now),
+            **self._other_family_slots(now, chart_drawing),
             received_recent=self.received_recent_labels(),
             preferred_family=self.preferred_family(),
             pref_slots=self.effective_slots(self.preferred_family()),
@@ -1793,6 +1826,22 @@ class HybridModeArbiter(FrequencyChoiceMixin):
                         return
             self.app.log_event(f"🔁 {d.reason} ({fam}" + (f", depuis {cur_fam}" if fam != cur_fam else "") + ").")
             self.trigger_targeted_wefax_prescan(fam, "CONTROLE", "maintenant")
+        elif d.action == "GO_OTHER":
+            # 2.48.0 — pas de scan : Northwood coupe sa porteuse entre deux cartes, il ne trouverait rien et reviendrait. La
+            # fréquence vient de l'historique des cartes et de la prévision ; sans START, le contrôle ordinaire ramène le poste
+            self.app.log_event(f"🗓️ {d.reason}.")
+            st_best = self.best_family_station(st.other_family)
+            if st_best is None:
+                return
+            target = float(st_best["freq"])
+            self.wefax_return_freq_khz = target
+            if self.app.radio.port_open and self.app.radio.handshake_ok:
+                self.app.radio.set_wefax_frequency(target, apply_usb_offset=True)
+            else:
+                self.app.radio.actual_freq_khz = target
+            self.app.radio.update_station_metadata_by_freq(target)
+            self.app.sync_radio_view()
+            self.scheduler.last_wefax_recheck = mono
         elif d.action == "GO_FAMILY":
             # 2.9.1 — retour sur la famille de référence avant l'heure de sa carte
             fam = self.preferred_family()
@@ -1922,7 +1971,9 @@ class HybridModeArbiter(FrequencyChoiceMixin):
 
         now = now or datetime.now(timezone.utc)
         slots = self.effective_slots(self.preferred_family())
-        soon = chart_slots_around(slots, now, before_s=before_s, after_s=after_s)
+        done = self.satisfied_slots(self.preferred_family(), now)  # 2.48.0
+        soon = [s for s in chart_slots_around(slots, now, before_s=before_s, after_s=after_s)
+                if (s[0].hour, s[0].minute) not in done]
         return soon[0] if soon else None
 
     def recheck_family(self, cur_fam, now=None):

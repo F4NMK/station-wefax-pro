@@ -365,7 +365,7 @@ def exercise_all(st, win, app):
         # 2.34.0 — menus et réglages allégés : rien ne disparaît, tout reste accessible
         titles = [a.text() for a in win.menuBar().actions()]
         expect("Winlink" not in titles and len(titles) == 6, f"menus : {titles}")
-        for key in ("winlink", "wl_message", "nr_ab", "aprs_test", "diag", "csv", "archive_dir", "help_ind", "desk", "last"):
+        for key in ("winlink", "wl_message", "noise_tests", "aprs_test", "diag", "csv", "archive_dir", "help_ind", "desk", "last"):
             expect(key in win.actions, f"commande de menu absente : {key}")
         keys = [a.shortcut().toString() for a in win.actions.values() if a.shortcut().toString()]
         expect(len(keys) == len(set(keys)) and {"Ctrl+B", "Ctrl+L"} <= set(keys), f"raccourcis : {keys}")
@@ -445,8 +445,21 @@ def exercise_all(st, win, app):
                    "coupable désigné et noté au journal")
         finally:
             st.log_event = saved_log
-        d.close()
-        expect(st.qrm_hold_until == 0.0, "poste rendu à l'automatisme")
+        # 2.48.0 — une seule fenêtre pour les essais de bruit : quitter l'onglet rend le poste et garde les essais faits
+        host = win.dialogs["noise_tests"]
+        expect(host.tabs.count() == 3 and win.open_install_tests() is host.install and st.qrm_hold_until == 0.0
+               and not d.timer.isActive(), "onglet quitté : poste rendu à l'automatisme")
+        expect(win.open_qrm_hunt() is d and len(d.hunt.trials) == 1 and d.timer.isActive(), "retour sur l'onglet : essais gardés")
+        host.select("NR")
+        host.run_nr()
+        expect("non commencé" in host.nr_status.text(), "essai du NR refusé sans poste")
+        if os.environ.get("ESSAI_QT_IMAGES"):
+            for which in host.ORDER:
+                host.select(which)
+                app.processEvents()
+                host.grab().save(os.path.join(os.environ["ESSAI_QT_IMAGES"], f"bruit_{which}.png"))
+        host.close()
+        expect(st.qrm_hold_until == 0.0 and not d.timer.isActive(), "fenêtre fermée : poste rendu à l'automatisme")
         # 2.39.0 — essais de l'installation : montage noté après coup, refus clair sans poste, comparaison affichée
         from datetime import datetime, timezone
         from wefax_station.qt.install_view import parse_since
@@ -505,7 +518,7 @@ def exercise_all(st, win, app):
         app.processEvents()
         expect("Gain réel" in d.v_cmp.toPlainText() and d.list.count() == 2 and "DDK3" in d.v_raw.toPlainText()
                and "Bruit" in d.v_one.toPlainText(), "comparaison de deux montages")
-        d.close()
+        win.dialogs["noise_tests"].close()
         st._install_path().unlink(missing_ok=True)
         st.__dict__.pop("_install_cache", None)
 

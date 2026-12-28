@@ -289,6 +289,8 @@ class OperatorProfileMixin:
                     self.auto_rf_gain_active = bool(rf["auto_rf_gain"])
                     if hasattr(self, "_apply_auto_rf_gain"):
                         self._apply_auto_rf_gain(save=False)
+                if "tuner_bypass" in rf:
+                    self.tuner_bypass_active = bool(rf["tuner_bypass"])
                 if "auto_day_night" in rf:
                     self.auto_day_night_active = bool(rf["auto_day_night"])
                 if rf.get("audio_device"):
@@ -379,6 +381,7 @@ class OperatorProfileMixin:
                     "attenuator": bool(self.radio.actual_att),
                     "auto_rf_loop": bool(self.auto_rf_loop_active),
                     "auto_rf_gain": bool(getattr(self, "auto_rf_gain_active", True)),
+                    "tuner_bypass": bool(getattr(self, "tuner_bypass_active", True)),
                     "auto_day_night": bool(self.auto_day_night_active),
                     "audio_device": self.audio_device_selection(),
                 },

@@ -230,6 +230,14 @@ class SettingsDialog(QDialog):
         for b in (self.b_att, self.b_autorf, self.b_gain):
             row.addWidget(b)
         v.addLayout(row)
+        row = QHBoxLayout()  # 2.48.0
+        self.b_tuner = toggle("ACCORDEUR EN BYPASS À LA CONNEXION (Icom)", getattr(s, "tuner_bypass_active", True),
+                              lambda: (s._toggle_tuner_bypass(), self._save()))
+        self.b_tuner.setToolTip("Accordé sur une autre bande, un accordeur affaiblit la réception. À chaque connexion, l'application lit "
+                                "son état et l'arrête s'il est en marche. Remettez-le en service avant d'émettre.")
+        row.addWidget(self.b_tuner)
+        row.addStretch(1)
+        v.addLayout(row)
         lay.addWidget(box)
 
         box = QGroupBox("🌐 Fréquences WEFAX, scan et comportement")
@@ -1122,6 +1130,7 @@ class SettingsDialog(QDialog):
             self.b_att.setChecked(bool(r.actual_att))
             self.b_autorf.setChecked(bool(s.auto_rf_loop_active))
             self.b_gain.setChecked(bool(getattr(s, "auto_rf_gain_active", False)))
+            self.b_tuner.setChecked(bool(getattr(s, "tuner_bypass_active", True)))
             self.b_daynight.setChecked(bool(s.auto_day_night_active))
             self.b_rx.setChecked(bool(s.rx_decoding_active))
             self.b_bp.setChecked(bool(getattr(s, "wefax_bandpass_active", False)))

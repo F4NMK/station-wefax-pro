@@ -165,7 +165,7 @@ class InstallDialog(QDialog):
         lay.addLayout(row)
         lay.addWidget(note("Réception seule. La mesure parcourt 26 fréquences deux fois, puis cherche un bruit de VDSL, en P.AMP 1 et sans NR, puis remet vos réglages. "
                            "À lancer entre deux cartes. Ne changez qu'une chose à la fois, et mesurez avant et après sans attendre."))
-        # Rappel seulement : l'état de l'accordeur passe par la commande CI-V 1C, que le garde-fou d'émission refuse
+        # 2.48.0 — l'application arrête l'accordeur d'un Icom à la connexion ; le rappel reste utile pour un accordeur que le poste ne commande pas
         self.tuner = note("⚠ Accordeur automatique dans la ligne (mAT-705, AH-705…) ? Mettez-le en BYPASS avant de mesurer. Il garde son "
                           "dernier accord, même éteint : hors de cette fréquence, il peut fausser la mesure. Sur l'IC-705 : écran FUNCTION, "
                           "appui BREF sur [TUNER] ; un appui long lance un accord et fait émettre le poste.", "#fcd34d")
@@ -226,7 +226,8 @@ class InstallDialog(QDialog):
         foot.addWidget(button("📦 Tout réunir dans un zip à envoyer", self.export))
         foot.addStretch(1)
         foot.addWidget(button("Aide", lambda: parent.open_help("essais_installation") if parent is not None else None))
-        foot.addWidget(button("Fermer", self.close))
+        self.b_close = button("Fermer", self.close)
+        foot.addWidget(self.b_close)
         lay.addLayout(foot)
         for c in (self.new, self.ref):
             c.activated.connect(lambda _i: self._show_pair())

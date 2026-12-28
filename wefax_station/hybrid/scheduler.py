@@ -401,6 +401,12 @@ class ScheduleState:
     chart_signal_recent: bool = False
     # 2.46.0 — {(h, m)} des créneaux jamais entendus (hybrid/observed_programme.doubtful) : ils ne retiennent plus un bulletin
     doubtful_slots: frozenset = frozenset()
+    # 2.48.0 — {(h, m)} des rediffusions déjà bien reçues (hybrid/received_charts) : ne retiennent ni n'interrompent plus rien
+    satisfied_slots: frozenset = frozenset()
+    pref_satisfied: frozenset = frozenset()  # les mêmes, pour la famille de référence
+    # 2.48.0 — autre famille à prendre pendant ce temps, et ses créneaux utiles
+    other_family: str = ""
+    other_slots: tuple = ()
 
 
 @dataclass
@@ -534,8 +540,61 @@ class ReceptionScheduler:
         from wefax_station.core.schedules import chart_slots_around
 
         slots = chart_slots_around(st.chart_slots, st.now, before_s=before_s, after_s=after_s)
-        slots = [s for s in slots if (s[0].hour, s[0].minute) not in st.doubtful_slots]
+        slots = [s for s in slots if (s[0].hour, s[0].minute) not in st.doubtful_slots
+                 and (s[0].hour, s[0].minute) not in st.satisfied_slots]
         return slots[0] if slots else None
+
+    OTHER_LEAD_MIN_S = 25  # le temps de changer de fréquence avant le START
+    OTHER_LEAD_MAX_S = 100
+    OTHER_WAIT_S = 480  # la rediffusion superflue va commencer (elle ne pourrait plus être quittée) : on part l'attendre là-bas
+    CHART_LEN_S = 660
+
+    def _pref_useful(self, st, before_s, after_s):
+        """Créneaux proches de la famille de référence, sans les rediffusions déjà bien reçues."""
+        from wefax_station.core.schedules import chart_slots_around
+
+        return [s for s in chart_slots_around(st.pref_slots, st.now, before_s=before_s, after_s=after_s)
+                if (s[0].hour, s[0].minute) not in st.pref_satisfied]
+
+    on_loan = False  # sur l'autre famille par GO_OTHER, et pas encore revenu
+
+    def _loan_ends(self, st):
+        """2.48.0 — parti prendre une carte ailleurs : retour AVANT la carte suivante de l'autre famille si elle devait
+        déborder sur une carte utile de la famille de référence (une carte commencée n'est jamais coupée)."""
+        from wefax_station.core.schedules import chart_slots_around
+
+        if not self.on_loan:
+            return []
+        nxt = chart_slots_around(st.chart_slots, st.now, before_s=180, after_s=0)
+        if not nxt:
+            return []
+        lead = (nxt[0][0] - st.now).total_seconds()
+        return self._pref_useful(st, before_s=lead + self.CHART_LEN_S, after_s=self.FAMILY_LATE_S)
+
+    def other_family_now(self, st: ScheduleState):
+        """2.48.0 — le créneau de la famille de référence est superflu (rediffusion déjà bien reçue) et une autre famille
+        commence une carte utile : on va la prendre, si rien d'utile n'est manqué d'ici sa fin."""
+        from wefax_station.core.schedules import chart_short_label, chart_slots_around
+
+        if not st.other_family or not st.pref_satisfied or st.wefax_family != st.preferred_family:
+            return None
+        near = [s for s in chart_slots_around(st.pref_slots, st.now, before_s=360, after_s=self.CHART_LEN_S)
+                if (s[0].hour, s[0].minute) in st.pref_satisfied]
+        starting = 0 <= (near[-1][0] - st.now).total_seconds() <= self.OTHER_LEAD_MAX_S if near else False
+        ahead = self.OTHER_WAIT_S if starting else self.OTHER_LEAD_MAX_S
+        soon = [s for s in chart_slots_around(st.other_slots, st.now, before_s=ahead, after_s=0)
+                if (s[0] - st.now).total_seconds() >= self.OTHER_LEAD_MIN_S]
+        if not near or not soon:
+            return None
+        t, code, desc = soon[0]
+        lead = (t - st.now).total_seconds()
+        if self._pref_useful(st, before_s=lead + self.CHART_LEN_S, after_s=self.RECHECK_AFTER_START_S):
+            return None
+        return Decision(
+            "GO_OTHER",
+            f"Carte {st.preferred_family} de {near[-1][0]:%H:%M} déjà bien reçue : créneau donné à {st.other_family}, "
+            f"carte de {t:%H:%M} ({chart_short_label(code, desc)})",
+        )
 
     def chart_interrupt(self, st: ScheduleState):
         """Règle F4NMK du 28/11/2026 : « cartes WEFAX prioritaires, c'est l'objectif premier de cette
@@ -586,13 +645,11 @@ class ReceptionScheduler:
                     and st.wefax_family not in (st.preferred_family, "ATH")
                     and st.pref_slots
                 ):
-                    from wefax_station.core.schedules import chart_short_label, chart_slots_around
+                    from wefax_station.core.schedules import chart_short_label
 
                     soon = [
                         x
-                        for x in chart_slots_around(
-                            st.pref_slots, st.now, before_s=self.FAMILY_LEAD_S, after_s=self.FAMILY_LATE_S
-                        )
+                        for x in self._pref_useful(st, before_s=self.FAMILY_LEAD_S, after_s=self.FAMILY_LATE_S)
                         if "rediffusion" not in str(x[2]).lower()
                     ]
                     if soon:
@@ -633,13 +690,11 @@ class ReceptionScheduler:
             in_win = ATHENS_WINDOW_MIN[0] <= m < ATHENS_WINDOW_MIN[1]
             pref_soon = ()
             if st.preferred_family and st.pref_slots:
-                from wefax_station.core.schedules import chart_slots_around as _around
-
                 # 2.33.1 — après l'heure d'une carte de la famille de référence, 5 min d'attente (et non 1) : le 20/12 à
                 # 08:43:07, départ vers Athènes 67 s après l'heure de la carte DWD de 08:42, START pas encore vu,
                 # alors que DDK3 portait fort (+54) ; la carte a été perdue
-                pref_soon = _around(st.pref_slots, st.now, before_s=self.FAMILY_LEAD_S + 60,
-                                    after_s=max(self.FAMILY_LATE_S, self.RECHECK_AFTER_START_S))
+                pref_soon = self._pref_useful(st, before_s=self.FAMILY_LEAD_S + 60,
+                                              after_s=max(self.FAMILY_LATE_S, self.RECHECK_AFTER_START_S))
             if st.athens_enabled and in_win and st.wefax_family != "ATH" and not st.athens_unconfirmed and not pref_soon:
                 return Decision("GO_ATHENS", "Créneau d'Athènes (08:45-10:45 UTC) : cartes de la Méditerranée")
             if st.wefax_family == "ATH" and not in_win:
@@ -660,18 +715,22 @@ class ReceptionScheduler:
                 and st.wefax_family not in (st.preferred_family, "ATH")
                 and st.pref_slots
             ):
-                from wefax_station.core.schedules import chart_short_label, chart_slots_around
+                from wefax_station.core.schedules import chart_short_label
 
-                soon = chart_slots_around(
-                    st.pref_slots, st.now, before_s=self.FAMILY_RETURN_LEAD_S, after_s=self.FAMILY_LATE_S
-                )
+                soon = self._pref_useful(st, before_s=self.FAMILY_RETURN_LEAD_S, after_s=self.FAMILY_LATE_S)
+                soon = soon or self._loan_ends(st)
                 if soon:
+                    self.on_loan = False
                     t, code, desc = soon[0]
                     return Decision(
                         "GO_FAMILY",
                         f"Carte {st.preferred_family} prévue à {t:%H:%M} ({chart_short_label(code, desc)}) : "
                         f"retour de {st.wefax_family} vers {st.preferred_family}",
                     )
+            other = self.other_family_now(st)  # 2.48.0
+            if other is not None:
+                self.on_loan = True
+                return other
             if self.veille_due(st, mono_now):
                 return Decision("VEILLE", "Veille de propagation (temps mort entre deux cartes)")
             # 2.11.3 — le streak est remis à 0 dès qu'une carte a été tracée depuis la dernière remontée

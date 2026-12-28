@@ -105,6 +105,7 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `dsp/multipath.py` | Échos de propagation : retard et force des deux trajets mesurés dans le son de la carte, trajets séparés, remis à l'heure et additionnés (2.43.0) | nouveau |
 | `dsp/mains_noise.py` | Recherche de QRM dans le son de la carte (parasite du secteur, autres rythmes, porteuses fixes) et correction du parasite du secteur (2.44.0) | nouveau |
 | `radio/qrm_hunt.py` | Chasse au parasite du secteur : lecture en direct et verdict par appareil (2.46.0) | nouveau |
+| `qt/noise_view.py` | Fenêtre unique « Bruit et antenne » : les essais de bruit, un onglet par question (2.48.0) | nouveau |
 | `qt/qrm_view.py` | Fenêtre « Parasite du secteur en direct » (2.46.0) | nouveau |
 | `dsp/gap_realign.py` | Suite d'une carte remise en place après une perte de son (2.45.0) | nouveau |
 | `dsp/noise_shape.py` | Pente du son du poste, mesurée des deux côtés du signal : S/N juste sur n'importe quelle station (2.47.0) | nouveau |
@@ -159,6 +160,7 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `rtty/segmenter.py`, `translator.py` | Découpage des bulletins, traduction hors ligne | hf_bulletins |
 | `weather/rtty_repair.py` (`fix_shifted_words`) | Mots tombés dans la rangée des chiffres (LTRS perdu) remis en lettres pour la lecture et la traduction, seulement si le mot obtenu est du vocabulaire météo ; texte brut jamais modifié | 2.23.1 |
 | `aprs/afsk.py`, `ax25.py`, `wx.py` | APRS météo VHF : démodulateur AFSK 1 200 Bd (trois poids du 2 200 Hz, horloge par passages par zéro), trames AX.25 (CRC), relevés météo APRS 1.01 en unités métriques ; hors réception en direct (outil `outils/decoder_aprs.py`) | nouveau (2.23.1) |
+| `hybrid/received_charts.py` | Cartes du jour déjà bien reçues : leur rediffusion laisse la place à un bulletin ou à une autre station (2.48.0) | nouveau |
 | `hybrid/scheduler.py` | Ordonnancement WEFAX / RTTY / NAVTEX : programmes RTTY réels du DWD, créneaux NAVTEX, décisions (dont carte prioritaire contre bulletin, 2.9.0), table de propagation, nettoyage de la boucle de service | nouveau (2.8) |
 | `hybrid/planner.py`, `arbiter.py`, `window.py` | Planification, arbitre WEFAX/RTTY, fenêtre téléscripteur | hf_bulletins |
 | `hybrid/official_sources.py` | 2.9.2 — sources officielles : téléchargement borné, PDF, comparaison, programmes acceptés | — |

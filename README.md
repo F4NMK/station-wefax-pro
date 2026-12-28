@@ -11,7 +11,7 @@ messages **NAVTEX**, avec un poste HF Icom (CI-V : IC-705, IC-7300, IC-7610, IC-
   synthèse par échéance (0-6 h, 6-24 h, 1-3 jours), mesures à terre (station météo, APRS, GRIB) et **message
   Winlink prêt** (texte + carte réduite pour la HF ou la VHF).
 
-**Le logiciel n'émet jamais** : les commandes d'émission (CI-V 1C et 17, et leurs équivalents Yaesu) sont
+**Le logiciel n'émet jamais** : les commandes d'émission (CI-V 1C et 17, sauf la lecture et l'arrêt de l'accordeur d'antenne, qui n'émettent pas ; et leurs équivalents Yaesu) sont
 bloquées par un garde-fou. Winlink transmet par votre propre logiciel (Winlink Express, Pat), quand vous vous
 connectez.
 

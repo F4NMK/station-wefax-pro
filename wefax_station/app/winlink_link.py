@@ -210,6 +210,8 @@ class WinlinkLinkMixin:
             f"📮 Session Winlink : poste réglé sur {gw['call']} {dial:.1f} kHz (USB-D), réception en pause, "
             "port CI-V et carte son libérés pour VARA HF."
         )
+        if getattr(self, "tuner_was_on", False):
+            self.log_event("🔀 L'accordeur est en BYPASS pour la réception. " + self.TUNER_NOTE)
         self._wl_gw_active = gw
         self.show_winlink_session(gw)
         try:

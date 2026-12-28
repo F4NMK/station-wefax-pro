@@ -97,6 +97,9 @@ class QrmHunt:
         med = [float(np.median(x)) if x else None for x in (before, off, after)]
         out = {"nom": tr["nom"], "avant": med[0], "coupe": med[1], "apres": med[2], "n": (len(before), len(off), len(after))}
         out["code"], out["texte"] = self._verdict(tr, before, off, after, med)
+        if out["code"] == "retour" and now > tr["remis"] + SETTLE_S + SPAN_S:
+            # 2.48.0 — onglet quitté ou son perdu pendant la vérification : sans cela, l'essai suivant restait bloqué
+            out["code"], out["texte"] = "court", "Vérification interrompue : recommencez cet essai."
         return out
 
     @staticmethod

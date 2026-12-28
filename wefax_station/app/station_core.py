@@ -108,6 +108,8 @@ class StationCoreMixin:
         # 2.14.5 — gain RF automatique actif par défaut (réglages par défaut = meilleure image, demande de
         # l'opérateur du 28/11) ; il ne dépasse jamais le réglage de l'opérateur et se désactive dans Réglages
         self.auto_rf_gain_active = True
+        self.tuner_bypass_active = True  # 2.48.0 — accordeur en direct à la connexion (Icom)
+        self.tuner_was_on = False
         self.wefax_bandpass_active = False  # 2.14.1 — filtre anti-brouilleur : choix explicite de l'opérateur
         self.auto_day_night_active = True
         self.carrier_scan_active = False
@@ -818,6 +820,8 @@ class StationCoreMixin:
                 self.log_event("🧾 " + summary())  # 2.30.0 — erreurs avalées de la session
         except Exception:
             pass
+        if getattr(self, "tuner_was_on", False):
+            self.log_event("🔀 Accordeur laissé en BYPASS. " + self.TUNER_NOTE)
         self.save_preferences()
         try:
             self.save_bulletin_draft()

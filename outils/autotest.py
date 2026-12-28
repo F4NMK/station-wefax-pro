@@ -749,6 +749,154 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2480(app, root):
+    """2.48.0 — rediffusions déjà bien reçues : créneau rendu ; accordeur mis en direct à la connexion."""
+    print("2.48.0 — carte du jour déjà bien reçue : le créneau sert à autre chose ; accordeur lu et mis en direct, rien d'autre")
+    import json as _json
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+    from pathlib import Path
+
+    import wefax_station.radio.controller as C
+    from wefax_station.core.schedules import BROADCAST_SCHEDULES_UTC as SLOTS
+    from wefax_station.hybrid.received_charts import ReceivedCharts, well_received
+    from wefax_station.hybrid.scheduler import ReceptionScheduler, RttyItem, ScheduleState
+    from wefax_station.sim.fake_rigs import FakeIcom705, FakePortInfo, FakeSerial
+
+    good = {"programme_code": "ASXX", "programme": "Analyse de surface", "utc_debut": "2026-12-28T10:50:10+00:00",
+            "utc_reception_fin": "2026-12-28T11:00:40+00:00", "station": "DDK6", "lines": 1200, "debut_recu": True,
+            "reason": "APT STOP 450Hz", "lisibilite_pct": 97.5}
+    bad = [dict(good, lisibilite_pct=70), dict(good, debut_recu=False), dict(good, reason="Signal perdu"),
+           dict(good, lines=200), dict(good, avis_operateur="illisible")]
+    check("Carte « bien reçue » : complète, lisible à 85 au moins, pas jugée mauvaise par l'opérateur",
+          well_received(good) and not any(well_received(b) for b in bad), str([well_received(b) for b in bad]))
+    at = lambda h, m, s=0: datetime(2026, 12, 28, h, m, s, tzinfo=timezone.utc)
+    with tempfile.TemporaryDirectory() as tmp:
+        cards = Path(tmp) / "cartes"
+        cards.mkdir()
+        rc = ReceivedCharts(lambda now: [Path(tmp)])
+        (cards / "a.json").write_text(_json.dumps(bad[0]), encoding="utf-8")
+        poor = rc.satisfied("DWD", SLOTS["DWD"], at(12, 30))
+        (cards / "a_fusion_carte.json").write_text(_json.dumps(dict(good, fusion=["a", "b"])), encoding="utf-8")
+        rc.refresh(at(12, 30), force=True)
+        first, second = rc.satisfied("DWD", SLOTS["DWD"], at(12, 30)), rc.satisfied("DWD", SLOTS["DWD"], at(13, 50))
+        original, tomorrow = rc.satisfied("DWD", SLOTS["DWD"], at(10, 45)), rc.satisfied(
+            "DWD", SLOTS["DWD"], at(12, 30) + timedelta(days=1))
+    check("Rediffusions de 12:36 et 13:56 superflues quand l'analyse de 10:50 est bonne ; jamais l'original, ni une copie abîmée, "
+          "ni le lendemain", not poor and set(first) == {(12, 36)} and set(second) == {(13, 56)} and not original and not tomorrow,
+          f"{poor} {first} {second} {original} {tomorrow}")
+
+    done = frozenset({(12, 36), (13, 44), (13, 56)})
+
+    def base(now, fam="DWD", drawing=False, sat=done, other=True, **kw):
+        lent = dict(other_family="GYA", other_slots=tuple(SLOTS["GYA"])) if other else {}
+        return ScheduleState(**{**dict(
+            now=now, pipeline="WEFAX", chart_drawing=drawing, seconds_since_chart=60.0, rtty_text_active=False, rtty_service_s=0.0,
+            rtty_no_signal_s=0.0, rtty_end_marker=False, chart_slots=SLOTS[fam], wefax_family=fam, preferred_family="DWD",
+            pref_slots=SLOTS["DWD"], pref_satisfied=sat, satisfied_slots=sat if fam == "DWD" else frozenset(), **lent), **kw})
+
+    def new():
+        sch = ReceptionScheduler()
+        sch.due_item = lambda st, exclude=(): None
+        sch.veille_due = lambda *a: False
+        return sch
+
+    sch = new()
+    go = sch.decide(base(at(12, 34, 40)))
+    keep = [new().decide(base(at(12, 34, 40), drawing=True)).action, new().decide(base(at(12, 34, 40), sat=frozenset())).action,
+            new().decide(base(at(12, 34, 40), other=False)).action, new().decide(base(at(12, 54, 40))).action]
+    check("Créneau superflu : Northwood est prise ; jamais pendant un tracé, ni si la carte du DWD est utile",
+          go.action == "GO_OTHER" and "12:36" in go.reason and "GO_OTHER" not in keep, f"{go.action} {go.reason} {keep}")
+    mid = sch.decide(base(at(12, 40), fam="GYA", drawing=True)).action
+    back = sch.decide(base(at(12, 46, 20), fam="GYA"))
+    check("Retour au DWD avant la carte utile de 12:56 : la carte de Northwood qui déborderait n'est pas commencée",
+          mid == "STAY" and back.action == "GO_FAMILY" and "12:56" in back.reason, f"{mid} {back.action} {back.reason}")
+    sch = new()
+    wait, stay = sch.decide(base(at(13, 42, 30))).action, sch.decide(base(at(13, 58, 30), fam="GYA")).action
+    check("Deux rediffusions superflues de suite : trois cartes de Northwood, puis retour pour 14:25",
+          wait == "GO_OTHER" and stay == "STAY" and sch.decide(base(at(14, 22, 30), fam="GYA")).action == "GO_FAMILY", f"{wait} {stay}")
+    sch = ReceptionScheduler()
+    it = RttyItem(at(12, 36), at(12, 50), 1, "BULLETIN", "Bulletin d'essai")
+    sch.due_item = lambda st, exclude=(): it
+    sch.veille_due = lambda *a: False
+    acts = [sch.decide(base(at(12, 35, 10), sat=x)).action for x in (frozenset(), done)]
+    check("Bulletin à la même heure : retenu par une carte utile, pris si la carte est déjà bien reçue", acts == ["STAY", "GO_RTTY"], str(acts))
+    arb = app.hybrid_arbiter
+    saved = arb.received_charts
+    try:
+        arb.received_charts = type("R", (), {"satisfied": lambda self, fam, slots, now: {(12, 36): 97.0} if fam == "DWD" else {}})()
+        arb.__dict__.pop("_satisfied_told", None)
+        LOG.clear()
+        two = [arb.satisfied_slots("DWD", at(12, 30)) for _ in range(2)]
+        lines = [x for x in LOG if "déjà bien reçue" in x]
+        extra = arb._other_family_slots(at(12, 30)) if arb.preferred_family() == "DWD" else {}
+    finally:
+        arb.received_charts = saved
+    check("Arbitre : une seule ligne au journal par créneau, créneaux de l'autre famille fournis",
+          two[0] == {(12, 36)} and len(lines) == 1 and (not extra or extra["other_family"] == "GYA"), f"{lines} {list(extra)}")
+
+    from wefax_station.radio import qrm_hunt as qh
+
+    h, t = qh.QrmHunt(), 0.0
+    for db, step in ((7.0, None), (1.0, "off"), (None, "on")):
+        if step:
+            h.unplug(t, "Box") if step == "off" else h.replug(t)
+        for _ in range(9 if db else 0):
+            t += 4.5
+            h.add(t, db)
+    soon, late = h.result(0, t + 5)["code"], h.result(0, t + 600)["code"]
+    check("Chasse au parasite : onglet quitté pendant la vérification, l'essai suivant n'est pas bloqué",
+          (soon, late) == ("retour", "court"), f"{soon} {late}")
+
+    # --- accordeur
+    real = (C.serial.Serial, C.serial.tools.list_ports.comports)
+    keep_radio, keep_flags = app.radio, (app.tuner_bypass_active, app.tuner_was_on)
+    try:
+        C.serial.Serial = FakeSerial
+
+        def link(state):
+            rig = FakeIcom705()
+            rig.tuner = state
+            FakeSerial.RIGS = {"COM5": rig}
+            C.serial.tools.list_ports.comports = lambda: [FakePortInfo("COM5", "IC-705 Serial Port A")]
+            r = C.UnifiedRadioController(log_callback=lambda m: None)
+            r.auto_detect_port_and_connect("ICOM CI-V (IC-705 / IC-7300 / IC-7610 / IC-9700…)")
+            app.radio, app.tuner_bypass_active, app.tuner_was_on = r, True, False
+            LOG.clear()
+            return rig, r
+
+        sent = lambda rig: [bytes(f).hex() for f in rig.frames if f[0] in (0x1C, 0x17)]
+        rig, r = link(1)
+        app._check_tuner()
+        off = (rig.tuner, sent(rig), app.tuner_was_on, any("Avant d'émettre" in x for x in LOG))
+        rig.tuner = 1
+        app._check_tuner()
+        by_hand = rig.tuner
+        r.disconnect()
+        check("Accordeur en marche : mis à l'arrêt, relu, rappel avant d'émettre ; remis en marche à la main, il le reste",
+              off == (0, ["1c01", "1c0100", "1c01"], True, True) and by_hand == 1 and not r.tuner_checked, f"{off} {by_hand}")
+        seen = []
+        for state in (0, 2):
+            rig, r = link(state)
+            app._check_tuner()
+            seen.append((rig.tuner, sent(rig), r.tuner_checked, app.tuner_was_on))
+        app.tuner_bypass_active = False
+        n = len(sent(rig))
+        app._check_tuner()
+        check("Déjà à l'arrêt : lecture seule ; accord en cours : on attend ; option coupée : rien n'est lu",
+              seen == [(0, ["1c01"], True, False), (2, ["1c01"], False, False)] and len(sent(rig)) == n, str(seen))
+        frames = [[0x1C], [0x1C, 0x00], [0x1C, 0x00, 0x00], [0x1C, 0x00, 0x01], [0x1C, 0x01, 0x01], [0x1C, 0x01, 0x02], [0x1C, 0x01, 0x00, 0x00],
+                  [0x1C, 0x02], [0x1C, 0x03], [0x17], [0x17, 0x41]]
+        before = len(rig.frames)
+        refused = [r._civ_transaction(f) is None for f in frames]
+        check("Garde-fou : émission, marche et accord de l'accordeur, manipulateur, tout le reste de 1C et 17 refusés avant le poste",
+              all(refused) and len(rig.frames) == before and not rig.tx_seen, str(refused))
+    finally:
+        C.serial.Serial, C.serial.tools.list_ports.comports = real
+        app.radio = keep_radio
+        app.tuner_bypass_active, app.tuner_was_on = keep_flags
+
+
 def test_v2470(app, root):
     """2.47.0 — règles qui valent pour toute station : préampli, pente du son, essai du NR, IA météo hors de France."""
     print("2.47.0 — toute station : préampli jugé sur le bruit du poste, S/N corrigé de la pente du son, NR jamais conseillé, IA partout")
@@ -9667,6 +9815,7 @@ def main():
             test_yaesu,
             test_v2350,
             test_v2470,
+            test_v2480,
             test_v2460,
             test_v2450,
             test_v2441,

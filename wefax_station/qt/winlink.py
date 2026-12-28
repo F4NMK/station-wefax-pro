@@ -194,6 +194,8 @@ class WinlinkDialog(QDialog):
             return
         self.t_steps.setPlainText(
             f"SESSION EN COURS — {gw['call']} · {gw['dial_khz']:.1f} kHz USB-D · poste libéré pour VARA\n\n"
+            + ("⚠ ACCORDEUR EN BYPASS (mis à l'arrêt pour la réception) : remettez-le en service avant « Start », appui bref sur "
+               "TUNER, puis accord si besoin.\n\n" if getattr(s, "tuner_was_on", False) else "") +
             "Dans Winlink Express :\n"
             "  1. En haut, liste « Open Session » : choisir « Vara HF Winlink », puis « Open Session ».\n"
             f"  2. Fenêtre VARA HF Winlink › « Channel Selection » : double-cliquer {gw['call']}\n"

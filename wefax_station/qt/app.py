@@ -754,9 +754,8 @@ class StationWindow(QMainWindow):
         rec.addSeparator()
         act(rec, "rec_dir", "Ouvrir le dossier des enregistrements", lambda: st.open_path(st._recordings_dir()))
         tests = m.addMenu("Essais (entre deux cartes)")  # 2.34.0 — menus allégés : essais regroupés
-        act(tests, "install_tests", "Antenne, câble, choke : mesurer et comparer…", self.open_install_tests)
-        act(tests, "qrm_live", "Parasite du secteur en direct : trouver l'appareil…", self.open_qrm_hunt)
-        act(tests, "nr_ab", "Réducteur de bruit du poste (A/B, 2 min)", st.nr_ab_test)
+        # 2.48.0 — une seule ligne pour tous les essais de bruit (demande F4NMK)
+        act(tests, "noise_tests", "Bruit et antenne : mesurer, comparer, trouver l'appareil…", self.open_noise_tests)
         act(tests, "aprs_test", "Réception APRS en VHF (10 min)", st.aprs_test)
 
         m = bar.addMenu("Cartes")
@@ -947,24 +946,20 @@ class StationWindow(QMainWindow):
         ))
         return dlg
 
+    def open_noise_tests(self, tab="MESURE"):
+        """2.48.0 — tous les essais de bruit dans une fenêtre, un onglet par question (qt/noise_view.py)."""
+        from wefax_station.qt.noise_view import NoiseDialog
+
+        d = self._dialog("noise_tests", lambda: NoiseDialog(self.station, self))
+        return d.select(tab)
+
     def open_install_tests(self):
         """2.39.0 — antenne, câble, choke : mesurer et comparer deux montages (qt/install_view.py)."""
-        from wefax_station.qt.install_view import InstallDialog
-
-        return self._dialog("install_tests", lambda: InstallDialog(self.station, self))
+        return self.open_noise_tests("MESURE")
 
     def open_qrm_hunt(self):
         """2.46.0 — parasite du secteur en direct, un appareil débranché à la fois (qt/qrm_view.py)."""
-        from wefax_station.qt.qrm_view import QrmDialog
-
-        old = self.__dict__.pop("_qrm_dialog", None)  # chaque ouverture repart d'une feuille vierge
-        if old is not None and old.isVisible():
-            self._qrm_dialog = old
-            old.raise_()
-            return old
-        self._qrm_dialog = QrmDialog(self.station, self)
-        self._qrm_dialog.show()
-        return self._qrm_dialog
+        return self.open_noise_tests("APPAREIL")
 
     def open_settings(self, tab="RADIO"):
         from wefax_station.qt.settings import SettingsDialog

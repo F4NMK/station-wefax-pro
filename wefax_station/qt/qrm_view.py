@@ -120,7 +120,8 @@ class QrmDialog(QDialog):
         foot = QHBoxLayout()
         foot.addStretch(1)
         foot.addWidget(button("Aide", lambda: parent.open_help("parasite_direct") if parent is not None else None))
-        foot.addWidget(button("Fermer", self.close))
+        self.b_close = button("Fermer", self.close)
+        foot.addWidget(self.b_close)
         lay.addLayout(foot)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -185,7 +186,16 @@ class QrmDialog(QDialog):
                 self.station.log_event(f"🔌 Chasse au parasite, {r['nom']} : branché {_db(r['avant'])}, débranché {_db(r['coupe'])}, rebranché "
                                        f"{_db(r['apres'])}. {r['texte']}")
 
-    def closeEvent(self, event):
+    def pause(self):
+        """2.48.0 — onglet quitté : le poste est rendu à l'automatisme, les essais déjà faits restent."""
         self.timer.stop()
         self.station.qrm_hold_until = 0.0
+
+    def resume(self):
+        self._opened = time.monotonic()
+        self.timer.start(1500)
+        self.tick()
+
+    def closeEvent(self, event):
+        self.pause()
         super().closeEvent(event)

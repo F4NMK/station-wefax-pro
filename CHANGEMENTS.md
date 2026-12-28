@@ -1,3 +1,13 @@
+# Version 2.48.0 (28/12/2026) — une carte bien reçue libère son créneau ; accordeur en direct
+
+- **Rediffusion d'une carte déjà bien reçue** (accord de F4NMK du 28/12). Si la carte a été reçue du début au STOP avec une lisibilité d'au moins 85 sur 100, seule ou après fusion, son créneau sert à un bulletin dû, sinon à une carte de Northwood. Celle-ci n'est prise que si elle finit avant la prochaine carte utile du DWD ; le poste revient sinon avant qu'elle commence. Sans rien d'autre à prendre, la rediffusion est reçue comme avant. Une carte abîmée, incomplète, ou jugée moyenne ou illisible par l'opérateur garde toute sa priorité. Une carte en cours n'est jamais coupée. Simulé sur les fiches du 28/12, de 12:20 à 15:00 UTC, avec les horaires seuls : 3 rediffusions superflues (12:36, 13:44, 13:56), 4 cartes de Northwood prises à leur place, aucune carte utile du DWD perdue. Que Northwood soit bien reçue à ces heures n'est pas garanti.
+- **Accordeur d'antenne (Icom)** : à chaque connexion, son état est lu et, s'il est en marche, il est mis à l'arrêt (BYPASS) puis relu. **À remettre en service avant d'émettre** : rappelé au journal, à la fermeture et dans l'assistant Winlink. Remis en marche à la main, il le reste jusqu'à la connexion suivante. Option dans *Réglages › Radio*.
+- **Une seule ligne pour les essais de bruit** (demande de F4NMK) : *Réception › Essais › Bruit et antenne* ouvre une fenêtre à trois onglets, mesurer et comparer deux montages, trouver l'appareil qui parasite, réducteur de bruit du poste. Les mesures sont les mêmes. L'onglet 2 ne retient le poste sur sa fréquence que pendant qu'il est affiché.
+- **Garde-fou d'émission** : la commande de l'accordeur est dans la famille 1C, celle de l'émission. Deux trames exactes sont admises, `1C 01` (lire) et `1C 01 00` (arrêter). Tout le reste de 1C, dont la mise en marche et l'accord, et tout 17 restent refusés ; onze trames essayées, onze refusées avant le poste. Codes pris dans le manuel CI-V de l'IC-705.
+- Accordeur essayé sur poste simulé seulement.
+
+test_v2480.
+
 # Version 2.47.0 (28/12/2026) — des règles qui valent pour toute station ; prévision IA partout
 
 Demande de F4NMK : ne plus travailler sur des seuils réglés sur sa seule station, comprendre les aléas du signal, et une IA météo valable pour tout secteur, sans rien casser. Quatre jours de journaux (25 au 28/12), 19 vrais sons et le banc HF ont servi de contrôle.
