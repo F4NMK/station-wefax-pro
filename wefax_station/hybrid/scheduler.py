@@ -27,7 +27,7 @@ Règles retenues (mode HYBRIDE) :
 from wefax_station.core.errors import note_swallowed
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -384,6 +384,9 @@ class ScheduleState:
     wefax_family: str = ""  # 2.8.7 : famille de la station WEFAX écoutée (DWD / GYA / ATH)
     athens_enabled: bool = False
     rtty_end_age_s: object = None  # 2.8.9 : secondes depuis la fin (NNNN) du bulletin d'intérêt, None sinon
+    # 2.50.1 : ce qui suit ce NNNN (« attente » pendant que le titre arrive, (catégorie, libellé), None) et titre du bulletin fini
+    following: object = None
+    ended_title: object = None
     # 2.9.0 : programme des cartes de la famille WEFAX de retour [(h, m, code, libellé)] et bulletins
     # (libellés) reçus en entier dans les 12 dernières heures
     chart_slots: tuple = ()
@@ -482,6 +485,22 @@ class ReceptionScheduler:
             return (self.categories.index(it.category), prog, it.start)
 
         return min(due, key=rank)
+
+    FOLLOWING_MIN = 10  # durée laissée au moins à un bulletin adopté en route (OVERRUN_MAX_MIN s'y ajoute)
+
+    def following_item(self, st: ScheduleState):
+        """2.50.1 — créneau du programme auquel rattacher le bulletin qui commence, d'après sa catégorie : le plus ancien pas
+        encore reçu (l'émetteur est en retard, jamais en avance de plusieurs bulletins). À défaut, un créneau « maintenant »."""
+        cat, label = st.following
+        cur = st.current_item
+        done = set(st.done_keys)
+        if st.ended_title is not None and st.ended_title[0] == cur.category:
+            done.add(cur.key)  # c'est bien le bulletin attendu qui vient de finir
+        end = st.now + timedelta(minutes=self.FOLLOWING_MIN)
+        for it in rtty_items(st.now, horizon_min=2, programs=(cur.program,), categories=(cat,)):
+            if it.key not in done and it.start - timedelta(seconds=120) <= st.now:
+                return replace(it, end=max(it.end, end))
+        return RttyItem(st.now.replace(second=0, microsecond=0), end, cur.program, cat, f"Bulletin {label}")
 
     def next_items(self, now, n=4):
         if not self.rtty_enabled:
@@ -831,6 +850,17 @@ class ReceptionScheduler:
         # Désormais : 12 s après le NNNN du bulletin d'intérêt, bulletin d'intérêt suivant s'il est dû,
         # sinon retour aux cartes.
         if st.rtty_end_marker and st.rtty_end_age_s is not None and st.rtty_end_age_s >= self.END_GRACE_S:
+            # 2.50.1 — le bulletin suivant est jugé à son titre, pas à l'horaire : le 29/12 à 16:05, le DWD avait 10 min de
+            # retard et le poste est parti 20 s après le début du bulletin de Méditerranée orientale
+            if st.following is not None and st.current_item is not None and self.rtty_enabled:
+                late = self.chart_interrupt(st)
+                if late is not None:
+                    return late
+                if st.following == "attente":
+                    return Decision("STAY", "Un autre bulletin commence : lecture de son titre avant de décider")
+                if st.following[0] in self.categories:
+                    return Decision("NEXT_RTTY", f"Bulletin terminé (NNNN), un autre bulletin choisi commence ({st.following[1]}) : "
+                                    "on le reçoit", self.following_item(st))
             cur = (st.current_item.key,) if st.current_item is not None else ()
             nxt = self.due_item(st, exclude=cur)
             if nxt is not None and (st.current_item is None or nxt.start > st.current_item.start):

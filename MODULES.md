@@ -165,6 +165,7 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `hybrid/planner.py`, `arbiter.py`, `window.py` | Planification, arbitre WEFAX/RTTY, fenêtre téléscripteur | hf_bulletins |
 | `hybrid/official_sources.py` | 2.9.2 — sources officielles : téléchargement borné, PDF, comparaison, programmes acceptés | — |
 | `hybrid/observed_programme.py` | 2.9.3 — programme observé : START reçus / créneaux muets, créneaux à vérifier | — |
+| `hybrid/bulletin_title.py` | 2.50.1 — bulletin RTTY reconnu à son en-tête (code OMM, titre) : enchaînement quand l'émetteur est en retard | — |
 | `hybrid/text_station_health.py` | 2.9.2 — stations NAVTEX / RTTY optionnelles, mise en sommeil automatique | — |
 | `storage/atomic.py` | `atomic_png`, `atomic_json` | part06 |
 | `storage/layout.py` | Arborescence d'un jour de réception (noms des dossiers, anciens noms lus) | nouveau (2.11) |

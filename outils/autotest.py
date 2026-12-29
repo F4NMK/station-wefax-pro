@@ -751,6 +751,78 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2501(app, root):
+    """2.50.1 — le bulletin qui suit un NNNN est jugé à son titre : rejeu du 29/12 à 16:01 et 16:05 UTC."""
+    print("2.50.1 — émetteur en retard : le bulletin suivant est reconnu à son titre")
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.hybrid.bulletin_title import following, read_title
+    from wefax_station.hybrid.scheduler import ReceptionScheduler, ScheduleState, rtty_items
+
+    seen = [read_title(t) for t in (
+        "FQMM79 EDZW 290600\r\nWEATHER AND SEA BULLETIN FOR EASTERN MEDITERRANEAN SEA ISSUED BY MARINE WEATHER",
+        "FQMM78 EDZW 251800 WEATHER AND SEA BULLETIN FORNWESTERN MEITECRACZ SEA 8''3$ ?6 .748,3 23-5#34134",
+        "FEMM74 EDZW 270600 MEDIUM RANGE - WEATHER AND SEA BULLETIN FOR THE MEDITERRANEAN SEA ISSUED BY",
+        "FQNT76 EDZW 251800 WEATHER AND SEA BULLETIN NORTH ATLANTIC ISSUED BY MARINE WEATHER SERVICE HAMBURG",
+        "WODL45 EDZW 290900 STRONG WIND, GALE AND STORM WARNINGS FOR SEA AREAS: GERMAN BIGHT, WESTERN AND SOUTHERN BALTIC",
+        "STFI41 EFKL 270939 FINNISH ICE REPORT 27.12.2026 THE ICE IN THE BAY OF BOTHNIA IS 20 TO 40 CM THICK AND")]
+    check("Vrais en-têtes reçus chez F4NMK, dont un titre abîmé : la bonne catégorie",
+          [s[0] for s in seen] == ["MED", "MED", "MED", "ATL", "AVIS", "OBS"] and "orientale" in seen[0][1] and "occidentale" in seen[1][1],
+          str(seen))
+    check("Rien, boucle de service, titre en cours, texte illisible",
+          [following("", 5), following(" CQ CQ CQ DE DDK2 DDH7", 9), following("\r\nZCZC 921\r\nFQMM79 EDZW", 9), following("X4 " * 90, 20)]
+          == [None, None, "attente", None])
+    arb = app.hybrid_arbiter
+    names = ("current_item", "done_items", "active_pipeline", "rtty_raw_buffer", "rtty_segment", "active_rtty_station")
+    saved = {k: getattr(arb, k, None) for k in names}
+    sch = ReceptionScheduler(programs=(1,), categories=("AVIS", "MED", "ATL"), rtty_enabled=True)
+    d0 = datetime(2026, 12, 29, tzinfo=timezone.utc)
+    at = lambda h, m, s=0: d0.replace(hour=h, minute=m, second=s)
+    try:
+        arb.active_pipeline, arb.done_items, arb.rtty_raw_buffer = "RTTY", set(), ""
+        arb.current_item = next(i for i in rtty_items(at(15, 55), programs=(1,), categories=("MED",)) if i.start == at(15, 50))
+        arb._reset_rtty_tracking()
+
+        def feed(text):
+            for i in range(0, len(text), 6):
+                arb.on_rtty_text(text[i : i + 6])
+
+        def ask(now, age, charts=()):
+            arb.rtty_end_mono = time.monotonic() - age
+            return sch.decide(ScheduleState(
+                now=now, pipeline="RTTY", chart_drawing=False, seconds_since_chart=600, rtty_text_active=True, rtty_service_s=0.0,
+                rtty_no_signal_s=0.0, rtty_end_marker=arb.rtty_end_marker, rtty_end_age_s=age, current_item=arb.current_item,
+                done_keys=tuple(arb.done_items), following=arb._following_bulletin(time.monotonic()), ended_title=arb._ended_title,
+                chart_slots=charts))
+
+        feed(" SA  2. 12Z: NW-N   3-4         2  M //\r\n" * 45 + "=\r\n\r\nNNNN\r\n")  # fin d'un bulletin pris en route
+        feed("\r\nZCZC 920\r\nFQMM80 EDZW 291400\r\n")
+        wait = ask(at(16, 1, 5), 13)
+        feed("WEATHER AND SEA BULLETIN FOR THE MEDITERRANEAN SEA ISSUED BY MARINE WEATHER SERVICE HAMBURG\r\n")
+        one = ask(at(16, 1, 20), 28)
+        check("16:01 : titre attendu, puis bulletin général rattaché au créneau de 15:50 (le précédent n'était pas le bon)",
+              wait.action == "STAY" and one.action == "NEXT_RTTY" and one.item.start == at(15, 50), f"{wait.reason} | {one.reason}")
+        arb.continue_with_item(one.item, one.reason)
+        feed("GENERAL SYNOPTIC SITUATION VALID UNTIL THURSDAY\r\n" * 20 + "=\r\n\r\nNNNN\r\n")
+        feed("\r\nZCZC 921\r\nFQMM79 EDZW 290600\r\nWEATHER AND SEA BULLETIN FOR EASTERN MEDITERRANEAN SEA ISSUED BY MARINE\r\n")
+        chart = ask(at(16, 5, 41), 23, charts=((16, 6, "FSXX", "Prévision de surface"),))
+        two = ask(at(16, 5, 41), 23)
+        check("16:05:41 : le poste reste pour la Méditerranée orientale (créneau de 15:57), au moins 16 min ; une carte passe devant",
+              two.action == "NEXT_RTTY" and two.item.start == at(15, 57) and chart.action == "GO_WEFAX"
+              and two.item.end + timedelta(minutes=sch.OVERRUN_MAX_MIN) >= at(16, 21), f"{two.reason} | {chart.reason}")
+        arb.continue_with_item(two.item, two.reason)
+        feed("AEGEAN SEA-S (36.0N  25.4E) SST: 17 C TU 29. 12Z: N 3 1 M //\r\n" * 12 + "=\r\n\r\nNNNN\r\n")
+        feed("\r\nZCZC 922\r\nSMVX01 EDZW 291600\r\nBBXX DBBH 29163 99541 10072 41598 53208 10081 20065 40221 52011 70222 83200 22200\r\n")
+        obs = ask(at(16, 18), 25)
+        check("Des observations suivent : retour aux cartes ou prévision 5 jours due, jamais les observations",
+              obs.action in ("GO_WEFAX", "NEXT_RTTY") and (obs.item is None or obs.item.category != "OBS"), f"{obs.action} {obs.reason}")
+    finally:
+        arb._reset_rtty_tracking()
+        arb.__dict__.pop("_adopted_key", None)
+        for k, v in saved.items():
+            setattr(arb, k, v)
+
+
 def test_v2500(app, root):
     """2.50.0 — anti-QRM automatique contre une station voisine ; correction du secteur dosée selon le S/N."""
     print("2.50.0 — anti-QRM : engagé seulement par une station voisine ; parasite du secteur : méfiance dosée")
@@ -10105,6 +10177,7 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2501,
             test_v2460,
             test_v2450,
             test_v2441,

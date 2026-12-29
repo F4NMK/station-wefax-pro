@@ -1,3 +1,12 @@
+# Version 2.50.1 (29/12/2026) — bulletin suivant reconnu à son titre, plus à l'horaire
+
+- **Constat de F4NMK** : à 16:05:41 UTC, le poste a quitté DDK9 une vingtaine de secondes après le début du bulletin de Méditerranée orientale (FQMM79), puis s'est mis à jour.
+- **Cause** : le DWD avait environ 10 min de retard. L'automatisme comptait les bulletins d'après l'horaire. La fin d'un bulletin de mer du Nord a été prise pour celle du bulletin de 15:50, puis la fin du bulletin général (FQMM80) pour celle du bulletin de 15:57. Croyant tout reçu, il est revenu aux cartes, alors que la suivante n'était prévue qu'à 16:36. La mise à jour, qui attendait la fin du bulletin, s'est faite 52 s plus tard : une conséquence, pas la cause. Même coupure le 27/12 à 16:02.
+- **Correction** (`hybrid/bulletin_title.py`) : après chaque fin de bulletin, le poste lit l'en-tête du suivant (code de l'OMM et mots du titre, à une ou deux lettres près). S'il est dans les catégories choisies, il reste et le reçoit. Sinon il revient aux cartes, comme avant. Une carte qui commence garde la priorité.
+- La règle ne dépend ni d'une fréquence ni d'une installation : elle vaut pour tout retard de l'émetteur.
+
+test_v2501.
+
 # Version 2.50.0 (29/12/2026) — anti-QRM automatique, parasite du secteur corrigé avec mesure
 
 Constat de F4NMK : « je ne pense pas que l'option filtre anti QRM fonctionne ». Son idée : apprendre le bruit pendant le silence entre deux cartes, puis le soustraire.

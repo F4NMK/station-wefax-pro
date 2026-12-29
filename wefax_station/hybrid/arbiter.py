@@ -1523,6 +1523,9 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         self._chars_since_zczc = 0
         self._last_zczc_mono = -1e9
         self._last_nnnn_mono = -1e9
+        self._bulletin_head = ""  # 2.50.1 — début du bulletin en cours (voir hybrid/bulletin_title.py)
+        self._after_end = ""  # texte reçu depuis la fin du bulletin d'intérêt
+        self._ended_title = None
 
     END_MIN_CHARS = 500  # un NNNN ne clôt le bulletin d'intérêt que s'il ferme un vrai texte…
     END_MIN_ELAPSED_S = 240  # … ou si le créneau a commencé depuis plus de 4 min
@@ -1532,6 +1535,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         if getattr(self, "_chars_since_zczc", 0) >= self.END_MIN_CHARS:
             return True
         it = self.current_item
+        if it is not None and self.__dict__.get("_adopted_key") == it.key:
+            return True  # 2.50.1 — bulletin reconnu à son titre : sa fin est la bonne, même s'il est court
         if it is None:
             return True
         return (datetime.now(timezone.utc) - it.start).total_seconds() >= self.END_MIN_ELAPSED_S
@@ -1575,19 +1580,30 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         return saved
 
     def on_rtty_text(self, chars):
+        from wefax_station.hybrid.bulletin_title import read_title
+        from wefax_station.rtty.segmenter import find_marker
+
         now = time.monotonic()
-        self._rtty_recent = (self._rtty_recent + chars)[-200:]
+        flow = self._rtty_recent + chars
+        self._rtty_recent = flow[-200:]
+        if self.rtty_end_marker:
+            self._after_end = (self.__dict__.get("_after_end", "") + chars)[:400]
+        if len(self.__dict__.get("_bulletin_head", "")) < 300:
+            self._bulletin_head = self.__dict__.get("_bulletin_head", "") + chars
         # 2.8.9 — début / fin de chaque bulletin du flux (le DWD les enchaîne sans boucle de service)
         self._chars_since_zczc = getattr(self, "_chars_since_zczc", 0) + len(chars)
         tail = self._rtty_recent[-40:]
         if marker_received(tail, "ZCZC") and now - getattr(self, "_last_zczc_mono", -1e9) > 20:
             self._last_zczc_mono = now
             self._chars_since_zczc = 0
+            self._bulletin_head = flow[(find_marker(flow, "ZCZC", last=True) or (0, 0))[0] :]
         if marker_received(tail, "NNNN") and now - getattr(self, "_last_nnnn_mono", -1e9) > 20:
             self._last_nnnn_mono = now
             if not self.rtty_end_marker and self._nnnn_closes_item():
                 self.rtty_end_marker = True
                 self.rtty_end_mono = now
+                self._ended_title = read_title(self._bulletin_head)
+                self._after_end = flow[(find_marker(flow, "NNNN", last=True) or (0, len(flow)))[1] :]
         r = service_ratio(self._rtty_recent[-90:])
         if r >= 0.6:
             if self.rtty_service_since is None:
@@ -1596,6 +1612,14 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             self.rtty_service_since = None
             if any(c.isalnum() for c in chars):
                 self.rtty_last_text_mono = now
+
+    def _following_bulletin(self, mono):
+        """2.50.1 — bulletin qui suit la fin (NNNN) du bulletin d'intérêt, reconnu à son titre (hybrid/bulletin_title.py)."""
+        from wefax_station.hybrid.bulletin_title import following
+
+        if not self.rtty_end_marker or not getattr(self, "rtty_end_mono", None):
+            return None
+        return following(self.__dict__.get("_after_end", ""), mono - self.rtty_end_mono)
 
     TEXT_STATUS_PERIOD_S = 60.0
 
@@ -1739,6 +1763,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             rtty_no_signal_s=(mono - self.rtty_nosig_since) if self.rtty_nosig_since else 0.0,
             rtty_end_marker=self.rtty_end_marker,
             rtty_end_age_s=(mono - self.rtty_end_mono) if getattr(self, "rtty_end_mono", None) else None,
+            following=self._following_bulletin(mono),
+            ended_title=self.__dict__.get("_ended_title") if self.rtty_end_marker else None,
             current_item=self.current_item,
             done_keys=tuple(self.done_items),
             is_day=self._is_day(now),
@@ -2362,7 +2388,11 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         if same:
             self.current_item = item
             self._item_chars_start = len(self.rtty_raw_buffer or "")
+            head = self.__dict__.get("_after_end", "")
+            self._adopted_key = item.key if head else None
             self._reset_rtty_tracking()
+            self._bulletin_head = head  # 2.50.1 — le bulletin adopté a déjà commencé
+            self._chars_since_zczc = len(head)
             return
         self.start_rtty_item(item, reason)
 
