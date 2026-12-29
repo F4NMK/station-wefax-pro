@@ -132,6 +132,16 @@ def get_wefax_station_by_freq(freq_khz: float) -> dict:
     return None
 
 
+# 2.49.1 — émetteurs connus pour garder leur porteuse entre deux cartes : là, ne rien entendre veut dire « propagation perdue ».
+# Pour tous les autres (Northwood la coupe ; pour une station ajoutée plus tard on n'en sait rien), le silence hors des cartes
+# ne prouve rien et n'est donc jamais noté. C'est une propriété de l'émetteur, la même pour tous les utilisateurs.
+CONTINUOUS_CARRIER_FAMILIES = ("DWD",)
+
+
+def carrier_between_charts(family) -> bool:
+    return str(family or "") in CONTINUOUS_CARRIER_FAMILIES
+
+
 def get_wefax_stations_by_family(family: str) -> list:
     """Retourne la liste des stations WEFAX d'une famille donnée (ex. "DWD", "GYA", "ATH")."""
     return [s for s in WEFAX_STATIONS if s.get("family") == str(family)]

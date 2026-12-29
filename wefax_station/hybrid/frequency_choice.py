@@ -277,6 +277,8 @@ class FrequencyChoiceMixin:
         db = assess_scan_audio(app.audio_ring.copy(), app.audio_fs).get("proxy_db")
         if db is None:
             return None
+        if db < 5.0 and callable(getattr(app, "station_silence", None)) and app.station_silence() == "muette":
+            return None  # 2.49.1 — station qui n'émet pas : ce silence n'est pas un creux de fading
         self.stability.add(sid, db, now)
         return db
 

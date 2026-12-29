@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Station WEFAX PRO 2.49.0 — Guide illustré / Illustrated guide</title>
+<title>Station WEFAX PRO 2.49.1 — Guide illustré / Illustrated guide</title>
 <style>
   :root { --ink:#16202c; --muted:#5b6878; --line:#d8dee6; --accent:#0e7490; --amber:#b45309; --bg:#f7f9fb; --warn:#fff7ed; --warnline:#fdba74; --ok:#ecfdf5; --okline:#6ee7b7; }
   * { box-sizing:border-box; }
@@ -55,7 +55,7 @@
 </head>
 <body class="fr">
 <header class="top">
-  <div class="brand">Station WEFAX PRO <small>2.49.0</small></div>
+  <div class="brand">Station WEFAX PRO <small>2.49.1</small></div>
   <div class="lang">
     <button type="button" data-set="fr" aria-pressed="true">Français</button>
     <button type="button" data-set="en" aria-pressed="false">English</button>
@@ -67,7 +67,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.49.0, décembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.49.1, décembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -112,8 +112,8 @@
 <h2 id="fr-installation">3. Installation et premier démarrage</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64 bits)</b> pour Windows, puis dans une invite de commandes :<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.49.0</code>.</li>
-  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.49.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
+  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.49.1</code>.</li>
+  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.49.1.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
   <li><b>Poste allumé et relié</b>, cliquez sur <b>Démarrer en auto</b> : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, secteur, profil ADRASEC éventuel.</li>
 </ol>
@@ -176,6 +176,7 @@
 <p>Le logiciel envoie seulement : fréquence, mode DATA-USB, AGC FAST, réducteur de bruit et notch coupés, préampli / atténuateur, lecture du S-mètre et de l'identifiant du poste. Depuis la 2.21.2, c'est une <b>liste blanche</b> : toute autre commande (émission, VOX, break-in, accord d'antenne, écriture de menu, écriture d'EEPROM sur FT-817) est refusée avant d'atteindre le poste.</p>
 <p><b>Accordeur d'antenne (2.48.0, Icom)</b> : à chaque connexion, un accordeur en marche est mis à l'arrêt (BYPASS) pour la réception. <b>Remettez-le en service avant d'émettre</b> : appui bref sur TUNER. <i>Réglages › Radio</i> pour couper cette option. Un accordeur éteint ou non commandé par le poste se met en BYPASS à la main.</p>
 <p><b>Carte déjà bien reçue (2.48.0)</b> : sa rediffusion laisse la place à un bulletin ou à une carte de Northwood, si elle a été reçue complète avec une lisibilité d'au moins 85 sur 100. Une carte abîmée ou incomplète est toujours reprise, puis fusionnée.</p>
+<p><b>« Station muette » (2.49.1)</b> : certains émetteurs, comme Northwood, coupent leur porteuse entre deux cartes. Il n'y a alors rien à noter : ni bruit, ni qualité, ni stabilité. Le S-mètre montre le bruit de fond de votre antenne. « Rien entendu » veut dire qu'une carte devrait être en cours et que rien n'arrive.</p>
 <p><b>Temps morts (2.49.0)</b> : quand le DWD n'a rien à émettre et qu'aucun bulletin choisi n'est proche, le poste va écouter la carte de Northwood qui commence, puis revient avant la carte suivante du DWD.</p>
 <p><b>Antenne, câble, choke : mesurer et comparer (2.39.0)</b> : <i>Réception › Essais › Bruit et antenne</i>, onglet 1. Cette fenêtre réunit tous les essais de bruit (2.48.0). Nommez le montage en place, mesurez (environ 1 min 30, entre deux cartes), changez une seule chose, mesurez de nouveau. La mesure garde toujours les mêmes réglages et relève le bruit sur 21 fréquences libres, puis le signal de cinq émetteurs du DWD. Le logiciel dit si le gain est réel (le bruit baisse, les stations tiennent), si c'est une simple perte, un parasite nouveau, l'effet du fading ou une coupure. Les cartes déjà reçues et un suivi continu du signal sont rangés par montage. dB indicatifs : l'échelle d'un S-mètre n'est pas étalonnée.</p>
 <p><b>Parasite du secteur en direct (2.46.0)</b> : même fenêtre, onglet 2. Il montre la hauteur du parasite toutes les 4,5 secondes. Débranchez un appareil, attendez, rebranchez : le logiciel ne désigne un coupable que si le parasite tombe puis revient. Réception seule, sans Internet.</p>
@@ -294,7 +295,7 @@
 <!-- ============================================================== ENGLISH -->
 <section data-lang="en">
 <h1>Illustrated guide</h1>
-<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.49.0, December 2026.</p>
+<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.49.1, December 2026.</p>
 
 <nav class="toc">
   <a href="#en-presentation">1. What the software does</a>
@@ -339,8 +340,8 @@
 <h2 id="en-installation">3. Installation and first start</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64-bit)</b> for Windows, then in a command prompt:<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.49.0</code>.</li>
-  <li><b>Start</b> with <code>lancer_station_wefax_2.49.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
+  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.49.1</code>.</li>
+  <li><b>Start</b> with <code>lancer_station_wefax_2.49.1.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
   <li>With the <b>radio on and connected</b>, click <b>Démarrer en auto</b> (auto start): CAT link, audio input, reception settings, best-frequency search.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, area, ADRASEC profile if relevant.</li>
 </ol>
@@ -399,6 +400,7 @@
 <p>The software only sends: frequency, DATA-USB mode, AGC FAST, noise reduction and notch off, preamp / attenuator, S-meter and radio ID reading. Since 2.21.2 this is an <b>allow-list</b>: any other command (transmit, VOX, break-in, tuner, menu write, FT-817 EEPROM write) is refused before reaching the radio.</p>
 <p><b>Antenna tuner (2.48.0, Icom)</b>: at each connection, a tuner that is on is switched off (BYPASS) for reception. <b>Switch it back on before transmitting</b>: short press on TUNER. Turn this option off in <i>Réglages › Radio</i>. A tuner that is unpowered or not controlled by the radio must be bypassed by hand.</p>
 <p><b>Chart already well received (2.48.0)</b>: its rebroadcast gives way to a text bulletin or a Northwood chart, if it was received complete with a readability of at least 85 out of 100. A damaged or incomplete chart is always taken again, then merged.</p>
+<p><b>“Station muette” (silent, 2.49.1)</b>: some transmitters, such as Northwood, drop their carrier between charts. There is then nothing to rate: no noise, quality or stability figure. The S-meter shows the background noise of your antenna. “Rien entendu” (nothing heard) means that a chart should be on the air and nothing is coming in.</p>
 <p><b>Idle time (2.49.0)</b>: when DWD has nothing to send and no selected bulletin is near, the radio listens to the Northwood chart that is starting, then comes back before the next DWD chart.</p>
 <p><b>Antenna, cable, choke: measure and compare (2.39.0)</b>: <i>Réception › Essais › Bruit et antenne</i>, tab 1. This window gathers all noise tests (2.48.0). Name the current setup, measure (about 1 min 30 s, between two charts), change one thing only, measure again. The measurement always uses the same settings and reads the noise on 21 free frequencies, then the signal of five DWD transmitters. The software tells whether the gain is real (noise drops, stations hold), a plain loss, new interference, fading, or a broken connection. Charts already received and a continuous signal log are sorted by setup. The dB values are indicative: an S-meter scale is not calibrated.</p>
 <p><b>Live mains interference (2.46.0)</b>: same window, tab 2. It shows the interference level every 4.5 seconds. Unplug one appliance, wait, plug it back in: the software names a culprit only if the interference drops and then returns. Receive only, no Internet.</p>
@@ -503,7 +505,7 @@
 </section>
 
 <footer>
-  Station WEFAX PRO 2.49.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.49.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.49.0; the illustrated bulletin uses demonstration data.
+  Station WEFAX PRO 2.49.1 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.49.1 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.49.1; the illustrated bulletin uses demonstration data.
 </footer>
 </main>
 <script>

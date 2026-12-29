@@ -932,6 +932,24 @@ class HybridModeArbiter(FrequencyChoiceMixin):
                                    "rediffusion laisse la place à un bulletin ou à une autre station.")
         return frozenset(got)
 
+    def chart_due(self, fam, now=None):
+        """2.49.1 — une carte de cette famille devrait être en cours : créneau commencé depuis 1 à 10 min, sauf ceux qui n'ont
+        jamais été entendus."""
+        from wefax_station.core.schedules import chart_slots_around
+
+        now = now or datetime.now(timezone.utc)
+        doubt = self.doubtful_slots(fam, now)
+        return any((s[0].hour, s[0].minute) not in doubt and (now - s[0]).total_seconds() >= 60.0
+                   for s in chart_slots_around(self.effective_slots(fam), now, before_s=0, after_s=600))
+
+    def _silence_is_normal(self, station, now=None):
+        """2.49.1 — émetteur qui ne garde pas forcément sa porteuse entre deux cartes, et aucune carte attendue : ne rien
+        entendre ne dit rien de la propagation."""
+        from wefax_station.core.stations import carrier_between_charts
+
+        fam = station.get("family")
+        return not carrier_between_charts(fam) and not self.chart_due(fam, now)
+
     def _other_family_slots(self, now, chart_drawing=False):
         """2.48.0 — autre famille WEFAX (Northwood) à prendre quand la carte de référence est superflue ; 2.49.0 — ou
         pendant un temps mort."""
@@ -2033,7 +2051,10 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             else:
                 best_st = primary_station_id(fam) if fam else ""
             st_suffix = f" [{best_st}]" if best_st else ""
-            measured = prop is not None and fam and prop.best(ids, max_age_s=3600) is not None
+            # 2.49.1 — une station muette n'est pas « mesurée » : le 29/12 à midi, trois cartes de Northwood annoncées sur
+            # GYA1 (2 618,5 kHz), dernière fréquence scannée sans rien entendre
+            top = prop.best(open_ids, max_age_s=3600) if (prop is not None and fam) else None
+            measured = top is not None and bool(getattr(prop.get(top), "active", False))
             for t, code, desc in upcoming_charts(slots, now, horizon_min=240, n=3):
                 suffix = st_suffix
                 if not measured:  # 2.26.0 — sans mesure récente : station prévue pour l'heure de la carte
@@ -2460,6 +2481,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             1: "porteuse seule",
             0: "rien d'exploitable",
         }
+        if int(tier) <= 0 and self._silence_is_normal(station):
+            return  # 2.49.1 — la mesure précédente, faite pendant une carte, reste valable
         self.prop.update(
             station["id"],
             station["freq"],
@@ -2672,6 +2695,9 @@ class HybridModeArbiter(FrequencyChoiceMixin):
                     for r in samples
                 )
                 q = int(min(90, 40 + 2 * proxy)) if (mod or carrier) else int(max(5, min(30, proxy)))
+                if not (mod or carrier) and proxy < 5.0 and self._silence_is_normal(st):
+                    self.app.call_later(50, done)  # 2.49.1
+                    return
                 self.stability.add(sid, proxy)
                 self.prop.update(
                     sid, st["freq"], "WEFAX", q, mod >= 1 or carrier,

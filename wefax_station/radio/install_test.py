@@ -379,7 +379,7 @@ def log_by_label(rows):
             key = (float(r["khz"]), r["etape"], int(r["preampli"]))
             g = raw.setdefault(key, {}).setdefault(r["installation"], {"s": [], "sn": []})
             g["s"].append(raw_to_dbm(float(r["s_raw"])))
-            if r["sn_bande_db"]:
+            if r["sn_bande_db"] and r["etape"] != "silence":  # 2.49.1 — station muette : pas de S/N, seulement un bruit de fond
                 g["sn"].append(float(r["sn_bande_db"]))
         except (KeyError, TypeError, ValueError):
             continue

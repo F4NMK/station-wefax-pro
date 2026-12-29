@@ -26,6 +26,7 @@ import numpy as np
 from wefax_station.core.options import LOGIC_OPTIONS, Option
 from wefax_station.core.schedules import BROADCAST_SCHEDULES_UTC, SCHEDULE_REV, merge_saved_schedules
 from wefax_station.core.stations import WEFAX_STATIONS
+from wefax_station.core.stations import carrier_between_charts, get_wefax_station_by_freq
 from wefax_station.dsp.noise import noise_verdict
 from wefax_station.dsp.engine import WefaxSignalAndImageEngine
 from wefax_station.dsp.scan_diagnostics import assess_scan_audio
@@ -941,6 +942,30 @@ class StationCoreMixin:
         )
 
     # ------------------------------------------------------------------ télémétrie (bargraphes, spectre BF)
+    SILENT_DB = 5.0  # sous ce S/N (médiane de 15 s), rien ne sort du bruit
+
+    def station_silence(self):
+        """2.49.1 — « muette » : la station n'émet pas entre deux cartes, il n'y a rien à juger ; « rien entendu » : une carte
+        devrait être en cours ; "" sinon. Le 29/12 à 12:31, Northwood au repos s'affichait « trop de bruit », qualité 8 %,
+        stabilité 2 % : le logiciel notait le silence comme une mauvaise réception."""
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is None or getattr(arb, "active_pipeline", "") != "WEFAX":
+            return ""
+        cur = get_wefax_station_by_freq(float(getattr(self.radio, "actual_freq_khz", 0.0) or 0.0))
+        if cur is None or carrier_between_charts(cur.get("family")):
+            return ""
+        if int(getattr(self, "rx_current_line", 0) or 0) > 0 and not getattr(self, "waiting_after_stop", False):
+            return ""
+        vals = sorted(v for _t, v in getattr(self, "_noise_hist", None) or ())
+        level = vals[len(vals) // 2] if vals else float(getattr(self, "current_snr_db", 0.0) or 0.0)
+        if level >= self.SILENT_DB:
+            return ""
+        try:
+            return "rien entendu" if arb.chart_due(cur["family"]) else "muette"
+        except Exception as _exc:
+            note_swallowed("app.station_core:silence", _exc)
+            return "muette"
+
     def quality_rows(self):
         """Barres de télémétrie : [(titre, proportion 0-1, valeur affichée, couleur, couleur du titre)] pour RF
         brut, bande / réf., pic / réf., qualité WEFAX et qualité RTTY (mesure toutes les 0,7 s au plus)."""
@@ -1019,7 +1044,12 @@ class StationCoreMixin:
                 )
             else:
                 rows.append((title, 0, "n/d", "#a3e635", "#fde68a"))
-        s = self._stability_summary()
+        silence = self.station_silence()
+        if silence:  # 2.49.1 — pas d'émission : seul le S-mètre dit quelque chose, le bruit de fond de l'antenne
+            word = "station muette" if silence == "muette" else "rien entendu"
+            rows = [("RF brut", rows[0][1], f"{rows[0][2]} · bruit de fond" if rf else rows[0][2], *rows[0][3:]),
+                    (rows[1][0], 0, word, "#38bdf8", TEXT_MUTED)] + [(r[0], 0, "—", *r[3:]) for r in rows[2:]]
+        s = None if silence else self._stability_summary()
         if s is None:
             rows.append(("Stabilité", 0, "—", "#22c55e", TEXT_MUTED))
         else:

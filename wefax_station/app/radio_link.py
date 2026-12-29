@@ -870,6 +870,8 @@ class RadioLinkMixin:
         if present:
             self._ap_last_present = now
         self._ap_present_now = bool(present)
+        if mode == "WEFAX" and not present and self.station_silence() == "muette":
+            return None  # 2.49.1 — l'émetteur coupe sa porteuse après le STOP : ce n'est pas du fading, aucun essai de préampli
         # on suit le fading tant que l'émission a été entendue il y a moins de 3 min
         if now - getattr(self, "_ap_last_present", -1e9) > 180:
             return None

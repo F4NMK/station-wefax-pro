@@ -327,7 +327,7 @@ class InstallWatchMixin:
 
         return dict(zip(LOG_FIELDS, (
             now.isoformat(timespec="seconds"), self.install_label(now), round(float(r.actual_freq_khz), 1), r.active_station_id, mode,
-            ("image" if drawing else "porteuse") if mode == "WEFAX" else "texte", int(getattr(self, "rx_current_line", 0) or 0),
+            ("image" if drawing else "silence" if self.station_silence() == "muette" else "porteuse") if mode == "WEFAX" else "texte", int(getattr(self, "rx_current_line", 0) or 0),
             int(r.s_meter_raw), r.s_meter_label, int(r.actual_preamp), int(bool(r.actual_att)), int(bool(getattr(r, "actual_nr", False))),
             int(getattr(r, "actual_rf_gain", 255) or 0), num(info.get("proxy_db")), num(info.get("peak_contrast_db")),
             num(info.get("peak_hz"), 0), num(getattr(self, "raw_snr_db", None)),

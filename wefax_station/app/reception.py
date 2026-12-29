@@ -622,6 +622,8 @@ class ReceptionMixin:
                         if self.current_snr_db >= self.snr_squelch_threshold_db
                         else f"⏳ Attente SNR >= {self.snr_squelch_threshold_db}dB"
                     )
+                    if self.station_silence():  # 2.49.1
+                        sq_state = "⏳ Station muette entre deux cartes" if self.station_silence() == "muette" else "⏳ Carte attendue, rien entendu"
                     self.show_reception_counter(
                         f"{sq_state} (SNR:{self.current_snr_db:+.1f}dB) | AFC:{self.dsp.afc_white_freq_hz:.0f}Hz"
                     )

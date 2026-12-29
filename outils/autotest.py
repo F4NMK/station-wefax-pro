@@ -751,6 +751,85 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2491(app, root):
+    """2.49.1 — station qui n'émet pas : ni « trop de bruit », ni creux de fading, ni mesure de propagation."""
+    print("2.49.1 — Northwood muette entre deux cartes : le silence n'est pas du bruit")
+    import time as _time
+    from datetime import datetime, timezone
+
+    arb, r = app.hybrid_arbiter, app.radio
+    keep = (r.actual_freq_khz, app.current_snr_db, app.rx_current_line, getattr(app, "waiting_after_stop", False), arb.active_pipeline,
+            list(getattr(app, "_noise_hist", [])), getattr(app, "_noise_key", None))
+    real_due = arb.chart_due
+    try:
+        arb.active_pipeline, app.rx_current_line, app.waiting_after_stop = "WEFAX", 0, False
+
+        def state(khz, db, due=False, line=0):
+            r.actual_freq_khz, app.current_snr_db, app.rx_current_line = khz, db, line
+            app._noise_hist, app._noise_key = [(_time.monotonic(), db)], (round(khz, 1), "WEFAX")
+            arb.chart_due = lambda fam, now=None: due
+            return app.station_silence()
+
+        got = [state(11086.5, 1.0), state(11086.5, 1.0, due=True), state(11086.5, 14.0), state(11086.5, 1.0, line=200),
+               state(7880.0, 1.0)]
+        from wefax_station.core.stations import get_wefax_stations_by_family
+
+        ath = get_wefax_stations_by_family("ATH")[0]
+        got_ath = [state(ath["freq"], 1.0), state(ath["freq"], 14.0)]
+        check("Même règle pour tout émetteur dont la porteuse n'est pas connue comme continue (Athènes)", got_ath == ["muette", ""], str(got_ath))
+        check("Northwood au repos : « muette » ; carte attendue : « rien entendu » ; signal, tracé en cours ou DWD : jugés comme avant",
+              got == ["muette", "rien entendu", "", "", ""], str(got))
+        state(11086.5, 1.0)
+        rows = {x[0]: x[2] for x in app.quality_rows()}
+        state(7880.0, 1.0)
+        dwd = {x[0]: x[2] for x in app.quality_rows()}
+        check("Télémétrie : cinq lignes, « station muette », rien de noté ; DWD : « Bande / réf. » toujours chiffrée",
+              rows["Bande / réf."] == "station muette" and rows["Qualité WEFAX"] == rows["Stabilité"] == rows["Pic / réf."] == "—"
+              and len(rows) == len(dwd) == 5 and "muette" not in dwd["Bande / réf."] and "%" in dwd["Qualité WEFAX"], f"{rows} {dwd}")
+        # stabilité : le silence n'y entre pas, une carte attendue et non entendue y entre
+        ring, live, st0 = app.audio_ring.copy(), app.audio_live_connected, arb.__dict__.get("_stability_station")
+        try:
+            app.audio_ring[:] = np.random.default_rng(1).normal(0, 0.02, len(app.audio_ring))
+            app.audio_live_connected, res = True, []
+            for due in (False, True):
+                state(11086.5, 1.0, due=due)
+                arb._stability_station = "GYA4"
+                res.append(arb.note_stability())
+        finally:
+            app.audio_ring[:] = ring
+            app.audio_live_connected, arb._stability_station = live, st0
+            arb.stability.obs.pop("GYA4", None)
+        check("Stabilité : le silence n'est pas un creux ; une carte attendue et non entendue en est un",
+              res[0] is None and res[1] is not None, str(res))
+        # propagation : la mesure faite pendant une carte n'est pas effacée par un scan dans le silence
+        gya = {"id": "GYA3", "freq": 8040.0, "family": "GYA"}
+        arb.prop.update("GYA3", 8040.0, "WEFAX", 80, True, "carte reçue", source="réception")
+        state(8040.0, 0.0)
+        arb.record_wefax_scan(gya, 0, 0.0, 0.3)
+        kept = arb.prop.get("GYA3").active
+        state(8040.0, 0.0, due=True)
+        arb.record_wefax_scan(gya, 0, 0.0, 0.3)
+        lost = arb.prop.get("GYA3").active
+        check("Scan pendant le silence : dernière mesure gardée ; pendant une carte attendue : « rien » est bien une mesure",
+              kept and not lost, f"{kept} {lost}")
+        arb.chart_due = real_due
+        real_doubt = arb.doubtful_slots
+        try:
+            at = lambda m: datetime(2026, 12, 29, 17, m, tzinfo=timezone.utc)
+            arb.doubtful_slots = lambda fam, now: frozenset()
+            due = [arb.chart_due("GYA", at(m)) for m in (0, 4, 11)]
+            arb.doubtful_slots = lambda fam, now: frozenset({(17, 0)})
+            due.append(arb.chart_due("GYA", at(4)))
+        finally:
+            arb.doubtful_slots = real_doubt
+        check("Carte attendue : de 1 à 10 min après l'heure, sauf créneau jamais entendu", due == [False, True, False, False], str(due))
+    finally:
+        arb.chart_due = real_due
+        arb.__dict__.pop("chart_due", None)
+        (r.actual_freq_khz, app.current_snr_db, app.rx_current_line, app.waiting_after_stop, arb.active_pipeline, app._noise_hist,
+         app._noise_key) = keep
+
+
 def test_v2490(app, root):
     """2.49.0 — nuit du 29/12 : relève sans retour, temps morts, créneaux de Northwood, journaux, encre des fusions, noms."""
     print("2.49.0 — retour après une relève, temps morts du DWD donnés à Northwood, encre des fusions, journaux au bon jour")
@@ -9974,6 +10053,7 @@ def main():
             test_v2470,
             test_v2480,
             test_v2490,
+            test_v2491,
             test_v2460,
             test_v2450,
             test_v2441,

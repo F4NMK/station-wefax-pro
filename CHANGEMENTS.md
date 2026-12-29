@@ -1,3 +1,14 @@
+# Version 2.49.1 (29/12/2026) — le silence d'une station n'est plus noté comme du bruit
+
+- **Constat de F4NMK** : à 12:31 UTC, Northwood au repos entre deux cartes s'affichait « trop de bruit », qualité 8 %, stabilité 2 %. Cette station coupe sa porteuse entre deux cartes, au contraire du DWD : il n'y avait rien à juger.
+- **Règle générale**, sans réglage ni valeur propre à une installation : une absence de signal n'est notée que si l'émetteur est connu pour garder sa porteuse (DWD) ou si une carte est attendue. Une station ajoutée plus tard suit la même règle.
+- **Affichage** : « station muette » quand aucune carte n'est attendue, « rien entendu » quand une carte devrait être en cours ; qualité, stabilité et S/N affichent « — ». Le S-mètre porte la mention « bruit de fond » : sans émission, c'est ce qu'il mesure.
+- **Automatisme** : ce silence ne compte plus comme un creux de fading dans la stabilité, n'efface plus la dernière mesure de la fréquence, et ne lance plus d'essai de préampli après le STOP d'une carte. Si une carte est attendue et que rien n'arrive, tout reste mesuré comme avant.
+- **Cartes à venir** : la fréquence annoncée vient de la prévision quand rien n'a été entendu (GYA1, 2 618,5 kHz, était annoncée en plein midi).
+- **Suivi du signal** : nouvelle étape « silence », comptée à part de « porteuse ».
+
+test_v2491.
+
 # Version 2.49.0 (29/12/2026) — ce que la première nuit complète a montré
 
 Dossier du 29/12, 00:00 à 11:06 UTC : 17 cartes, 4 fusions, 10 bulletins.

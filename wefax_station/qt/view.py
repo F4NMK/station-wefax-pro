@@ -470,7 +470,7 @@ class QtViewMixin:
         """Bargraphes de télémétrie, spectre BF et SNR (appelé par la boucle de réception)."""
         w = self.window
         snr = float(getattr(self, "current_snr_db", 0.0) or 0.0)
-        w.lbl_snr.setText(f"SNR {snr:+.1f} dB")
+        w.lbl_snr.setText("SNR —" if self.station_silence() else f"SNR {snr:+.1f} dB")
         try:
             arb = getattr(self, "hybrid_arbiter", None)
             rtty = bool(arb is not None and arb.active_pipeline == "RTTY")
