@@ -1654,6 +1654,7 @@ class ReceptionMixin:
 
         from wefax_station.core.chart_copies import find_copies, load_gray
         from wefax_station.dsp.chart_fusion import fuse
+        from wefax_station.dsp.chart_restore import fused_ink
         from wefax_station.dsp.second_pass import render_body
 
         restore = (bool(self.fft_notch_var.get()), bool(self.tensor_var.get()), bool(self.adapt_bin_var.get()))
@@ -1719,7 +1720,7 @@ class ReceptionMixin:
                             f"({b.get('blocs_ressemblants_pct', 0):.0f} % de blocs ressemblants)."
                         )
                     return
-                body = render_body(img, conf, base["slope"], rotation, restore)
+                body = fused_ink(render_body(img, conf, base["slope"], rotation, restore))
                 where = None
                 if current["partielle"] and not base.get("partielle"):
                     where = Path(str(job["stem"])).parent.parent  # carte complétée : parmi les cartes

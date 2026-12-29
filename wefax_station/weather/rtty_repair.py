@@ -83,6 +83,29 @@ KNOWN_POINTS = {
 }
 
 
+# 2.49.0 — autres points relevés dans les bulletins reçus chez F4NMK (25 au 29/12) : servent à retrouver un nom abîmé
+# d'après ses coordonnées, quand elles sont lisibles
+OTHER_POINTS = (
+    ("BAY OF BISCAY", 45.5, -2.9), ("BISKAYA", 45.5, -2.9), ("BISKAYA-W", 45.3, -7.9), ("SOLE", 49.3, -10.0),
+    ("SW.O.IRELAND", 51.0, -13.0), ("ALBORAN", 36.0, -3.3), ("PALOS", 37.0, -0.4), ("IBIZA-W", 39.0, 0.7),
+    ("MALLORCA-SE", 39.2, 3.7), ("MALLORCA-N", 41.0, 2.9), ("GOLFE DU LION", 42.7, 4.5), ("GOLFE-LION", 42.7, 4.5),
+    ("W OF CORSE/SARD.", 41.3, 7.5), ("TYRRHENIAN SEA", 41.4, 11.2), ("LIPARI ISLANDS-N", 38.8, 14.9),
+    ("IONIAN SEA-N", 39.0, 19.0), ("TAURUS-W", 35.7, 30.0), ("TAURUS-E", 35.8, 33.2), ("SW-GREENLAND", 60.3, -50.0),
+    ("SE-GREENLAND", 61.2, -38.5), ("CAPE FARVEL", 58.1, -43.5), ("PENTL.-FARVEL1", 60.0, -15.0),
+    ("PENTL.-FARVEL2", 59.0, -21.7), ("PENTL.-FARVEL3", 60.5, -31.2), ("AREA 51", 52.1, -15.1), ("AREA 56", 57.4, -15.7),
+)
+
+
+def name_at(name, lat, lon):
+    """Nom à retenir pour un point aux coordonnées lisibles : le nom reçu s'il est connu à cet endroit ou si l'endroit est
+    inconnu ; sinon le nom connu de cet endroit, même si le nom reçu est illisible (« 8869-E » à 32N 12W = CANARIAS-E)."""
+    here = [n for n, (a, b) in KNOWN_POINTS.items() if abs(a - lat) < 0.06 and abs(b - lon) < 0.06]
+    here += [n for n, a, b in OTHER_POINTS if abs(a - lat) < 0.06 and abs(b - lon) < 0.06 and n not in here]
+    if not here or name in here or _NAME_POS.match(name):
+        return name
+    return max(here, key=lambda n: difflib.SequenceMatcher(None, name, n).ratio())
+
+
 def _letters(tok, keep="-"):
     return "".join(c if c in keep else _F2L.get(c, c) for c in tok)
 
@@ -204,6 +227,24 @@ def repair_line(line, expected=None):
     return cand if _valid_step(m) else None
 
 
+_LOOSE_POS = re.compile(r"(\d{2}\.\d)\s*([NS])[^0-9.]{1,6}(\d{1,3}\.\d)\s*([EW])\b")
+
+
+def _header_at(line):
+    """2.49.0 — en-tête au nom ou à la ponctuation abîmés, mais aux coordonnées lisibles, d'un point connu. Sinon None."""
+    m = _LOOSE_POS.search(line)
+    if not m:
+        return None
+    lat = float(m.group(1)) * (1 if m.group(2) == "N" else -1)
+    lon = float(m.group(3)) * (1 if m.group(4) == "E" else -1)
+    name = name_at("?", lat, lon)
+    if name == "?":
+        return None
+    name = name_at(re.split(r"\(|SST|WT:", line)[0].strip(" .:"), lat, lon)
+    sst = re.search(r"(?:SST|WT):\s*(\d{1,2})\s*C", line)
+    return (f"{name} ({m.group(1)}{m.group(2)} {m.group(3)}{m.group(4)})" + (f" SST: {sst.group(1)} C" if sst else ""), name)
+
+
 def _header_fix(line):
     """En-tête de point abîmé : point connu le plus ressemblant, sinon repère « illisible »."""
     up = line.upper()
@@ -262,7 +303,9 @@ def repair_bulletin(text):
         pm = POINT.match(up)
         if pm:
             flush_pending()
-            cur = pm.group(1).strip().replace("?", "-")
+            cur = name_at(pm.group(1).strip().replace("?", "-"),
+                          float(pm.group(2)) * (1 if pm.group(3) == "N" else -1),
+                          float(pm.group(4)) * (1 if pm.group(5) == "E" else -1))
             report["points"].setdefault(cur, {"ok": 0, "missing": 0})
             prev = None
             in_table = True
@@ -275,7 +318,7 @@ def repair_bulletin(text):
         if _looks_like_header(up) and not _looks_like_step(up):
             flush_pending()
             in_table = True
-            fixed, name = _header_fix(up)
+            fixed, name = _header_at(up) or _header_fix(up)
             out.append(fixed)
             if name:
                 report["headers_fixed"].append(name)

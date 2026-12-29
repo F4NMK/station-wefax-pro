@@ -339,6 +339,31 @@ def restore_chart(img, conf=None, repair=True, flatten=True, binarize=False, den
     return out
 
 
+# 2.49.0 — encre des cartes fusionnées. La moyenne de plusieurs réceptions efface le bruit, mais un trait qui n'est pas tombé
+# exactement au même point y devient gris pâle. Nuit du 29/12, carte H+24 de Northwood reçue trois fois : traits à mi-gris sur
+# fond voilé. Le voile (moins de 25 niveaux) redevient blanc, et l'encre est ramenée au noir. Banc, fusions de trois
+# réceptions : détails retrouvés inchangés à 0,6 point près (fading moyen, fort, bruit).
+INK_VEIL = 25.0
+INK_GAMMA = 0.7
+INK_OK = 200.0  # encre déjà franche : carte laissée telle quelle
+
+
+def fused_ink(img):
+    a = np.asarray(img, dtype=np.uint8)
+    if a.size == 0 or photographic_share(a) > 0.10:
+        return a.copy()
+    d = 255.0 - a.astype(np.float32)
+    dark = d[d > 60.0]
+    if len(dark) < 500:
+        return a.copy()
+    ink = float(np.percentile(dark, 75))
+    if ink >= INK_OK:
+        return a.copy()
+    ink = max(ink, 110.0)
+    k = np.clip((d - INK_VEIL) / (ink - INK_VEIL), 0.0, 1.0) ** INK_GAMMA * 235.0
+    return np.clip(255.0 - np.where(d > ink, np.maximum(k, d), k), 0, 255).astype(np.uint8)
+
+
 # 2.27.3 — « Affichage calme des bandes noyées » (réglage à cocher, désactivé par défaut). Choix de F4NMK le
 # 13/12 après comparaison sur sa carte DDH3 de 22:11 : dans les bandes où le signal est noyé (bruit par ligne
 # 20 à 30 sur 255, contre 4 à 8 dans les bandes lisibles), le rendu complet trace une grêle noire qui distrait

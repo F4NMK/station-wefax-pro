@@ -165,7 +165,9 @@ def test_wefax_replay(app, root):
         meta = json.loads(Path(stem + ".json").read_text(encoding="utf-8"))
         check(
             "Erreur d'accord corrigée (AFC, +25 Hz simulés)",
-            abs(float(meta.get("afc_hz", 0)) - 25.0) < 8.0,
+            # 2.49.0 — 10 Hz et non 8 : la carte d'essai porte l'heure, et l'AFC mesurée va de 16,9 à 23,8 Hz selon ces chiffres.
+            # 8 Hz sur 850 font 1 % de l'échelle des gris
+            abs(float(meta.get("afc_hz", 0)) - 25.0) < 10.0,
             f"{meta.get('afc_hz')} Hz",
         )
         check(
@@ -747,6 +749,160 @@ def test_v2390(app, root):
         if old is not None:
             path.write_bytes(old)
         app.__dict__.pop("_install_cache", None)
+
+
+def test_v2490(app, root):
+    """2.49.0 — nuit du 29/12 : relève sans retour, temps morts, créneaux de Northwood, journaux, encre des fusions, noms."""
+    print("2.49.0 — retour après une relève, temps morts du DWD donnés à Northwood, encre des fusions, journaux au bon jour")
+    import tempfile
+    import time as _time
+    from datetime import datetime, timedelta, timezone
+    from pathlib import Path
+
+    from wefax_station.core.schedules import BROADCAST_SCHEDULES_UTC as SLOTS
+    from wefax_station.core.stations import WEFAX_STATIONS
+    from wefax_station.dsp.chart_restore import fused_ink
+    from wefax_station.hybrid.scheduler import ReceptionScheduler, RttyItem, ScheduleState
+    from wefax_station.weather.rtty_repair import name_at, repair_bulletin
+
+    # --- retour après une relève
+    ST = {s["id"]: s for s in WEFAX_STATIONS}
+    arb = app.hybrid_arbiter
+    moves, saved = [], (getattr(app, "_relief_failed", None), arb.wefax_return_freq_khz, arb.wefax_return_station)
+    app._relief_qsy = lambda st, probe: moves.append(st["id"])
+    try:
+        def play(origin_snr, levels):
+            moves.clear()
+            app._relief_failed = set()
+            app._relief_kept({"origin": ST["DDK3"], "sister": ST["DDK6"], "origin_snr": origin_snr})
+            return [app._relief_back_tick(2.0 * i, ST["DDK6"], v) for i, v in enumerate(levels)]
+
+        lost = play(30.0, [24, 20, 11] + [0.5] * 12)
+        ok1 = lost.count(True) == 1 and moves == ["DDK3"] and lost.index(True) in (9, 10, 11) and "DDK6" in app._relief_failed
+        dip = play(30.0, [24, 1, 1, 1, 15, 1, 1, 1, 12, 14] * 2)
+        weak = play(2.0, [24] + [0.5] * 20)
+    finally:
+        del app._relief_qsy
+        app._relief_back, app._relief_failed = None, saved[0] or set()
+        arb.wefax_return_freq_khz, arb.wefax_return_station = saved[1:]
+    check("Relève : fréquence devenue muette → retour à l'ancienne après 14 s, une fois ; pas sur un creux bref, ni vers une "
+          "fréquence elle-même effondrée", ok1 and not any(dip) and not any(weak), f"{lost} {moves}")
+
+    # --- temps morts
+    doubt = frozenset({(8, 30), (8, 42), (8, 54), (9, 6)})
+    at = lambda h, m, s=0: datetime(2026, 12, 30, h, m, s, tzinfo=timezone.utc)
+
+    def state(now, fam="DWD", drawing=False, **kw):
+        return ScheduleState(**{**dict(
+            now=now, pipeline="WEFAX", chart_drawing=drawing, seconds_since_chart=60.0, rtty_text_active=False, rtty_service_s=0.0,
+            rtty_no_signal_s=0.0, rtty_end_marker=False, chart_slots=SLOTS[fam], wefax_family=fam, preferred_family="DWD",
+            pref_slots=SLOTS["DWD"], pref_doubtful=doubt, other_family="GYA", other_slots=tuple(SLOTS["GYA"])), **kw})
+
+    def new(bulletin=None):
+        sch = ReceptionScheduler()
+        sch.due_item = lambda st, exclude=(): bulletin if bulletin and bulletin.start - timedelta(seconds=60) <= st.now else None
+        sch.bulletin_within = lambda st, s: bulletin if bulletin and 0 <= (bulletin.start - st.now).total_seconds() <= s else None
+        sch.veille_due = lambda *a: False
+        return sch
+
+    sch = new()
+    idle = sch.decide(state(at(4, 46, 40)))
+    back = sch.decide(state(at(5, 8), fam="GYA"))
+    check("Temps mort de 04:41 à 05:12 : carte de Northwood, puis retour avant la carte du DWD",
+          idle.action == "GO_OTHER" and "Temps mort" in idle.reason and back.action == "GO_FAMILY" and "05:12" in back.reason,
+          f"{idle.action} {idle.reason} {back.action} {back.reason}")
+    doubtful, useful = new().decide(state(at(8, 34, 40))).action, new().decide(state(at(8, 34, 40), pref_doubtful=frozenset())).action
+    b = RttyItem(at(4, 55), at(5, 5), 1, "BULLETIN", "Bulletin d'essai")
+    soon = new(b).decide(state(at(4, 46, 40))).action
+    sch = new(b)
+    sch.on_loan = True
+    first = sch.decide(state(at(4, 54, 30), fam="GYA"))
+    check("Créneau du DWD jamais entendu : ne retient plus le poste ; créneau normal : si. Bulletin choisi : il passe devant Northwood",
+          doubtful == "GO_OTHER" and useful == "STAY" and soon != "GO_OTHER" and first.action == "GO_RTTY",
+          f"{doubtful} {useful} {soon} {first.action} {first.reason}")
+
+    # --- silence de Northwood
+    keep = (getattr(arb, "_last_family_start", None), getattr(arb, "_family_scan_tier", None), app.current_snr_db, app.radio.actual_freq_khz)
+    try:
+        app.current_snr_db, app.radio.actual_freq_khz = 0.0, 2618.5
+        arb._family_scan_tier = {"GYA": (0, _time.monotonic())}
+        arb._last_family_start = {}
+        none = arb._family_signal_ok("GYA")
+        arb._last_family_start = {"GYA": (2618.5, _time.monotonic() - 1500)}
+        yes = arb._family_signal_ok("GYA")
+        arb._last_family_start = {"GYA": (2618.5, _time.monotonic() - 4000)}
+        old = arb._family_signal_ok("GYA")
+        arb._last_family_start = {"GYA": (4610.0, _time.monotonic() - 60)}
+        other = arb._family_signal_ok("GYA")
+    finally:
+        arb._last_family_start, arb._family_scan_tier = keep[0] or {}, keep[1] or {}
+        app.current_snr_db, app.radio.actual_freq_khz = keep[2:]
+    check("Northwood muet entre deux cartes : créneau jugé « non émis » seulement après une carte récente sur la même fréquence",
+          (none, yes, old, other) == (False, True, False, False), str((none, yes, old, other)))
+
+    # --- journaux
+    ws, keep = app.portable_ws, (app.csv_path, app._log_day)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            real_dir, real_init, inits = ws.reception_day_dir, ws._init_rotating_file_logger, []
+            ws.reception_day_dir = lambda *a, **k: Path(tmp) / "jour_nouveau"
+            ws._init_rotating_file_logger = lambda: inits.append(1)
+            try:
+                app.csv_path, app._log_day = Path(tmp) / "journal_F4NMK_20261228_224715.csv", "2026-12-28"
+                app._roll_logs()
+                rolled = app.csv_path
+                app._roll_logs()
+            finally:
+                ws.reception_day_dir, ws._init_rotating_file_logger = real_dir, real_init
+    finally:
+        app.csv_path, app._log_day = keep
+    check("Minuit UTC : journaux ouverts dans le dossier du nouveau jour, une seule fois",
+          rolled.parent.parent.name == "jour_nouveau" and rolled.name.endswith("_000000.csv") and len(inits) == 1, f"{rolled} {inits}")
+
+    # --- encre
+    img = np.full((400, 1809), 238, np.uint8)
+    img[:, 200:1600:60] = 130
+    img[:, 201:1600:60] = 130
+    out, strong = fused_ink(img), np.where(img < 200, 15, 252).astype(np.uint8)
+    check("Fusion : traits gris ramenés au noir, voile du papier blanchi ; carte déjà noire inchangée",
+          out[:, 200].max() < 40 and out[:, 220].min() > 250 and np.array_equal(fused_ink(strong), strong), f"{out[0, 200]} {out[0, 220]}")
+
+    # --- noms des points
+    text = ("ZCZC 859\nFEAE75 EDZW 290000\nISLJMTGMMANMS (53.5N   5.3W) SST: 12 C\nWE 30. 12Z: W-NW     5   6-7  2.5 M //\n\n"
+            "SW.O.=843)-,$ (51.0N  13.0W) SST: 12 CO\nWE 30. 12Z: W-NW   7-8    10   7  M //\n\n"
+            "BAY OF BISCAY (45.5N N 2.9W) SST: 14 C\nWE 30. 12Z: W        6     8   4  M //\n\nNNNN")
+    pts = list(repair_bulletin(text)[1]["points"])
+    names = [name_at("8869-E", 32.0, -12.0), name_at("GOLFE DU LION", 42.7, 4.5), name_at("NOUVEAU POINT", 10.0, 10.0),
+             name_at("38N 16W", 38.0, -16.0)]
+    check("Bulletin : nom de point abîmé retrouvé d'après ses coordonnées ; nom connu ou lieu inconnu laissés",
+          pts == ["ISLE.O.MAN-S", "SW.O.IRELAND", "BAY OF BISCAY"] and names == ["CANARIAS-E", "GOLFE DU LION", "NOUVEAU POINT", "38N 16W"],
+          f"{pts} {names}")
+
+    # --- accordeur : réponse refusée
+    class R:
+        tuner_checked, port_open, handshake_ok, protocol, tuner_reply = False, True, True, "ICOM CI-V", [0xFA]
+        lock = __import__("threading").RLock()
+
+        def bypass_tuner(self):
+            return None, None
+
+        def __getattr__(self, name):
+            return getattr(real_radio, name)
+
+    real_radio = app.radio
+    keep = (app.radio, app.tuner_bypass_active, getattr(app, "_tuner_tries", 0))
+    try:
+        app.radio, app.tuner_bypass_active, app._tuner_tries = R(), True, 0
+        LOG.clear()
+        seen = []
+        for _ in range(3):
+            app._check_tuner()
+            seen.append(app.radio.tuner_checked)
+        said = [x for x in LOG if "refuse la question" in x]
+    finally:
+        app.radio, app.tuner_bypass_active, app._tuner_tries = keep
+    check("Accordeur : trois essais avant de conclure, et la réponse du poste est dite", seen == [False, False, True] and len(said) == 1,
+          f"{seen} {said}")
 
 
 def test_v2480(app, root):
@@ -9817,6 +9973,7 @@ def main():
             test_v2350,
             test_v2470,
             test_v2480,
+            test_v2490,
             test_v2460,
             test_v2450,
             test_v2441,

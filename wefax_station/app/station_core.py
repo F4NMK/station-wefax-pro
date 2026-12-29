@@ -14,6 +14,7 @@ import csv
 import json
 import os
 import queue
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -548,6 +549,7 @@ class StationCoreMixin:
             self._last_rx_banner_sig_log_mono = now_m
             self._last_rx_banner_sig_msg = msg_str
         self.show_log_line(msg_str)
+        self._roll_logs()
         self._append_log_csv(text)
         ws = getattr(self, "portable_ws", None)
         if ws is not None and ws.rotating_logger is not None:
@@ -556,6 +558,24 @@ class StationCoreMixin:
                 ws.rotating_logger.info(f"[{stamp}] {msg_str}")
             except Exception as _exc:
                 note_swallowed("app.station_core:555", _exc)
+
+    def _roll_logs(self):
+        """2.49.0 — à minuit UTC, les journaux passent dans le dossier du nouveau jour. Avant, ceux d'une nuit restaient dans
+        le dossier de la veille : absents du dossier du jour envoyé pour analyse (29/12)."""
+        ws = getattr(self, "portable_ws", None)
+        day = f"{datetime.now(timezone.utc):%Y-%m-%d}"
+        old = getattr(self, "_log_day", None)
+        self._log_day = day
+        if ws is None or old is None or old == day:
+            return
+        try:
+            name = re.sub(r"_\d{8}_\d{6}\.csv$", f"_{day.replace('-', '')}_000000.csv", Path(self.csv_path).name)
+            folder = Path(ws.reception_day_dir()) / "journaux"
+            folder.mkdir(parents=True, exist_ok=True)
+            self.csv_path = folder / name
+            ws._init_rotating_file_logger()
+        except Exception as _exc:
+            note_swallowed("app.station_core:roll_logs", _exc)
 
     def _append_log_csv(self, text):
         if not self.csv_path:

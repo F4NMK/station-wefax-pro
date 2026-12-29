@@ -800,9 +800,16 @@ class RadioLinkMixin:
             before, after = r.bypass_tuner()
         if before == 2:
             return  # accord en cours : l'opérateur émet, on revient au cycle suivant
+        self._tuner_tries = getattr(self, "_tuner_tries", 0) + 1
+        if before is None and self._tuner_tries < 3:
+            return  # 2.49.0 — une trame croisée suffit à perdre la réponse : trois essais avant de conclure
+        self._tuner_tries = 0
         r.tuner_checked = True
         if before is None:
-            self.log_event("🔀 Accordeur : le poste ne donne pas son état. S'il y en a un dans la ligne, mettez-le en BYPASS à la main.")
+            raw = getattr(r, "tuner_reply", None)
+            why = ("le poste refuse la question (réponse FA) : il ne reconnaît aucun accordeur sur sa prise TUNER" if raw == [0xFA]
+                   else f"réponse inattendue ({bytes(raw).hex(' ')})" if raw else "aucune réponse")
+            self.log_event(f"🔀 Accordeur : {why}. S'il y en a un dans la ligne d'antenne, mettez-le en BYPASS à la main.")
         elif before == 0:
             self.log_event("🔀 Accordeur à l'arrêt (BYPASS) : l'antenne arrive directement au poste.")
         elif after == 0:

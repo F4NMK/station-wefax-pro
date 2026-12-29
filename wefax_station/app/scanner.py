@@ -67,6 +67,10 @@ RELIEF_ECHO_LINES = 240  # 2 min
 RELIEF_ECHO_PROBE_S = 24.0
 RELIEF_ECHO_GAIN = 0.8  # la sœur est gardée si le tremblement tombe à 80 % ou moins
 RELIEF_ECHO_MIN_DB = 8.0
+# 2.49.0 — retour après une relève : le 29/12 à 08:12:45, la carte H+84 a quitté DDK3 (28 à 33 dB, aucun creux) pour DDK6, bon
+# pendant l'essai de 24 s puis muet 40 s plus tard ; rien ne ramenait le poste et la carte a perdu ses 200 dernières lignes
+RELIEF_BACK_S = 14.0  # nouvelle fréquence muette depuis 14 s…
+RELIEF_BACK_MIN_DB = 8.0  # … alors que l'ancienne portait au moins 8 dB quand on l'a quittée : on y retourne
 
 
 class ScannerMixin:
@@ -600,6 +604,10 @@ class ScannerMixin:
             hist.clear()
             fhist.clear()
             return None
+        if self._relief_back_tick(now, st, snr):
+            hist.clear()
+            fhist.clear()
+            return None
         fhist.append((now, snr))
         while fhist and now - fhist[0][0] > RELIEF_FADE_WINDOW_S:
             fhist.pop(0)
@@ -638,6 +646,37 @@ class ScannerMixin:
         self._relief_qsy(sister, self._relief_probe)
         hist.clear()
         return sister["id"]
+
+    def _relief_kept(self, probe):
+        """2.49.0 — relève gardée : on retient d'où l'on vient, tant que la carte dure."""
+        base = probe.get("origin_snr", probe.get("baseline"))
+        self._relief_back = {"gen": getattr(self, "generation", None), "origin": probe["origin"], "sister": probe["sister"],
+                             "snr": float(base or 0.0), "low": []}
+
+    def _relief_back_tick(self, now, st, snr):
+        """2.49.0 — la fréquence choisie par la relève devient muette alors que la précédente portait : retour. Une fois."""
+        back = getattr(self, "_relief_back", None)
+        if back is None:
+            return False
+        if back["gen"] != getattr(self, "generation", None) or st["id"] != back["sister"]["id"]:
+            self._relief_back = None
+            return False
+        if back["snr"] < RELIEF_BACK_MIN_DB:
+            return False
+        back["low"] = back["low"] + [now] if snr < RELIEF_MUTE_DB else []
+        if len(back["low"]) < 4 or now - back["low"][0] < RELIEF_BACK_S:
+            return False
+        self._relief_back = None
+        origin = back["origin"]
+        self.__dict__.setdefault("_relief_failed", set()).add(st["id"])
+        self._relief_last = self._relief_fade_last = now
+        arb = getattr(self, "hybrid_arbiter", None)
+        if arb is not None:
+            arb.wefax_return_freq_khz, arb.wefax_return_station = float(origin["freq"]), origin["id"]
+        self.log_event(f"🛟 {st['id']} muet depuis {RELIEF_BACK_S:.0f} s après la relève (L.{int(self.rx_current_line)}) : retour sur "
+                       f"{origin['id']} ({origin['freq']:.1f} kHz), qui portait à {back['snr']:+.1f} dB ; le tracé continue.")
+        self._relief_qsy(origin, None)
+        return True
 
     def _fading_relief(self, now, st, fhist):
         """2.33.0 — fading profond sans effondrement : plus d'un tiers des mesures des 2 dernières minutes sous 5 dB.
@@ -705,7 +744,8 @@ class ScannerMixin:
         self._relief_count += 1
         self._relief_fade_count += 1
         self._relief_probe = {"t0": now, "origin": st, "sister": sister, "baseline": 0.0, "samples": [], "qsy_done": False,
-                              "kind": "echo", "baseline_px": px, "dur": RELIEF_ECHO_PROBE_S}
+                              "kind": "echo", "baseline_px": px, "dur": RELIEF_ECHO_PROBE_S,
+                              "origin_snr": float(np.median([v for _t, v in fhist])) if fhist else 0.0}
         self.log_event(
             f"👥 Échos sur {st['id']} (L.{line}) : traits dédoublés (tremblement {px:.1f} px) malgré un signal suffisant → "
             f"essai de {sister['id']} ({sister['freq']:.1f} kHz) pendant {RELIEF_ECHO_PROBE_S:.0f} s, même carte au même "
@@ -731,6 +771,7 @@ class ScannerMixin:
                 arb.note_echo(sister["id"], px)
             self.log_event(f"👥 Relève sur échos réussie : {sister['id']} {seen}, SNR médian {got:+.1f} dB — la carte continue "
                            f"sur {sister['id']} ({sister['freq']:.1f} kHz).")
+            self._relief_kept(probe)
             return True
         self.__dict__.setdefault("_relief_failed", set()).add(sister["id"])
         self.log_event(f"👥 Relève sur échos sans gain : {sister['id']} {seen}, SNR médian {got:+.1f} dB, {low * 100:.0f} % de "
@@ -796,6 +837,7 @@ class ScannerMixin:
                     f"contre {base_low * 100:.0f} % ({probe['baseline']:+.1f} dB) sur {origin['id']} — la carte continue "
                     f"sur {sister['id']} ({sister['freq']:.1f} kHz)."
                 )
+                self._relief_kept(probe)
                 return True
             self.__dict__.setdefault("_relief_failed", set()).add(sister["id"])
             self.log_event(

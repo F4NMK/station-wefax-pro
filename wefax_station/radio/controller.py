@@ -76,6 +76,7 @@ class _UnifiedRadioControllerBase:
         self.param_status = {}
         self.tx_guard_enabled = True
         self.tuner_checked = False  # 2.48.0
+        self.tuner_reply = None
         self.cat_fail_count = 0
         # 2.22.4 — ports refusés par Windows (tenus par un autre programme) à la dernière recherche, et dernier
         # port qui a réellement commandé le poste
@@ -613,6 +614,7 @@ class _UnifiedRadioControllerBase:
         if not (self.port_open and self.handshake_ok and "ICOM" in self.protocol):
             return None
         rep = self._civ_transaction(list(self.TUNER_READ))
+        self.tuner_reply = list(rep) if rep else None  # 2.49.0 — [0xFA] : question refusée par le poste
         ok = rep and len(rep) >= 3 and rep[:2] == self.TUNER_READ and rep[2] in (0, 1, 2)
         return int(rep[2]) if ok else None
 

@@ -1,3 +1,20 @@
+# Version 2.49.0 (29/12/2026) — ce que la première nuit complète a montré
+
+Dossier du 29/12, 00:00 à 11:06 UTC : 17 cartes, 4 fusions, 10 bulletins.
+
+- **Relève : retour si la nouvelle fréquence s'éteint.** À 08:12:45, la carte H+84 a quitté DDK3 (28 à 33 dB, sans creux) pour DDK6, bon pendant une minute puis muet. Rien ne ramenait le poste : la carte a perdu ses 200 dernières lignes. Une fréquence muette 14 s après une relève est maintenant quittée pour la précédente, si celle-ci portait au moins 8 dB.
+- **Temps morts du DWD donnés à Northwood.** De 04:26 à 11:06, le poste a passé 2 h 36 sur la porteuse du DWD sans carte à recevoir. Il va désormais écouter la carte de Northwood qui commence, si elle finit avant la prochaine carte utile du DWD et avant le prochain bulletin choisi. Les créneaux du DWD jamais entendus (08:30, 08:42, 08:54, 09:06…) ne le retiennent plus. Simulé sur 24 h avec les horaires : aucune carte utile du DWD manquée. Les cartes de Northwood entre 04:24 et 11:48 n'ont encore jamais été écoutées : on ne sait pas lesquelles sont émises, ni si elles passent.
+- **Northwood : créneaux non émis appris.** Cette station coupe sa porteuse entre deux cartes ; son silence passait pour une absence de propagation, et 00:24, 00:36, 00:48, 01:12… n'étaient jamais appris. Une carte commencée sur la même fréquence depuis moins de 50 min suffit maintenant à juger le créneau.
+- **Cartes fusionnées plus noires.** La moyenne de plusieurs réceptions laissait des traits gris pâle sur un fond voilé. L'encre est ramenée au noir et le voile blanchi. Le fichier décodé et l'indice de lisibilité ne changent pas. Banc, fusions de trois réceptions : détails retrouvés inchangés à 0,6 point près.
+- **Journaux au bon jour.** À minuit UTC, ils passent dans le dossier du nouveau jour. Avant, ceux de la nuit restaient dans celui de la veille.
+- **Bulletins** : un point au nom abîmé est retrouvé d'après ses coordonnées (« 8869-E » à 32N 12W = CANARIAS-E) ; la note d'une prévision suit la part de lignes lisibles (un bulletin lisible à 82 % était noté 18 %).
+- **Accordeur** : trois essais de lecture avant de conclure, et la réponse du poste est écrite au journal. Le 29/12, l'IC-705 a répondu sans donner d'état.
+- Essai automatique de l'accord (AFC) : il dépendait de l'heure écrite sur la carte d'essai ; tolérance portée de 8 à 10 Hz.
+
+La relève, les temps morts et l'apprentissage de Northwood sont essayés sur simulation, pas encore en direct.
+
+test_v2490.
+
 # Version 2.48.1 (28/12/2026) — correctif : une seconde passe ne prouve pas qu'une carte est bien reçue
 
 - **Défaut de la 2.48.0** : la note de la seconde passe d'une carte suffisait à la dire « déjà bien reçue ». Or cette image, lissée ou ramenée à deux tons, n'a presque plus ni point isolé ni gris : l'indice y monte à 97-100 même quand la carte est abîmée. Le 28/12, la prévision H+108 notée 54 et l'analyse de surface notée 69 auraient ainsi perdu leur rediffusion, donc leur fusion. Seules comptent maintenant la carte telle que reçue et la fusion de plusieurs réceptions.

@@ -933,18 +933,20 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         return frozenset(got)
 
     def _other_family_slots(self, now, chart_drawing=False):
-        """2.48.0 — autre famille WEFAX (Northwood) à prendre quand la carte de référence est superflue."""
+        """2.48.0 — autre famille WEFAX (Northwood) à prendre quand la carte de référence est superflue ; 2.49.0 — ou
+        pendant un temps mort."""
         pref = self.preferred_family()
         fam = next((f for f in self.OBSERVED_FAMILIES if f != pref), "")
-        if not fam or chart_drawing or self.requested_mode in ("RTTY", "BULLETINS") or not self.satisfied_slots(pref, now):
+        if not fam or chart_drawing or self.requested_mode in ("RTTY", "BULLETINS"):
             return {}
         if all(self._forecast_closed(s["id"], now) for s in WEFAX_STATIONS if s.get("family") == fam):
             return {}
         skip = self.satisfied_slots(fam, now) | self.doubtful_slots(fam, now)
-        return {"other_family": fam,
+        return {"other_family": fam, "pref_doubtful": self.doubtful_slots(pref, now),
                 "other_slots": tuple(s for s in self.effective_slots(fam) if (int(s[0]), int(s[1])) not in skip)}
 
     FAMILY_SCAN_TRUST_S = 2400.0
+    FAMILY_START_TRUST_S = 3000.0
 
     def _family_signal_ok(self, fam):
         """Signal correct sur la famille écoutée : indicateur spectral ≥ 10 dB ou station vue nette/forte.
@@ -953,6 +955,13 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         la famille, quelques minutes plus tôt, ne trouvait aucune modulation WEFAX sur ses quatre fréquences :
         créneaux notés « muets » à tort. Après un tel contrôle (moins de 40 min), le spectre seul ne suffit plus."""
         if float(getattr(self.app, "current_snr_db", 0.0) or 0.0) >= 10.0:
+            return True
+        # 2.49.0 — Northwood coupe sa porteuse entre deux cartes : le silence d'un créneau ressemblait à une absence de
+        # propagation, et 00:24, 00:36, 00:48… n'étaient jamais appris « non émis ». Une carte commencée sur la même fréquence
+        # depuis moins de 50 min prouve que la voie est ouverte
+        got = (getattr(self, "_last_family_start", None) or {}).get(fam)
+        if fam == "GYA" and got and time.monotonic() - got[1] <= self.FAMILY_START_TRUST_S and abs(
+                got[0] - float(getattr(self.app.radio, "actual_freq_khz", 0.0) or 0.0)) < 1.0:
             return True
         last = (getattr(self, "_family_scan_tier", None) or {}).get(fam)
         if last is not None and last[0] < 2 and time.monotonic() - last[1] <= self.FAMILY_SCAN_TRUST_S:
@@ -1008,6 +1017,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         if obs is None or cur is None or cur.get("family") not in self.OBSERVED_FAMILIES:
             return None
         when = when or datetime.now(timezone.utc)
+        self.__dict__.setdefault("_last_family_start", {})[cur["family"]] = (float(cur["freq"]), time.monotonic())
         data = getattr(self.app, "schedule_data", None) or {}
         return obs.note_start(cur["family"], when, data.get(cur["family"], ()))
 
@@ -2850,7 +2860,9 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         from wefax_station.weather.rtty_repair import repair_bulletin
 
         _rep_txt, rep = repair_bulletin(raw_text)
-        if rep.get("step_lines", 0) >= 8 and rep["readable_pct"] < rel["score_pct"]:
+        # 2.49.0 — dans les deux sens : le 29/12 à 10:01, bulletin lisible à 82 % noté 18 % [D] parce que le poste avait été
+        # déréglé à la main sur la fin ; la note jugeait le dernier instant, pas le texte
+        if rep.get("step_lines", 0) >= 8:
             rel = WeatherReliabilityEstimator._format_grade(rep["readable_pct"], readability_summary(rep))
         tr_res = self.translator.translate_preserve_critical(raw_text)
 
