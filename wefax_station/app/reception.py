@@ -1849,7 +1849,8 @@ class ReceptionMixin:
     def _check_line_jump(self):
         """2.14.5 — Saut de phase de ligne (audio perdu) : la suite de la carte est remise d'un seul tenant
         (voir core/chart_sheet.py et dsp/line_jump.py). Ici, seulement le message au journal."""
-        hit = self._sheet_obj().check_line_jump()
+        lost = time.monotonic() - float(getattr(self, "audio_gap_last_mono", -1e9) or -1e9) < 45.0
+        hit = self._sheet_obj().check_line_jump(lost)
         if hit is None:
             return
         b, s = hit

@@ -531,6 +531,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
                 "C": "moyenne : vérifier les chiffres importants",
             }.get(rel["grade"], "faible : informations à confirmer par une autre source")
 
+        from wefax_station.weather.essential import DETAIL, collect as essential_lines
+
         bar = "=" * 78
         nowcast_block = self._nowcast_block(dossier)
         # 2.38.0 — prévision à terre par l'IA embarquée (app/local_ai.py)
@@ -547,12 +549,20 @@ class HybridModeArbiter(FrequencyChoiceMixin):
             f"Établi le {now_utc:%d/%m/%Y à %H:%M} UTC par {op_call}",
             bar,
             "",
+            # 2.51.0 — dix lignes qui suffisent ; la suite est là pour qui veut vérifier
+            *essential_lines(self, self.app, dossier if dossier["used"] else None, it, now_utc),
+            "",
+            "Calculé par la station d'après ses réceptions. Pas un avis officiel (Météo-France, CROSS).",
+            "",
+            bar,
+            DETAIL,
+            "",
             *extra.get("vigilance", []),
             *extra.get("horizons", []),
             *extra.get("land", []),
             *extra.get("sectors", []),
             "EN MER — bulletins marins reçus par radio" if adrasec else "",
-            plain,
+            plain.replace(" EN BREF — ", " SUR TOUTE LA PÉRIODE REÇUE — "),
             "",
             *nowcast_block,
             *local_block,

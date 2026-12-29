@@ -513,7 +513,8 @@ def trim_phasing_rows(img, max_rows=200, dark_min=0.65):
     """2.14.5 — Lignes de phasage tracées en tête de carte (fond noir + impulsion blanche de 5 %).
 
     Sur un signal bruité, le phasage n'est pas reconnu à chaque ligne et une partie est tracée : bande
-    noire de 45 lignes en tête des cartes DDH3 du 28/11 (16:36 et 18:00). Une suite de lignes noires en
+    noire de 45 lignes en tête des cartes DDH3 du 28/11 (16:36 et 18:00). 2.51.0 : la bande noire peut commencer jusqu'à
+    12 lignes plus bas (bruit ou fin du START au-dessus ; carte des vagues du 29/12 21:47, 4 lignes). Une suite de lignes noires en
     tête n'est retirée que si sa moyenne montre l'impulsion blanche concentrée sur quelques colonnes (une
     image satellite sombre n'est jamais concernée). Retourne le nombre de lignes à retirer en tête.
     """
@@ -524,7 +525,10 @@ def trim_phasing_rows(img, max_rows=200, dark_min=0.65):
     lim = min(max_rows, n)
     dark = (a[:lim] < 128).mean(axis=1)
     end, gap = 0, 0
-    for i in range(lim):
+    first = int(np.argmax(dark >= dark_min)) if bool((dark >= dark_min).any()) else lim
+    if first > 12 or (first > 2 and float((dark[first : first + 8] >= dark_min).mean()) < 0.7):
+        return 0
+    for i in range(first, lim):
         if dark[i] >= dark_min:
             end, gap = i + 1, 0
         else:
@@ -533,7 +537,7 @@ def trim_phasing_rows(img, max_rows=200, dark_min=0.65):
                 break
     if end < 2:
         return 0
-    white = (a[:end] > 180).mean(axis=0)
+    white = (a[first:end] > 180).mean(axis=0)
     band = np.convolve(np.tile(white, 2), np.ones(60) / 60.0, mode="same")
     if band.max() < 0.5 or float(np.median(white)) > 0.25:
         return 0

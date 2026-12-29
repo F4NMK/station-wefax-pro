@@ -673,7 +673,7 @@ class StationCoreMixin:
                 or self.carrier_scan_active
                 or (self.rx_decoding_active and self.audio_live_connected)
             )
-            self._set_power(active)
+            self._set_power(active, active and self._hold_screen_now())
             try:
                 self.save_bulletin_draft()
             except OSError as exc:

@@ -15,6 +15,8 @@ import html
 import re
 
 LEVEL_COLORS = {1: "#22c55e", 2: "#eab308", 3: "#f97316", 4: "#ef4444"}
+VIGILANCE_COLORS = {"ROUGE": ("#b91c1c", "#ffffff"), "ORANGE": ("#f97316", "#1c1006"), "JAUNE": ("#facc15", "#1c1600"),
+                    "VERTE": ("#166534", "#ffffff")}
 LEVEL_WORDS = {1: "pas de danger", 2: "prudence", 3: "danger petites unités", 4: "danger important"}
 THEMES = {
     "standard": dict(text="#e2e8f0", muted="#94a3b8", head="#7dd3fc", card="#111c2e", line="#1e293b", accent="#38bdf8"),
@@ -89,6 +91,48 @@ def legend_html(th):
             "(Météo-France, CROSS).</p>")
 
 
+def essential_html(lines, th):
+    """2.51.0 — L'ESSENTIEL : le niveau en grand, puis une ligne par réponse (question à gauche, réponse à droite)."""
+    level_line = next((x for x in lines[1:] if _GAUGE.search(x)), "")
+    lvl = gauge_level(level_line)
+    color = LEVEL_COLORS.get(lvl, "#94a3b8")
+    out = []
+    vig = next((x for x in lines if x.startswith("Vigilance officielle : ")), "")
+    if vig:
+        bg, fg = next((v for k, v in VIGILANCE_COLORS.items() if k in vig.upper()), ("#334155", "#f8fafc"))
+        out.append(f"<table width='100%' cellpadding='10' style='margin-top:8px;'><tr><td style='background-color:{bg}; "
+                   f"color:{fg}; font-size:13pt;'><b>Vigilance officielle</b> — {html.escape(vig.split(' : ', 1)[1])}</td></tr></table>")
+    verdict, _sep, when = _GAUGE.sub("", level_line).strip().partition(" — ")
+    head = lines[0].replace("L'ESSENTIEL", "").strip(" —")
+    out.append(f"<table width='100%' cellpadding='14' style='margin-top:8px;'><tr><td width='10' style='background-color:{color};'></td>"
+               f"<td style='background-color:{th['card']};'><span style='font-size:10pt; color:{th['muted']};'>"
+               f"{html.escape(' · '.join(x for x in (when.capitalize(), head) if x))}</span><br>")
+    if lvl:
+        out.append(f"<span style='font-size:22pt; font-weight:bold; color:{color};'>{html.escape(verdict)}</span>&nbsp;&nbsp;"
+                   f"{_gauge_html(_GAUGE.search(level_line))}")
+    else:
+        out.append("<span style='font-size:16pt; font-weight:bold;'>Pas de prévision pour votre secteur</span>")
+    rows = []
+    for x in lines[1:]:
+        if x in (vig, level_line):
+            continue
+        if x.startswith("Conseil : "):
+            out.append(f"<br><span style='font-size:12pt;'>{html.escape(x[10:11].upper() + x[11:])}</span>")
+        elif x.startswith("⚠"):
+            rows.append(f"<tr><td colspan='2' style='color:#fdba74; font-size:13pt;'><b>{html.escape(x)}</b></td></tr>")
+        elif " : " in x and x.index(" : ") < 24:
+            k, v = x.split(" : ", 1)
+            big = "font-size:10pt; color:" + th["muted"] if k == "Confiance" else "font-size:13pt"
+            rows.append(f"<tr><td style='color:{th['head']}; font-size:11pt; white-space:nowrap;'>{html.escape(k)}</td>"
+                        f"<td width='100%' style='{big};'>{_inline(v[:1].upper() + v[1:], th)}</td></tr>")
+        else:
+            rows.append(f"<tr><td colspan='2' style='font-size:13pt;'>{_inline(x, th)}</td></tr>")
+    out.append("</td></tr></table>")
+    if rows:
+        out.append("<table width='100%' cellpadding='7' style='margin-top:8px; margin-bottom:8px;'>" + "".join(rows) + "</table>")
+    return "".join(out)
+
+
 def bulletin_html(text, mode="standard"):
     """Bulletin compilé (texte) → HTML pour un QTextBrowser."""
     th = THEMES.get(mode, THEMES["standard"])
@@ -117,6 +161,17 @@ def bulletin_html(text, mode="standard"):
             continue
         if line.startswith("Zone d'analyse"):
             out.append(f"<p style='color:{th['muted']}; font-size:9pt; margin-top:0;'>{html.escape(line)}</p>")
+            continue
+        if line.startswith("L'ESSENTIEL"):
+            block = [line]
+            while i < len(lines) and lines[i].strip():
+                block.append(lines[i].strip())
+                i += 1
+            out.append(essential_html(block, th))
+            continue
+        if line == "DÉTAIL":
+            close_list()
+            out.append(f"<h2 style='color:{th['muted']}; margin-top:24px; margin-bottom:0;'>Détail</h2>")
             continue
         if "EN BREF" in line and _GAUGE.search(line):  # bandeau du niveau du jour
             close_list()

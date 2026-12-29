@@ -557,6 +557,7 @@ class RadioLinkMixin:
                                f"(≈ {abs(ms) / 500.0 * 1809:.0f} px).")
                 continue
             self.audio_gap_fills = getattr(self, "audio_gap_fills", 0) + 1
+            self.audio_gap_last_mono = time.monotonic()  # 2.51.0 — perte mesurée : un saut de ligne tout près est plausible
             line = int(getattr(self, "rx_current_line", 0) or 0)
             hold = max([b - a for a, b in zip(beats, beats[1:])], default=0.0)
             self.log_event(
@@ -1083,19 +1084,35 @@ class RadioLinkMixin:
             self.log_event(f"⚠️ Impossible de rendre la main à l'automatique : {exc!r}")
         self.show_auto_button()
 
-    def _set_power(self, active):
+    screen_held = False
+
+    def _hold_screen_now(self):
+        """2.51.0 — carte ou bulletin en cours, écran encore allumé : le garder jusqu'au bout (app/post_mortem.hold_screen)."""
+        from wefax_station.app.post_mortem import hold_screen, idle_s, screen_off_delay_s
+
+        arb = getattr(self, "hybrid_arbiter", None)
+        rtty = getattr(arb, "active_pipeline", "") == "RTTY" and getattr(arb, "current_item", None) is not None
+        receiving = rtty or int(getattr(self, "rx_current_line", 0) or 0) > 0
+        if not receiving or self.screen_held:
+            return hold_screen(self.screen_held, receiving, None, None)
+        if not hasattr(self, "_screen_delay"):
+            self._screen_delay = screen_off_delay_s()
+        return hold_screen(False, receiving, idle_s(), self._screen_delay)
+
+    def _set_power(self, active, screen=False):
         if sys.platform != "win32":
             return
-        if active == self.power_held:
+        screen = bool(active and screen)
+        if active == self.power_held and screen == self.screen_held:
             return
         try:
-            flags = 0x80000000 | (0x00000001 if active else 0)
+            flags = 0x80000000 | (0x00000001 if active else 0) | (0x00000002 if screen else 0)
             if not ctypes.windll.kernel32.SetThreadExecutionState(flags):
                 raise OSError("SetThreadExecutionState a échoué")
-            self.power_held = active
-            self.log_event(
-                "Protection veille " + ("ACTIVE ; extinction ecran autorisee" if active else "liberee")
-            )
+            changed, self.power_held, self.screen_held = active != self.power_held, active, screen
+            if changed:
+                self.log_event("Protection veille " + ("ACTIVE ; écran gardé allumé pendant une carte ou un bulletin, "
+                                                       "extinction autorisée entre deux" if active else "liberee"))
         except Exception as exc:
             self.log_event("ERREUR protection veille : " + repr(exc))
 

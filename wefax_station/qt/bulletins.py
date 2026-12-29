@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QTextCursor
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -534,8 +535,20 @@ class BulletinDeskDialog(QDialog):
         b_wl.setToolTip("Copie le texte et ouvre Winlink : dans Winlink Express, nouveau message puis Ctrl+V")
         for b in (b_comp, b_copy, b_save, b_rep, b_wl):
             acts.addWidget(b)
+        # 2.51.0 — l'essentiel d'abord ; le détail à la demande (gardé tant que l'application tourne)
+        self.c_detail = QCheckBox("Tout le détail")
+        self.c_detail.setChecked(bool(getattr(station, "_bulletin_detail", False)))
+        self.c_detail.setToolTip("Décoché : l'essentiel en dix lignes. Coché : ajoute toutes les prévisions reçues, les cartes, "
+                                 "les observations et la qualité de réception. Le texte copié, enregistré ou envoyé suit ce choix.")
+        self.c_detail.toggled.connect(self._detail_changed)
+        acts.addWidget(self.c_detail)
         lay.addLayout(acts)
         self.tabs = QTabWidget()
+        # lecture : premier onglet depuis la 2.51.0
+        self.view = QTextBrowser()
+        self.view.setOpenExternalLinks(False)
+        self.view.setStyleSheet("QTextBrowser { padding:10px 16px; }")
+        self.tabs.addTab(self.view, "L'essentiel")
         # 0. 2.22.0 — les 12 prochaines heures au point de l'opérateur, message de secours, fiabilité mesurée
         page = QWidget()
         pl = QVBoxLayout(page)
@@ -583,11 +596,6 @@ class BulletinDeskDialog(QDialog):
 
         self.local = LocalForecastPanel(station, self)
         self.local_tab = self.tabs.addTab(self.local, "🏠 Chez vous (IA)")
-        # 1. lecture
-        self.view = QTextBrowser()
-        self.view.setOpenExternalLinks(False)
-        self.view.setStyleSheet("QTextBrowser { padding:10px 16px; }")
-        self.tabs.addTab(self.view, "Lecture")
         # 2. texte à envoyer (modifiable : la lecture suit)
         self.text = QPlainTextEdit()
         self.text.setStyleSheet("font-family:Consolas, 'DejaVu Sans Mono', monospace; font-size:10pt;")
@@ -759,11 +767,15 @@ class BulletinDeskDialog(QDialog):
         else:
             self.station.open_path(f)
 
+    def _detail_changed(self, on):
+        self.station._bulletin_detail = bool(on)
+        self.compile()
+
     def compile(self):
         docs = [d for d in self.docs.values() if d["id"] in self.included]
         obs = dict(self.station.__dict__.get("_qt_obs") or {})
         self.text.blockSignals(True)
-        self.text.setPlainText(self.station.compose_desk_bulletin(docs, obs))
+        self.text.setPlainText(self.station.compose_desk_bulletin(docs, obs, detail=self.c_detail.isChecked()))
         self.text.blockSignals(False)
         n_txt = sum(1 for d in docs if d["kind"] != "Carte WEFAX")
         self.l_sub.setText(f"Compilé à {datetime.now(timezone.utc):%H:%M} UTC · {n_txt} bulletin(s) texte · "
@@ -777,10 +789,10 @@ class BulletinDeskDialog(QDialog):
         bar = self.view.verticalScrollBar().value()
         self.view.setHtml(bulletin_html(text, self.mode))
         self.view.verticalScrollBar().setValue(bar)
-        line = next((ln for ln in text.split("\n") if "EN BREF" in ln), "")
+        line = next((ln for ln in text.split("\n") if gauge_level(ln)), "")  # la première jauge : celle de L'ESSENTIEL
         lvl = gauge_level(line)
         if lvl:
-            self.l_level.setText(f"Niveau du jour  {lvl}/4 · {LEVEL_WORDS[lvl]}")
+            self.l_level.setText(f"{lvl}/4 · {LEVEL_WORDS[lvl]}")
             self.l_level.setStyleSheet(f"font-size:12pt; font-weight:bold; padding:6px 12px; border-radius:6px; "
                                        f"color:#0b1120; background:{LEVEL_COLORS[lvl]};")
         else:

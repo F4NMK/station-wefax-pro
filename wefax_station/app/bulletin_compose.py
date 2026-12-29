@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from wefax_station.core.bulletin_text import build_bulletin
+from wefax_station.weather.essential import DETAIL, collect as essential_lines
 from wefax_station.weather.plain_language import clean_raw
 from wefax_station.weather.rtty_parse import gale_warnings_near, parse_point_forecasts
 
@@ -241,8 +242,25 @@ class BulletinComposeMixin:
         return next((f for p in prefer for f in d["files"] if f.name.endswith(p) and f.is_file()), None)
 
     # ------------------------------------------------------------- bulletin compilé
-    def compose_desk_bulletin(self, docs, observations=None, now=None):
-        """Texte du bulletin à partir des réceptions choisies et des observations de l'opérateur."""
+    @staticmethod
+    def _short_tail(charts, texts, observations):
+        """2.51.0 — fin du bulletin court : ce que l'opérateur a observé, ce qui a été reçu, la réserve."""
+        obs = [f"{k} {v}" for k, v in (observations or {}).items()
+               if k in OBSERVATION_FIELDS and k != "Date UTC" and str(v).strip() and not str(v).lower().startswith("non renseign")]
+        L = [""] + (["Observé sur place : " + ", ".join(obs)] if obs else [])
+        got = []
+        if texts:
+            got.append(f"{len(texts)} bulletin(s) texte, le dernier à {max(d['start'] for d in texts):%H:%M} UTC")
+        if charts:
+            got.append(f"{len(charts)} carte(s), la dernière à {max(d['start'] for d in charts):%H:%M} UTC")
+        return L + ["Reçu par radio : " + (" ; ".join(got) if got else "rien de sélectionné"),
+                    "Calculé par la station d'après ces réceptions. Pas un avis officiel (Météo-France, CROSS)."]
+
+    def compose_desk_bulletin(self, docs, observations=None, now=None, detail=True):
+        """Texte du bulletin à partir des réceptions choisies et des observations de l'opérateur.
+
+        2.51.0 — L'ESSENTIEL d'abord (weather/essential.py). detail=False s'arrête là : c'est ce que montre et envoie la
+        fenêtre Bulletin météo tant que « Tout le détail » n'est pas coché."""
         now = now or datetime.now(timezone.utc)
         charts = [d for d in docs if d["kind"] == "Carte WEFAX"]
         texts = [d for d in docs if d["kind"] != "Carte WEFAX"]
@@ -254,12 +272,11 @@ class BulletinComposeMixin:
             f"Zone d'analyse : {az['label']} — {az['source']}",
             "=" * 72,
             "",
-            "CE QU'IL FAUT RETENIR",
-            "",
         ]
+        D = ["", "=" * 72, DETAIL, "", "BULLETINS REÇUS, EN CLAIR", ""]
         arb = getattr(self, "hybrid_arbiter", None)
         combined = "\n".join(clean_raw(self.doc_text(d)) for d in texts)
-        dos = None
+        dos, it = None, None
         if arb is not None and combined.strip():
             # 2.8.6 — même méthode que le rapport 1 clic : bulletins triés par heure, messages sans prévision
             # écartés, prévision la plus récente pour chaque zone, zones illisibles signalées.
@@ -274,10 +291,14 @@ class BulletinComposeMixin:
                     for d in texts
                 ]
             )
-            plain, _it = arb.interpret_text("", dossier=dos)
-            L += plain.split("\n")
+            plain, it = arb.interpret_text("", dossier=dos)
+            D += plain.replace(" EN BREF — ", " SUR TOUTE LA PÉRIODE REÇUE — ").split("\n")
         else:
-            L.append("Aucun bulletin texte sélectionné : seules les cartes et vos observations sont disponibles.")
+            D.append("Aucun bulletin texte sélectionné : seules les cartes et vos observations sont disponibles.")
+        L += essential_lines(arb, self, dos, it, None)
+        if not detail:
+            return "\n".join(L + self._short_tail(charts, texts, observations))
+        L += D
         if arb is not None and hasattr(arb, "_nowcast_block"):  # 2.10.0 — situation et prévision 3 à 6 h
             L += [""] + arb._nowcast_block(dos)
         if arb is not None and hasattr(arb, "compute_outlook"):  # 2.22.0 — frise 0 → 12 h au point de l'opérateur

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Station WEFAX PRO 2.50.0 — Guide illustré / Illustrated guide</title>
+<title>Station WEFAX PRO 2.51.0 — Guide illustré / Illustrated guide</title>
 <style>
   :root { --ink:#16202c; --muted:#5b6878; --line:#d8dee6; --accent:#0e7490; --amber:#b45309; --bg:#f7f9fb; --warn:#fff7ed; --warnline:#fdba74; --ok:#ecfdf5; --okline:#6ee7b7; }
   * { box-sizing:border-box; }
@@ -55,7 +55,7 @@
 </head>
 <body class="fr">
 <header class="top">
-  <div class="brand">Station WEFAX PRO <small>2.50.0</small></div>
+  <div class="brand">Station WEFAX PRO <small>2.51.0</small></div>
   <div class="lang">
     <button type="button" data-set="fr" aria-pressed="true">Français</button>
     <button type="button" data-set="en" aria-pressed="false">English</button>
@@ -67,7 +67,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.50.0, décembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.51.0, décembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -112,8 +112,8 @@
 <h2 id="fr-installation">3. Installation et premier démarrage</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64 bits)</b> pour Windows, puis dans une invite de commandes :<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.50.0</code>.</li>
-  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.50.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
+  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_2.51.0</code>.</li>
+  <li><b>Lancer</b> avec <code>lancer_station_wefax_2.51.0.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
   <li><b>Poste allumé et relié</b>, cliquez sur <b>Démarrer en auto</b> : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, secteur, profil ADRASEC éventuel.</li>
 </ol>
@@ -131,8 +131,8 @@
 <li><b>Contraste</b> (panneau IMAGE) : une carte bien reçue garde un rendu doux et fidèle ; les traits ne sont renforcés que si le signal est bruité (2.20.0).</li>
 <li><b>Panneau de droite</b> (F8) : spectre, télémétrie, quatre puces d'automatismes (AUTO P.AMP/ATT, AUTO GAIN RF, ANTI-QRM, NETTETÉ) et commandes rapides POSTE / IMAGE / STATION. La copie du mode inactif est grisée.</li>
 <li><b>Journal et téléscripteur</b> : côte à côte dans le bandeau du bas, en deux colonnes (2.21.1, dans les deux présentations ; une ligne RTTY de 69 caractères tient en entier). La séparation se déplace à la souris, et un autre panneau du menu <i>Affichage</i> peut s'y ajouter en onglet par glisser-déposer. Téléscripteur : voyant d'état, émetteur, caractères reçus, fiabilité ; ZCZC / NNNN en ambre, avis de tempête en rouge, RYRY et CQ en grisé. Fermés par leur croix, ils se rouvrent par le menu <i>Affichage</i>.</li>
-<li><b>Bulletin météo</b> (bouton 🌦 de la barre, 2.21.0) : niveau du jour en couleur, onglet <i>Lecture</i> mis en page (bandeau « En bref », fiches par zone avec jauges colorées), onglet <i>Texte à envoyer</i> (enregistrer, copier, envoyer par Winlink), réceptions à cocher, statistiques.</li>
-<li><b>Les 12 prochaines heures</b> (2.22.0, premier onglet du Bulletin météo) : vent, rafales, mer et phénomènes chez vous à maintenant, +3, +6, +9 et +12 h, lus dans les prévisions par points du DWD reçues en RTTY (interpolation entre échéances et entre points voisins), corrigés par votre observation et la tendance du baromètre. Fiabilité <b>estimée</b> puis <b>mesurée</b> : chaque prévision est gardée et comparée ensuite à votre observation, à un SYNOP ou navire proche, à défaut à un bulletin plus récent. <b>Message de secours</b> de six lignes, à lire en phonie ou à envoyer par Winlink. Valeurs en mer, pas un avis officiel.</li>
+<li><b>Bulletin météo</b> (bouton 🌦 de la barre, 2.21.0) : premier onglet <i>L’essentiel</i> (2.51.0), dix lignes au plus : un seul niveau pour les 24 heures à venir, à terre, en mer, le moment le plus fort, les jours suivants, les avis, une seule confiance. <i>Tout le détail</i> ajoute les fiches par zone, les cartes et la qualité de réception. Onglet <i>Texte à envoyer</i> (enregistrer, copier, envoyer par Winlink), réceptions à cocher, statistiques.</li>
+<li><b>Les 12 prochaines heures</b> (2.22.0, deuxième onglet du Bulletin météo) : vent, rafales, mer et phénomènes chez vous à maintenant, +3, +6, +9 et +12 h, lus dans les prévisions par points du DWD reçues en RTTY (interpolation entre échéances et entre points voisins), corrigés par votre observation et la tendance du baromètre. Fiabilité <b>estimée</b> puis <b>mesurée</b> : chaque prévision est gardée et comparée ensuite à votre observation, à un SYNOP ou navire proche, à défaut à un bulletin plus récent. <b>Message de secours</b> de six lignes, à lire en phonie ou à envoyer par Winlink. Valeurs en mer, pas un avis officiel.</li>
 <li><b>⏺ WAV auto</b> (commandes STATION / SHACK) : enregistre le son de chaque carte en WAV (environ 60 Mo par carte) pour la rejouer ou la re-décoder plus tard. Il n'améliore pas l'image ; désactivé par défaut pour ménager le disque.</li>
 <li><b>Interface</b> (2.30.0) : l'interface Qt est la seule maintenue ; <code>--tk</code> ouvre encore l'interface Tkinter historique, en secours. PySide6 est nécessaire (<code>requirements-qt.txt</code>, inclus dans la version .exe).</li>
 <li><b>Raccourcis et thème</b> (2.23.0) : <kbd>Ctrl+K</kbd> connexion et meilleure fréquence, <kbd>Ctrl+R</kbd> réception des cartes marche / arrêt, <kbd>Ctrl+B</kbd> bulletin météo, <kbd>Ctrl+L</kbd> dernière carte. Le bouton <i>Réception</i> est l'action principale (bleu, vert quand la réception tourne). Tant que la position n'est pas saisie, la pastille ambre « 📍 Position non renseignée » de la barre d'état ouvre directement le bon onglet des réglages ; ensuite, un clic sur la ligne du vent prévu ouvre le bulletin météo.</li>
@@ -295,7 +295,7 @@
 <!-- ============================================================== ENGLISH -->
 <section data-lang="en">
 <h1>Illustrated guide</h1>
-<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.50.0, December 2026.</p>
+<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.51.0, December 2026.</p>
 
 <nav class="toc">
   <a href="#en-presentation">1. What the software does</a>
@@ -340,8 +340,8 @@
 <h2 id="en-installation">3. Installation and first start</h2>
 <ol class="steps">
   <li><b>Python 3.13 (64-bit)</b> for Windows, then in a command prompt:<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.50.0</code>.</li>
-  <li><b>Start</b> with <code>lancer_station_wefax_2.50.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
+  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_2.51.0</code>.</li>
+  <li><b>Start</b> with <code>lancer_station_wefax_2.51.0.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
   <li>With the <b>radio on and connected</b>, click <b>Démarrer en auto</b> (auto start): CAT link, audio input, reception settings, best-frequency search.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, area, ADRASEC profile if relevant.</li>
 </ol>
@@ -359,7 +359,7 @@
 <li><b>Contrast</b> (IMAGE panel): a well-received chart keeps a soft, faithful rendering; lines are reinforced only when the signal is noisy (2.20.0).</li>
 <li><b>Right panel</b> (F8): spectrum, telemetry, four automation chips (AUTO P.AMP/ATT, AUTO RF GAIN, ANTI-QRM, SHARPNESS) and RADIO / IMAGE / STATION quick controls. The copy bar of the inactive mode is dimmed.</li>
 <li><b>Log and teleprinter</b>: two tabs at the bottom, full width (a 69-character RTTY line fits). The teleprinter comes to the front when a bulletin starts; status LED, transmitter, characters received, reliability; ZCZC / NNNN in amber, storm warnings in red, RYRY and CQ dimmed. Closed with their cross, they reopen from the <i>Affichage</i> (View) menu.</li>
-<li><b>Weather bulletin</b> (🌦 button in the bar, 2.21.0): level of the day in colour, <i>Lecture</i> tab laid out (summary banner, zone cards with coloured gauges), <i>Texte à envoyer</i> tab (save, copy, send via Winlink), receptions to tick, statistics.</li>
+<li><b>Weather bulletin</b> (🌦 button in the bar, 2.21.0): first tab <i>L’essentiel</i> (2.51.0), ten lines at most: one level for the next 24 hours, on land, at sea, the strongest moment, the following days, warnings, one confidence rating. <i>Tout le détail</i> adds zone cards, charts and reception quality. <i>Texte à envoyer</i> tab (save, copy, send via Winlink), receptions to tick, statistics.</li>
 <li><b>Shortcuts and theme</b> (2.23.0): <kbd>Ctrl+K</kbd> connect and best frequency, <kbd>Ctrl+R</kbd> chart reception on / off, <kbd>Ctrl+B</kbd> weather bulletin, <kbd>Ctrl+L</kbd> last chart. The <i>Réception</i> button is the main action (blue, green while receiving). Until the position is entered, the amber “📍 Position non renseignée” pill in the status bar opens the right settings tab; afterwards, clicking the wind outlook line opens the weather bulletin.</li>
 <li><b>RTTY and NAVTEX find their tuning</b> (2.23.0): a tuning error up to ±250 Hz (approximate list frequency, radio calibration) is corrected automatically before the text starts; previously a 45 Hz error was enough to lose a whole RTTY bulletin.</li>
 <li><b>RTTY under fast fading, shifted words</b> (2.23.1): under flutter the RTTY decoder switches by itself to a level-independent decision (about one third fewer lost characters); a word that fell into the figures row (<code>)92</code> instead of <code>LOW</code>) is read back in letters for the summary and the translation, the raw text is never changed. APRS weather (VHF): <code>outils/decoder_aprs.py</code> reads the weather stations heard in a WAV recording.</li>
@@ -505,7 +505,7 @@
 </section>
 
 <footer>
-  Station WEFAX PRO 2.50.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.50.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.50.0; the illustrated bulletin uses demonstration data.
+  Station WEFAX PRO 2.51.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.51.0 ; le bulletin illustré utilise des données de démonstration. / Screenshots: version 2.51.0; the illustrated bulletin uses demonstration data.
 </footer>
 </main>
 <script>

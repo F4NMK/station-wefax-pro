@@ -159,7 +159,12 @@ VHF_ATTACH_MAX = 30 * 1024
 
 
 def message_body(report_text, max_chars=2500):
-    """Corps du message Winlink : le bulletin sans les rubriques techniques, coupé proprement."""
+    """Corps du message Winlink : l'essentiel seul (2.51.0) ; un texte sans cette partie est repris sans les rubriques
+    techniques, coupé proprement."""
+    all_lines = report_text.splitlines()
+    if "DÉTAIL" in all_lines:
+        report_text = "\n".join(x for x in all_lines[: all_lines.index("DÉTAIL")] if set(x.strip()) != {"="})
+        report_text += "\nLe détail est dans le fichier complet du bulletin."
     keep = []
     for line in report_text.splitlines():
         if line.startswith(("Détail technique", "Textes originaux")):

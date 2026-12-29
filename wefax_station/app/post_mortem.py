@@ -349,6 +349,63 @@ def operator_present(idle_max_s=600.0):
         return None
 
 
+def idle_s():
+    """Secondes depuis la dernière action au clavier ou à la souris ; None si on ne sait pas."""
+    if sys.platform != "win32":
+        return None
+    try:
+        class _Last(ctypes.Structure):
+            _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+        info = _Last()
+        info.cbSize = ctypes.sizeof(info)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return None
+        return (((ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF) - info.dwTime) & 0xFFFFFFFF) / 1000.0
+    except Exception as _exc:
+        note_swallowed("app.post_mortem:inactivite", _exc)
+        return None
+
+
+def screen_off_delay_s():
+    """2.51.0 — délai avant l'extinction de l'écran sur secteur (réglage de Windows, seulement lu). 0 = jamais, None = inconnu."""
+    if sys.platform != "win32":
+        return None
+    try:
+        class _Guid(ctypes.Structure):
+            _fields_ = [("a", ctypes.c_uint32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_ubyte * 8)]
+
+        def guid(text):
+            import uuid
+
+            return _Guid.from_buffer_copy(uuid.UUID(text).bytes_le)
+
+        dll, scheme = ctypes.windll.powrprof, ctypes.POINTER(_Guid)()
+        if dll.PowerGetActiveScheme(None, ctypes.byref(scheme)):
+            return None
+        value = ctypes.c_uint32(0)
+        sub, item = guid("7516b95f-f776-4464-8c53-06167f40cc99"), guid("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e")
+        err = dll.PowerReadACValueIndex(None, scheme, ctypes.byref(sub), ctypes.byref(item), ctypes.byref(value))
+        ctypes.windll.kernel32.LocalFree(scheme)
+        return None if err else float(value.value)
+    except Exception as _exc:
+        note_swallowed("app.post_mortem:delai_ecran", _exc)
+        return None
+
+
+def hold_screen(held, receiving, idle, delay):
+    """2.51.0 — faut-il garder l'écran allumé ? Oui si une carte ou un bulletin est en cours et que l'écran n'est pas déjà
+    éteint ; une fois tenu, il l'est jusqu'à la fin de cette réception.
+
+    Le 29/12/2026, six fois, le programme s'est figé 3 s (autant de son perdu) à la minute où Windows éteignait l'écran (veille
+    moderne). L'écran déjà éteint n'est jamais rallumé : la nuit, il le reste."""
+    if not receiving:
+        return False
+    if held:
+        return True
+    return idle is not None and idle < ((delay if delay else 300.0) - 20.0 if delay != 0 else 1e9)
+
+
 def wake_display():
     """Rallume l'écran un instant, comme un mouvement de souris (rien de permanent)."""
     if sys.platform != "win32":

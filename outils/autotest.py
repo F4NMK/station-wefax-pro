@@ -751,6 +751,96 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2510(app, root):
+    """2.51.0 — bulletin : l'essentiel d'abord ; faux sauts de ligne ; phasage en tête ; écran ; bulletin pris pendant un prêt."""
+    print("2.51.0 — l'essentiel du bulletin, faux sauts de ligne, écran gardé pendant une réception")
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.app import post_mortem as PM
+    from wefax_station.dsp import chart_restore as CR, line_jump as LJ
+    from wefax_station.hybrid.scheduler import ReceptionScheduler, RttyItem, ScheduleState
+    from wefax_station.weather import adrasec as AD, essential as ES
+
+    # --- l'essentiel
+    now = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
+    step = lambda h, b, g, sea: (now + timedelta(hours=h), dict(bft_min=b - 1, bft_max=b, gust_max=g, sea_m=sea, dir="SO", wx=[]))
+    coast = dict(name="LIGURIAN SEA", where="mer Ligure", dist=110.0, level="ROUGE", steps=[step(6, 4, None, 0.8), step(18, 5, 7, 1.5), step(54, 8, 10, 4.5)])
+    lion = dict(name="GOLFE DU LION", where="golfe du Lion", dist=227.0, level="ROUGE", steps=[step(12, 8, 10, 5.0)])
+    it = {"near": [coast, lion], "radius": 500}
+    nc = {"level": "JAUNE", "gales": ["avis de coup de vent pour GOLFE DU LION"], "reliability": {"grade": "C", "sources": ["texte"]}}
+    vig = {"couleur": "Orange", "phenomenes": "vent violent", "fin_txt": "30/12 à 12h00"}
+    L = ES.lines(ES.build(now, it, nc, None, None, vig, "Essai"))
+    txt = "\n".join(L)
+    check("L'essentiel : dix lignes au plus, un seul niveau (24 h, côte du secteur), le plus fort et quand, le large et l'avis à part",
+          len(L) <= 11 and sum("/4 " in x and "24 heures" in x for x in L) == 1 and "■■□□ 2/4 PRUDENCE en mer" in txt
+          and "Le plus fort : jeudi 19 h" in txt and "Au large : ■■■■ 4/4 golfe du Lion, demain 1 h" in txt and "⚠ Avis de coup de vent" in txt
+          and L[1].startswith("Vigilance officielle : ORANGE"), txt)
+    none = "\n".join(ES.lines(ES.build(now)))
+    check("Rien de reçu : dit clairement, aucun niveau inventé", "Aucune prévision reçue" in none and "/4" not in none, none)
+    fc = {"available": True, "now": now, "level": 1, "alerts": [], "score": 80, "known": ["ciel"], "p": {"pluie_0_3": 0.6, "pluie_3_6": 0.2, "pluie_6_12": 0.1},
+          "wind": {h: dict(bft=3, deg=270.0) for h in (3, 6, 12)}, "temp": {h: dict(c=8.0 + h / 3) for h in (3, 6, 12)}}
+    land = "\n".join(ES.lines(ES.build(now, fc=fc)))
+    check("Prévision à terre seule : le niveau ne vaut que pour la terre, « mer inconnue »",
+          "à terre, mer inconnue — 12 heures" in land and "En mer, 12 h : aucune prévision reçue" in land and "pluie probable (60 %) entre 13 h et 16 h" in land, land)
+    short = app.compose_desk_bulletin([], {"Ciel": "couvert", "Vent": "Non renseigné"}, detail=False)
+    full = app.compose_desk_bulletin([])
+    check("Bulletin de l'opérateur : court par défaut dans la fenêtre, détail complet à la demande",
+          "L'ESSENTIEL" in short and "DÉTAIL" not in short and "Ciel couvert" in short and "Vent Non" not in short
+          and "aucune mesure sur place" in short and "/4 " not in short and "DÉTAIL" in full.split("\n") and full.index("L'ESSENTIEL") < full.index("A. CARTES WEFAX"), short)
+    body = AD.message_body(app.hybrid_arbiter.generate_adrasec_orsec_report_1click().read_text(encoding="utf-8"))
+    check("Message Winlink : l'essentiel seul", "L'ESSENTIEL" in body and "DÉTAIL" not in body.split("\n") and len(body) < 1500, body)
+    from wefax_station.qt.bulletin_view import bulletin_html
+
+    page = bulletin_html("BULLETIN\n\n" + txt + "\n\nDÉTAIL\nsuite")
+    check("Lecture : niveau en grand, chaque réponse sur sa ligne, rien de perdu",
+          "font-size:22pt" in page and all(w in page for w in ("vent violent", "mer Ligure", "golfe du Lion", "Jours suivants", "suite")), page[:300])
+
+    # --- faux sauts de ligne (carte de vœux du 29/12) : des traits décalés sur une quinzaine de lignes, puis la suite en place
+    rng = np.random.default_rng(4)
+    row = np.full(1809, 250.0)
+    for x in rng.integers(20, 1790, 60):
+        row[x : x + 5] = 10
+    sheet = np.clip(np.tile(row, (420, 1)) + rng.normal(0, 25, (420, 1809)), 0, 255).astype(np.uint8)
+    letter, moved = sheet.copy(), sheet.copy()
+    letter[260:276] = np.roll(letter[260:276], 14, axis=1)
+    moved[260:] = np.roll(moved[260:], -34, axis=1)
+    det, lost = LJ.LineJumpDetector(), LJ.LineJumpDetector()
+    wrong = [h for h in (det.update(letter, n) for n in range(1, 421)) if h]
+    right = LJ.realign_image(moved)[2]
+    check("Saut de ligne : un décalage qui ne dure que 16 lignes (une lettre) est laissé, le second avis l'écarte ; un vrai saut de "
+          "−34 px est corrigé", not wrong and det.refused and len(right) == 1 and abs(right[0][0] - 260) <= 3 and abs(right[0][1] + 34) <= 2
+          and next((n for n in range(1, 421) if lost.update(moved, n, True)), 0) in range(270, 285),
+          f"{wrong} {det.refused} {right}")
+
+    # --- bande noire de phasage sous quelques lignes de bruit
+    chart = np.full((400, 1809), 250, np.uint8)
+    chart[:5] = rng.integers(60, 255, (5, 1809))
+    chart[5:30] = 10
+    chart[5:30, :90] = 250
+    dark = np.full((400, 1809), 40, np.uint8)
+    check("Bande noire du phasage sous 5 lignes de bruit : retirée ; image sombre intacte",
+          CR.trim_phasing_rows(chart) == 30 and CR.trim_phasing_rows(dark) == 0, f"{CR.trim_phasing_rows(chart)}")
+
+    # --- écran
+    h = PM.hold_screen
+    check("Écran : gardé pendant une réception si quelqu'un était là, relâché à la fin, jamais rallumé une fois éteint",
+          h(False, True, 30, 600) and h(True, True, 9999, 600) and not h(True, False, 0, 600) and not h(False, True, 700, 600)
+          and not h(False, True, None, 600) and h(False, True, 100, None) and not h(False, True, 290, None))
+
+    # --- bulletin pris pendant un prêt : la carte de l'autre famille ne le coupe pas, celle de la famille de référence si
+    at = lambda hh, m, s=0: datetime(2026, 12, 29, hh, m, s, tzinfo=timezone.utc)
+    b = RttyItem(at(17, 15), at(17, 40), 1, "AVIS", "Avis aux navigateurs")
+    def ask(now, loan):
+        sch = ReceptionScheduler()
+        sch.on_loan = loan
+        st = ScheduleState(now=now, pipeline="RTTY", chart_drawing=False, seconds_since_chart=15.0, rtty_text_active=True, rtty_service_s=0.0,
+                           rtty_no_signal_s=0.0, rtty_end_marker=False, current_item=b, chart_slots=((17, 24, "FSUK48", "Prévision surface H+48"),),
+                           preferred_family="DWD", pref_slots=((17, 36, "FSXX", "Prévision de surface"),))
+        return sch.chart_interrupt(st)
+    check("Avis choisi reçu pendant un prêt (29/12 17:23) : gardé jusqu'à la carte utile du DWD ; hors prêt, règle inchangée",
+          ask(at(17, 23, 33), True) is None and ask(at(17, 34, 45), True) is not None and ask(at(17, 23, 33), False) is not None)
+
+
 def test_v2501(app, root):
     """2.50.1 — le bulletin qui suit un NNNN est jugé à son titre : rejeu du 29/12 à 16:01 et 16:05 UTC."""
     print("2.50.1 — émetteur en retard : le bulletin suivant est reconnu à son titre")
@@ -10177,6 +10267,7 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2510,
             test_v2501,
             test_v2460,
             test_v2450,

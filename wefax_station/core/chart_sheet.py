@@ -131,12 +131,12 @@ class ChartSheet:
         self.audio[row:n] = np.split(flat, np.cumsum([len(x) for x in tail])[:-1])
 
     # ------------------------------------------------------------------ saut de ligne
-    def check_line_jump(self):
-        """Saut de phase de ligne (audio perdu) : la suite est remise d'un seul tenant. Renvoie
+    def check_line_jump(self, audio_lost=False):
+        """Saut de phase de ligne (audio perdu ; audio_lost : une perte vient d'être mesurée) : la suite est remise d'un seul tenant. Renvoie
         (frontière, décalage) quand une correction vient d'être faite, sinon None."""
         n = int(self.line)
         try:
-            hit = self.jump_detector.update(self.raw, n)
+            hit = self.jump_detector.update(self.raw, n, audio_lost)
         except Exception:
             return None
         if hit is None:

@@ -82,6 +82,7 @@ l'application : ce sont des raccourcis vers ces objets (`self.sheet`, `self.apt`
 | `propagation/calibration.py` | prévision de propagation étalonnée sur le bilan des cartes reçues |
 | `weather/sectors.py` | secteurs ADRASEC : départements (assets/departements.json), zone tracée, GeoJSON |
 | `weather/station_meteo.py` | station météo de l'opérateur (Cumulus, Weather Display, JSON), tendance 3 h |
+| `weather/essential.py` | l'essentiel du bulletin en dix lignes : un niveau, à terre, en mer, le plus fort, les jours suivants, la confiance |
 | `weather/adrasec.py` | rubriques ADRASEC : vigilance, échéances, à terre, par secteur, message Winlink |
 | `hybrid/frequency_choice.py` | choix de la fréquence d'une famille (sorti de `arbiter.py`, classe de base de l'arbitre) |
 | `radio/second_rx.py` | second récepteur SDR : commande rigctl, entrée audio, décodage d'une copie |

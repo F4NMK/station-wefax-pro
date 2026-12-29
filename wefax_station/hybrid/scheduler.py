@@ -643,7 +643,14 @@ class ReceptionScheduler:
         it = st.current_item
         if it is None or it.program == "OPERATEUR":
             return None
-        nc = self.next_chart(st, before_s=self.PRIORITY_LEAD_S, after_s=self.PRIORITY_LATE_S)
+        if self.on_loan and st.preferred_family:
+            # 2.51.0 — bulletin pris pendant un prêt : seule une carte utile de la famille de référence passe devant, comme pour
+            # le départ. Le 29/12 à 17:23, un avis reçu à 95 % a été quitté au bout de 15 s pour une carte de Northwood que
+            # personne n'a entendue. Lead doublé : il faut repasser par la famille de référence.
+            soon = self._pref_useful(st, before_s=2 * self.PRIORITY_LEAD_S, after_s=self.PRIORITY_LATE_S, doubt=False)
+            nc = soon[0] if soon else None
+        else:
+            nc = self.next_chart(st, before_s=self.PRIORITY_LEAD_S, after_s=self.PRIORITY_LATE_S)
         if nc is None:
             return None
         t, code, desc = nc

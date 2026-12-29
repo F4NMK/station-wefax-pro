@@ -138,6 +138,9 @@ class BulletinDeskMixin:
             b.pack(side="left", padx=(0, 6))
             if "Rapport ADRASEC" in text:
                 self.register_report_button(b)
+        self._desk_detail = tk.BooleanVar(self._desk_win, value=False)  # 2.51.0 — l'essentiel d'abord, le détail à la demande
+        tk.Checkbutton(bar2, text="Tout le détail", variable=self._desk_detail, command=self._desk_compile, bg=UITheme.BG_PANEL,
+                       fg="#e2e8f0", selectcolor="#0b1220", activebackground=UITheme.BG_PANEL).pack(side="left", padx=6)
         self._desk_text = tk.Text(
             t2,
             wrap="word",
@@ -244,7 +247,8 @@ class BulletinDeskMixin:
                 "Ciel": self.cmb_sky.get(),
             }
         txt.delete("1.0", "end")
-        txt.insert("1.0", self.compose_desk_bulletin(docs, observations))  # 2.17.0 : app/bulletin_compose.py
+        full = bool(self._desk_detail.get()) if hasattr(self, "_desk_detail") else False
+        txt.insert("1.0", self.compose_desk_bulletin(docs, observations, detail=full))  # 2.17.0 : app/bulletin_compose.py
 
     def _desk_copy(self):
         text = self._desk_text.get("1.0", "end-1c")

@@ -1,6 +1,15 @@
-# À venir
+# Version 2.51.0 (29/12/2026) — l'essentiel du bulletin en dix lignes ; cartes que le logiciel décalait lui-même
 
+- **Constat de F4NMK** : « bulletins météo générés : trop bavard, l'information essentielle n'est pas facile à lire ». Un rapport du 19/12 faisait 73 lignes, avec trois échelles de risque et deux indices de fiabilité.
+- **L'essentiel d'abord** (`weather/essential.py`) : un seul niveau pour les 24 heures à venir, à terre, en mer, le moment le plus fort (en km/h aussi), le large, les jours suivants, les avis, une seule confiance avec sa raison. Premier onglet du Bulletin météo ; « Tout le détail » ajoute la suite. Aucune prévision nouvelle : un choix dans ce que la station sait déjà. Rien reçu en mer et aucune mesure sur place : aucun niveau affiché.
+- **Rapport en un clic** : l'essentiel en tête, le détail dessous. **Message Winlink** : l'essentiel seul, donc plus court à transmettre. L'échelle « 🟡 JAUNE » de la prévision à 3-6 h, à confondre avec la vigilance, devient la jauge commune.
+- **Faux sauts de ligne** (`dsp/line_jump.py`) : la carte de vœux du DWD de 21:15 UTC a été décalée huit fois par le logiciel, sans aucune perte de son. Du texte écrit dans le sens des lignes trompait la détection, qui ne regardait que 12 lignes. Un saut supposé demande maintenant un second avis sur 80 lignes, sauf si une perte de son vient d'être mesurée. Sur les cartes reçues : 13 fausses corrections sur 13 écartées, 73 % des vraies gardées.
+- **Bande noire de phasage** : retirée aussi quand quelques lignes de bruit la précèdent (carte des vagues de 21:47).
+- **Extinction de l'écran** : le 29/12, six des dix pertes d'environ 3 s de son sont tombées à la minute où Windows éteignait l'écran ; les quatre autres restent inexpliquées. L'écran reste allumé jusqu'à la fin de la carte ou du bulletin en cours, puis s'éteint comme d'habitude. Un écran déjà éteint n'est jamais rallumé et aucun réglage de Windows n'est changé. À vérifier en réception réelle.
+- **Bulletin pris pendant un prêt** : à 17:23, un avis reçu à 95 % a été quitté après 15 s pour une carte de Northwood jamais entendue. Seule une carte utile de la famille de référence l'interrompt désormais, comme pour le départ.
 - **Chasse au parasite** : « Parasite absent » se lisait « pas de bruit ». La fenêtre dit maintenant « Parasite du secteur absent » et rappelle le bruit de fond total, lu au S-mètre.
+
+test_v2510.
 
 # Version 2.50.1 (29/12/2026) — bulletin suivant reconnu à son titre, plus à l'horaire
 

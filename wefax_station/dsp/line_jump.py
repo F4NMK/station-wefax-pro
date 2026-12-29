@@ -16,6 +16,13 @@ Un trait oblique ou un texte ne réunit pas les trois : la ressemblance à déca
 Garde-fous : le décalage doit persister 6 lignes plus loin et se retrouver sur toute la largeur ; un bloc qui se ressemble à lui-même une fois
 décalé (battement de brouilleur, bruit rayé) et les lignes de bruit sans dessin sont ignorés.
 Les sauts de moins de 6 px ne sont pas corrigés (moins de 0,3 % de la largeur).
+
+2.51.0 — un second avis, sur un passage long. Le 29/12/2026 à 21:15, la carte de vœux du DWD (du texte écrit dans le sens des
+lignes) a été « corrigée » huit fois alors qu'aucun son n'était perdu : douze lignes ne couvrent qu'une lettre, et deux lettres
+voisines se ressemblent une fois décalées. Un saut supposé attend maintenant LONG lignes de plus : la moyenne des LONG lignes
+avant et après doit, elle aussi, se ressembler nettement mieux une fois décalée que laissée en place. La correction reprend la
+carte depuis la frontière ; elle arrive seulement quelques secondes plus tard. Mesuré sur 80 cartes reçues : 13 fausses
+corrections sur 13 écartées, 73 % des vraies gardées. Si une perte de son vient d'être mesurée, pas de second avis.
 """
 
 from __future__ import annotations
@@ -30,6 +37,8 @@ C0_MAX = 0.12
 CS_MIN = 0.22
 REL_MIN = 0.60
 MAX_SHIFT = 160  # ≈ 45 ms d'audio perdu
+LONG = 40  # 2.51.0 — lignes de part et d'autre pour le second avis (20 s de réception)
+LONG_GAIN = 0.12  # ressemblance gagnée par le décalage, sur ce passage long
 AC_MAX = 0.5  # motif périodique : il se ressemble à lui-même au décalage trouvé
 
 
@@ -94,6 +103,20 @@ def segments_agree(img, b, s, k=K, parts=3):
     return tested >= 2 and votes == tested
 
 
+def long_view_agrees(img, b, s, k=LONG):
+    """2.51.0 — sur k lignes de part et d'autre, la suite décalée continue-t-elle mieux le dessin que laissée en place ?"""
+    a = np.asarray(img, dtype=np.float64)
+    ka = min(k, b)
+    before = _hp((255.0 - a[b - ka : b]).mean(axis=0))
+    after = _hp((255.0 - a[b : b + k]).mean(axis=0))
+    if float(before.std()) < 1.0 or float(after.std()) < 1.0:
+        return False
+    # le décalage est cherché à 3 px près : la pente de la carte bouge un peu les traits sur 40 lignes
+    c_s = max(float(np.corrcoef(before, np.roll(after, -t))[0, 1]) for t in range(s - 3, s + 4))
+    c_0 = max(float(np.corrcoef(before, np.roll(after, -t))[0, 1]) for t in range(-3, 4))
+    return c_s >= CS_MIN and c_s > c_0 + LONG_GAIN
+
+
 class LineJumpDetector:
     def __init__(self):
         self.reset()
@@ -101,12 +124,25 @@ class LineJumpDetector:
     def reset(self):
         self.hist = {}  # frontière -> (décalage, ressemblance, ressemblance à 0)
         self.done_until = 0
+        self.waiting = None  # 2.51.0 — (frontière, décalage) en attente du second avis
+        self.refused = []
         self.corrections = []
 
-    def update(self, img, n):
+    def update(self, img, n, audio_lost=False):
         """À appeler après chaque ligne tracée (n = nombre de lignes). Renvoie (frontière, décalage) d'un
         saut confirmé, ou None. Après correction, appeler `applied(frontière, décalage)`.
-        La décision attend K lignes de plus (3 s) : le décalage doit PERSISTER sur le bloc suivant."""
+        La décision attend K lignes de plus (3 s) : le décalage doit PERSISTER sur le bloc suivant, puis LONG lignes (20 s)
+        pour le second avis. audio_lost : une perte de son vient d'être mesurée, le second avis est inutile."""
+        if self.waiting is not None:
+            wb, ws = self.waiting
+            if n < wb + LONG and not audio_lost:
+                return None
+            self.waiting = None
+            self.done_until = wb + 2 * K
+            if audio_lost or long_view_agrees(img, wb, ws):
+                return wb, ws
+            self.refused.append((int(wb), int(ws)))
+            self.hist.clear()
         b = n - 2 * K
         if b < MIN_LINE or b <= self.done_until:
             return None
@@ -144,7 +180,10 @@ class LineJumpDetector:
             return None
         if not segments_agree(img, bb, s):
             return None
-        return bb, s
+        if audio_lost:
+            return bb, s
+        self.waiting = (bb, s)
+        return None
 
     def applied(self, boundary, shift):
         self.corrections.append((int(boundary), int(shift)))

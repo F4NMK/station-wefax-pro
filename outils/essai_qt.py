@@ -611,7 +611,8 @@ def exercise_all(st, win, app):
         d.refresh()
         d.compile()
         txt = d.text.toPlainText()
-        expect("BULLETIN MÉTÉO MARINE" in txt and "B. BULLETINS TEXTE REÇUS" in txt, "bulletin compilé")
+        full = st.compose_desk_bulletin([x for x in d.docs.values() if x["id"] in d.included])  # 2.51.0 — la fenêtre montre le court
+        expect("BULLETIN MÉTÉO MARINE" in txt and "L'ESSENTIEL" in txt and "B. BULLETINS TEXTE REÇUS" in full, "bulletin compilé")
         bpath = TMP / "bulletin_essai.txt"
         expect(d.save(str(bpath)) and bpath.read_text(encoding="utf-8").startswith("BULLETIN"), "bulletin enregistré")
         expect("RÉCEPTIONS DES DERNIÈRES 24 H" in d.stats.toPlainText(), "statistiques")
@@ -837,11 +838,21 @@ def exercise_all(st, win, app):
             app.processEvents()
         expect(cm.currentIndex() == idx_before and st.hybrid_arbiter.requested_mode == mode_before,
                "molette sans effet sur le sélecteur de mode")
-        # 2.22.0 — premier onglet du bulletin : frise 0-12 h et message de secours (même sans bulletin reçu)
+        # 2.22.0 — onglet du bulletin : frise 0-12 h et message de secours (même sans bulletin reçu)
         dk = win.open_bulletin_desk()
         app.processEvents()
-        expect(dk.tabs.tabText(0).endswith("Les 12 prochaines heures") and dk.strip.grab().width() > 0
+        expect(dk.tabs.tabText(1).endswith("Les 12 prochaines heures") and dk.strip.grab().width() > 0
                and dk.msg.toPlainText().strip().endswith("Pas un avis officiel."), "frise 12 h et message de secours")
+        # 2.51.0 — premier onglet : l'essentiel seul ; « Tout le détail » ajoute le reste
+        short = dk.text.toPlainText()
+        dk.c_detail.setChecked(True)
+        app.processEvents()
+        whole = dk.text.toPlainText()
+        dk.c_detail.setChecked(False)
+        app.processEvents()
+        expect(dk.tabs.tabText(0) == "L'essentiel" and "L'ESSENTIEL" in short and "DÉTAIL" not in short and len(short.split("\n")) <= 20
+               and "DÉTAIL" in whole.split("\n") and dk.text.toPlainText().startswith("BULLETIN") and "DÉTAIL" not in dk.text.toPlainText(),
+               "bulletin court, détail à la demande")
         # 2.38.0 — onglet « Chez vous » : questions, réponse au clavier et à la liste, prévision refaite aussitôt
         arb_, z_ = st.hybrid_arbiter, st.hybrid_arbiter._qth_zone()
         arb_._qth_zone = lambda *a, **k: ((43.576, 7.019), z_[1], "essai", {"set": True})

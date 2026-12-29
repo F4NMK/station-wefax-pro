@@ -572,10 +572,11 @@ GRADE_WORDS = {
     "D": "faible : données insuffisantes, ne pas s'y fier seul",
 }
 LEVEL_WORDS = {
-    "VERT": "🟢 VERT — pas de vent fort attendu",
-    "JAUNE": "🟡 JAUNE — vent ou mer sensibles pour les petites unités",
-    "ORANGE": "🟠 ORANGE — vent fort, coup de vent possible",
-    "ROUGE": "🔴 ROUGE — coup de vent ou tempête",
+    # 2.51.0 — la même jauge que partout ailleurs : ces couleurs faisaient une seconde échelle, à confondre avec la vigilance
+    "VERT": "■□□□ 1/4 pas de vent fort attendu",
+    "JAUNE": "■■□□ 2/4 vent ou mer sensibles pour les petites unités",
+    "ORANGE": "■■■□ 3/4 vent fort, coup de vent possible",
+    "ROUGE": "■■■■ 4/4 coup de vent ou tempête",
 }
 
 
