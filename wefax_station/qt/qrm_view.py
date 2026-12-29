@@ -151,10 +151,11 @@ class QrmDialog(QDialog):
             self.detail.setText(r["why"])
         else:
             word, color = qh.level_word(r["db"])
-            self.level.setText(f"Parasite {word} : {_db(r['db'])}")
+            self.level.setText(f"Parasite du secteur {word} : {_db(r['db'])}")
             self.level.setStyleSheet(f"font-size:20pt; font-weight:bold; color:{color}")
             self.detail.setText(f"{r['khz']:.1f} kHz · {_db(r['db'])} au-dessus du bruit calme · sans lui, environ {_db(r['gain_db'])} de "
-                                "S/N en plus." + (f" ⚠ {r['why']}" if r["why"] else ""))
+                                "S/N en plus. Seul le bruit rythmé par le secteur est mesuré ici ; le bruit de fond total "
+                                f"se lit au S-mètre ({getattr(self.station.radio, 's_meter_label', '') or '—'})." + (f" ⚠ {r['why']}" if r["why"] else ""))
             if now - self._last_add >= qh.WINDOW_S:
                 self._last_add = now
                 self.hunt.add(now, r["db"], r["usable"])

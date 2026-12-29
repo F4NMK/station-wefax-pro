@@ -1,3 +1,7 @@
+# À venir
+
+- **Chasse au parasite** : « Parasite absent » se lisait « pas de bruit ». La fenêtre dit maintenant « Parasite du secteur absent » et rappelle le bruit de fond total, lu au S-mètre.
+
 # Version 2.50.1 (29/12/2026) — bulletin suivant reconnu à son titre, plus à l'horaire
 
 - **Constat de F4NMK** : à 16:05:41 UTC, le poste a quitté DDK9 une vingtaine de secondes après le début du bulletin de Méditerranée orientale (FQMM79), puis s'est mis à jour.
