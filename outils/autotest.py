@@ -751,6 +751,56 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2500(app, root):
+    """2.50.0 — anti-QRM automatique contre une station voisine ; correction du secteur dosée selon le S/N."""
+    print("2.50.0 — anti-QRM : engagé seulement par une station voisine ; parasite du secteur : méfiance dosée")
+    from wefax_station.dsp import mains_noise as MN
+    from wefax_station.dsp.second_pass import chart_snr_db
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator as D
+
+    fs, n = 11025, 40
+    size = fs // 2
+    rng = np.random.default_rng(5)
+    t = np.arange(n * size) / fs
+    grey = np.where((np.arange(len(t)) // 60) % 7 < 5, 1.0, -1.0)
+    clean = np.cos(2 * np.pi * np.cumsum(1900.0 + 400.0 * grey) / fs)
+    hiss = rng.standard_normal(len(t))
+    beside = 10.0 * np.cos(2 * np.pi * 1000.0 * t)  # 20 dB au-dessus du signal
+
+    def play(y, auto=True):
+        saved, D.PREFILTER = D.PREFILTER, auto
+        try:
+            dem = D(fs)
+            rows, on = [], 0
+            for i in range(n):
+                rows.append(dem.process_line(0.02 * y[i * size : (i + 1) * size], center=1900.0, shift=800.0, line_width=1809)[0])
+                on += dem.pre_on
+            return np.array(rows, np.float64), on
+        finally:
+            D.PREFILTER = saved
+
+    ref, _ = play(clean, False)
+    out = {k: play(y) for k, y in (("carte", clean + 0.3 * hiss), ("bruit seul", hiss), ("voisine", clean + 0.3 * hiss + beside))}
+    same = np.array_equal(out["carte"][0], play(clean + 0.3 * hiss, False)[0])
+    check("Carte bruitée ou bruit seul : filtre jamais engagé, image identique au point près",
+          out["carte"][1] == out["bruit seul"][1] == 0 and same, str({k: v[1] for k, v in out.items()}))
+
+    def close(im):
+        a = ref[15:]
+        return max(float(np.corrcoef(a.ravel(), np.roll(im[15:], s, 1).ravel())[0, 1]) for s in range(-12, 13))
+
+    raw, seen = close(play(clean + 0.3 * hiss + beside, False)[0]), close(out["voisine"][0])
+    check("Porteuse voisine 20 dB au-dessus : filtre engagé tout seul, la carte revient",
+          out["voisine"][1] >= n - 2 and seen > raw + 0.1, f"{raw:.2f} → {seen:.2f}")
+    noise = np.array([1.0, 16.0], np.float32)
+    d = [MN.dosed(noise, s) for s in (-5.0, 8.0, 25.0)]
+    check("Parasite du secteur : méfiance entière quand le signal est faible, à moitié à 8 dB, presque nulle quand il est fort",
+          d[0][1] > 15.0 and abs(d[1][1] - 8.5) < 0.1 and d[2][1] < 1.5 and all(x[0] == 1.0 for x in d), str([x.tolist() for x in d]))
+    lines = lambda k: [0.1 * (clean + k * hiss)[i * size : (i + 1) * size] for i in range(n)]
+    snr = [chart_snr_db(lines(k), fs, 800.0) for k in (0.1, 0.5)]
+    check("S/N de la carte estimé dans le bon ordre", snr[0] > snr[1] + 6.0, str([round(x, 1) for x in snr]))
+
+
 def test_v2491(app, root):
     """2.49.1 — station qui n'émet pas : ni « trop de bruit », ni creux de fading, ni mesure de propagation."""
     print("2.49.1 — Northwood muette entre deux cartes : le silence n'est pas du bruit")
@@ -10054,6 +10104,7 @@ def main():
             test_v2480,
             test_v2490,
             test_v2491,
+            test_v2500,
             test_v2460,
             test_v2450,
             test_v2441,

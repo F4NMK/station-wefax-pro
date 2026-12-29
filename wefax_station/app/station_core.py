@@ -112,7 +112,7 @@ class StationCoreMixin:
         self.auto_rf_gain_active = True
         self.tuner_bypass_active = True  # 2.48.0 — accordeur en direct à la connexion (Icom)
         self.tuner_was_on = False
-        self.wefax_bandpass_active = False  # 2.14.1 — filtre anti-brouilleur : choix explicite de l'opérateur
+        self.wefax_bandpass_active = True  # 2.50.0 — surveillance automatique d'une station voisine (dsp/wefax_demod.py)
         self.auto_day_night_active = True
         self.carrier_scan_active = False
         self.rx_decoding_active = True
@@ -1197,8 +1197,8 @@ class StationCoreMixin:
         if WefaxStreamDemodulator.PREFILTER != on:
             WefaxStreamDemodulator.PREFILTER = on
             self.log_event(
-                "Filtre anti-brouilleur WEFAX 1250–2550 Hz : "
-                + ("activé (utile contre une station voisine et les parasites d'appareils : moteur, VMC, alimentation)" if on else "désactivé")
+                "Filtre anti-QRM : "
+                + ("automatique, il ne s'engage que si une station voisine déborde sur la carte" if on else "jamais utilisé")
             )
         self.show_option_states()
         if save:

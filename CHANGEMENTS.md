@@ -1,3 +1,16 @@
+# Version 2.50.0 (29/12/2026) — anti-QRM automatique, parasite du secteur corrigé avec mesure
+
+Constat de F4NMK : « je ne pense pas que l'option filtre anti QRM fonctionne ». Son idée : apprendre le bruit pendant le silence entre deux cartes, puis le soustraire.
+
+- **ANTI-QRM** : il avait raison contre le bruit. La démodulation filtre déjà la même bande ; ce second filtre faisait perdre 1,3 point (60 essais avec le vrai bruit de sa station, aucun gagnant). Contre une station voisine forte, il sauve la carte : à 20 dB au-dessus du signal, 61 → 93 (porteuse à 1 000 Hz), 66 → 88 et 79 → 92 (RTTY). Il devient automatique et ne s'engage que si une station voisine déborde sur la carte. Sans elle, l'image est identique au point près. Un clic sur la puce l'interdit.
+- **Parasite du secteur (2.44.0)** : la correction faisait gagner sur les cartes faibles mais perdre sur les bonnes. Elle est maintenant dosée selon le S/N de la carte. Bruit réel du 27/12, détails retrouvés : à 15 dB, 95,2 → 97,8 ; à 10 dB, 92,7 → 94,3 ; à −1 dB, 78,9 au lieu de 80,0 (71,2 sans correction).
+- **Bruit appris pendant le silence, essayé et non retenu** (vrais sons : 21 min de porteuse DDH3 du 27/12, 4 min de silence de Northwood du 18/11) :
+  - onde du bruit retranchée : 0,1 % du bruit enlevé, car il n'est jamais deux fois le même ;
+  - spectre du bruit retranché : +1,3 point seul, mais pas de gain moyen de plus une fois le parasite du secteur corrigé ; et ce spectre est plat, le mesurer à côté de la carte donne le même résultat que l'apprendre. Une vraie carte de Northwood y gagne pourtant 2,7 points (52,9 → 55,6), une vraie carte du DWD y perd 0,3 : à revoir avec davantage de cartes ;
+  - rythme du parasite : stable d'un moment à l'autre (ressemblance 0,97), donc utilisable, mais le mesurer pendant la carte, comme déjà fait, donne mieux.
+
+test_v2500.
+
 # Version 2.49.1 (29/12/2026) — le silence d'une station n'est plus noté comme du bruit
 
 - **Constat de F4NMK** : à 12:31 UTC, Northwood au repos entre deux cartes s'affichait « trop de bruit », qualité 8 %, stabilité 2 %. Cette station coupe sa porteuse entre deux cartes, au contraire du DWD : il n'y avait rien à juger.

@@ -78,7 +78,13 @@ class WefaxStreamDemodulator:
     # le choix de la version Qt du 27/11, en ordre 6, encore plus pénalisant).
     # Bande fixe autour du centre 1900 Hz : noir 1475 / blanc 2325 Hz au shift 850 Hz, marge pour l'AFC
     # ±40 Hz et les bandes latérales des signaux START / STOP.
-    PREFILTER = False
+    # 2.50.0 — F4NMK : « je ne pense pas que l'option filtre anti QRM fonctionne ». Exact contre le bruit : la démodulation filtre
+    # déjà cette bande, et ce second filtre coûte 1,3 point (60 essais avec le vrai bruit de sa station, aucun gagnant). Contre une
+    # station voisine forte, il sauve la carte : porteuse ou RTTY à côté, 20 dB au-dessus du signal, 61 → 93, 66 → 88, 79 → 92.
+    # Il s'engage donc tout seul, seulement dans ce cas. Mesure sans réglage : puissance hors de la bande utile rapportée à celle
+    # de la bande ; un bruit régulier, même sans aucun signal, reste sous 3 dB.
+    PREFILTER = True
+    PRE_ON_DB, PRE_OFF_DB = 8.0, 4.0
     PREFILTER_BAND_HZ = (1250.0, 2550.0)
     PREFILTER_ORDER = 4
 
@@ -98,6 +104,20 @@ class WefaxStreamDemodulator:
         self._sos_pre = sp_signal.butter(
             self.PREFILTER_ORDER, [lo, min(hi, 0.45 * fs)], btype="band", fs=fs, output="sos"
         )
+
+    def _neighbour_tick(self, x, center):
+        """Une station voisine déborde-t-elle ? Décision ligne par ligne, lissée sur quelques secondes, avec hystérésis."""
+        p = np.abs(np.fft.rfft(x)) ** 2
+        f = np.fft.rfftfreq(len(x), 1.0 / self.fs)
+        useful = float(p[(f >= 1350.0) & (f <= 2450.0)].sum()) + 1e-20
+        beside = float(p[((f >= 300.0) & (f < 1150.0)) | ((f > 2650.0) & (f <= 3400.0))].sum())
+        db = 10.0 * np.log10(beside / useful + 1e-6)
+        self.neighbour_db = db if self.neighbour_db is None else 0.8 * self.neighbour_db + 0.2 * db
+        if not self.pre_on and self.neighbour_db >= self.PRE_ON_DB and abs(center - 1900.0) <= 100.0:
+            self.pre_on = True
+            self.zi_pre = np.zeros((self._sos_pre.shape[0], 2))
+        elif self.pre_on and self.neighbour_db < self.PRE_OFF_DB:
+            self.pre_on = False
 
     def _set_bandwidth(self, index):
         self.bw_index = int(index)
@@ -165,6 +185,7 @@ class WefaxStreamDemodulator:
         self.zi_den = np.zeros(len(self.h_vid) - 1)
         self.zi_mask = np.zeros(len(self.h_bb) - 1)
         self.zi_noise = None
+        self.pre_on, self.neighbour_db = False, None
         self.zi_pre = np.zeros((self._sos_pre.shape[0], 2))
         self.prev_z = None
         self.snr_env_db = None
@@ -336,8 +357,12 @@ class WefaxStreamDemodulator:
                 blank = np.convolve(hit.astype(np.float64), np.ones(2 * self.guard + 1), mode="same") > 0
                 x = np.where(blank, 0.0, x)
 
-        # 1 bis. filtre passe-bande optionnel (après le suppresseur d'impulsions, voir PREFILTER)
+        # 1 bis. filtre passe-bande contre une station voisine (après le suppresseur d'impulsions, voir PREFILTER)
         if self.PREFILTER:
+            self._neighbour_tick(x, center)
+        else:
+            self.pre_on = False
+        if self.pre_on:
             x, self.zi_pre = sp_signal.sosfilt(self._sos_pre, x, zi=self.zi_pre)
 
         # 2. bande de base

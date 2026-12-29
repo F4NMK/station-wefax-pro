@@ -479,7 +479,7 @@ class OptionChips(QWidget):
         tips = {
             "auto_rf": "Préampli et atténuateur réglés tout seuls (essais mesurés, surcharge)",
             "auto_gain": "Gain RF réglé tout seul, jamais au-dessus de votre réglage",
-            "anti_qrm": "Filtre 1250–2550 Hz contre une station voisine et les parasites d'appareils",
+            "anti_qrm": "Automatique : filtre engagé seulement si une station voisine déborde sur la carte. Il ne peut rien contre un bruit",
             "sharpness": "Netteté de la réception : AUTO → DÉTAIL → ROBUSTE",
         }
         for i, key in enumerate(("auto_rf", "auto_gain", "anti_qrm", "sharpness")):

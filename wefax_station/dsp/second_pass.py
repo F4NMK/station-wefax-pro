@@ -419,6 +419,25 @@ def find_qrm(audio, fs, shift):
     return found, [level[e - n : e] for n, e in zip(sizes, ends)]
 
 
+def chart_snr_db(audio, fs, shift, center=1900.0, afc_hz=0.0, lines=200):
+    """2.50.0 — S/N de la carte (dans 3 kHz), estimé par le démodulateur sur des passages répartis du début à la fin."""
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+
+    size = 20
+    starts = np.unique(np.linspace(0, max(0, len(audio) - size), max(1, lines // size)).astype(int))
+    out = []
+    for s in starts:
+        dem = WefaxStreamDemodulator(int(round(fs)))
+        dem.afc_hz = float(afc_hz)
+        for a in audio[s : s + size]:
+            a = np.asarray(a)
+            dem.process_line(a / 32768.0 if a.dtype == np.int16 else a.astype(np.float64), center=center, shift=shift,
+                             line_width=1809)
+        if dem.snr_env_db is not None:
+            out.append(float(dem.snr_env_db))
+    return float(np.median(out)) if out else 0.0
+
+
 def separate_echoes(raw, audio, fs, shift, cancel=None):
     """2.43.0 — (lignes audio à un seul trajet, mesure de l'écho) si un écho net est présent, sinon None (dsp/multipath.py)."""
     from wefax_station.dsp import multipath
@@ -457,6 +476,10 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
     if res is None:
         qrm, noise = find_qrm(audio, fs, shift)
         if noise is not None and two_tone_120(raw, audio, fs):  # 2.44.0 — instants bruités du secteur : peu crus, puis remplis
+            from wefax_station.dsp.mains_noise import dosed
+
+            qrm["sn_carte_db"] = round(chart_snr_db(audio, fs, shift, afc_hz=afc_hz), 1)
+            noise = [dosed(n, qrm["sn_carte_db"]) for n in noise]
             res = redecode(audio, fs, shift, afc_hz=afc_hz, qrn_blanker=qrn_blanker, conditioner=conditioner,
                            sharpness=sharpness, pause_s=pause_s, cancel=cancel, min_clicks_pct=float("inf"), noise=noise)
         else:

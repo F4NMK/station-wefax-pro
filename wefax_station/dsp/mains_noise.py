@@ -164,6 +164,18 @@ def relative_noise(info):
     return out
 
 
+DOSE_DB = 8.0  # S/N où la méfiance n'est plus qu'à moitié
+
+
+def dosed(noise, snr_db):
+    """2.50.0 — bruit relatif ramené à ce qu'il pèse vraiment sur l'image. Quand le signal domine largement, même une bouffée
+    ne gêne plus : s'en méfier faisait perdre des points sûrs, donc des détails. Règle sans seuil, la même pour tout poste.
+    Bruit réel de F4NMK ajouté à des cartes connues : à 15 dB de S/N, 95,2 → 97,8 (97,9 sans correction) ; à −1 dB, 78,9 au lieu
+    de 80,0 (71,2 sans correction)."""
+    share = 1.0 / (1.0 + 10.0 ** ((float(snr_db) - DOSE_DB) / 10.0))
+    return (1.0 + (np.asarray(noise, np.float32) - 1.0) * share).astype(np.float32)
+
+
 def fill(rows, conf, strength=4.0, edge=0.15, rounds=120, cancel=None):
     """Image la plus simple qui respecte les points sûrs : moindres carrés pondérés par la confiance, plus la longueur des
     contours (variation totale, méthode primale-duale de Chambolle et Pock). Les points sûrs bougent à peine."""

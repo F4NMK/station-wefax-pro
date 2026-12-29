@@ -529,12 +529,12 @@ class SettingsTabsMixin:
                 activeforeground="#ffffff",
             ).pack(side="left", padx=4)
 
-        # 2.14.1 — filtre passe-bande anti-brouilleur (désactivé par défaut ; voir dsp/wefax_demod.py)
+        # 2.14.1 — filtre passe-bande anti-brouilleur (automatique ; voir dsp/wefax_demod.py)
         self.btn_wefax_bandpass = SwitchCheckButton(
             f_rest,
-            text="Filtre anti-brouilleur 1250–2550 Hz (station voisine, parasites d'appareils : VMC, moteur)",
+            text="Anti-QRM automatique (filtre seulement si une station voisine déborde sur la carte)",
             command=self._toggle_wefax_bandpass,
-            initial=bool(getattr(self, "wefax_bandpass_active", False)),
+            initial=bool(getattr(self, "wefax_bandpass_active", True)),
         )
         self.btn_wefax_bandpass.pack(fill="x", pady=1)
 

@@ -479,7 +479,7 @@ class SettingsDialog(QDialog):
         row.addStretch(1)
         v.addLayout(row)
         self.b_bp = toggle(
-            "Filtre anti-brouilleur 1250–2550 Hz (station voisine, parasites : VMC, moteur)",
+            "Anti-QRM automatique (filtre seulement si une station voisine déborde sur la carte)",
             getattr(s, "wefax_bandpass_active", False), lambda: (s._toggle_wefax_bandpass(), self._save()),
         )
         v.addWidget(self.b_bp)

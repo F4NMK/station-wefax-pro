@@ -229,7 +229,7 @@ class OperatorProfileMixin:
             if hasattr(self, "winlink_copy_var"):
                 self.winlink_copy_var.set(str(cfg.get("winlink_copy", "OFF")))
                 self._apply_winlink_copy(save=False)
-            self.wefax_bandpass_active = bool(cfg.get("wefax_bandpass", False))
+            self.wefax_bandpass_active = bool(cfg.get("anti_qrm_auto", True))
             self._apply_wefax_bandpass(save=False)
             if hasattr(self, "adrasec_var"):
                 # profil créé avant la 2.8.5 (clé absente) : comportement ADRASEC conservé
@@ -365,7 +365,7 @@ class OperatorProfileMixin:
                 "sharpness": str(self.sharpness_var.get()) if hasattr(self, "sharpness_var") else "AUTO",
                 "chart_agc": str(self.chart_agc_var.get()) if hasattr(self, "chart_agc_var") else "MID",
                 "winlink_copy": str(self.winlink_copy_var.get()) if hasattr(self, "winlink_copy_var") else "OFF",
-                "wefax_bandpass": bool(getattr(self, "wefax_bandpass_active", False)),
+                "anti_qrm_auto": bool(getattr(self, "wefax_bandpass_active", False)),
                 "adrasec_member": bool(self.adrasec_var.get()) if hasattr(self, "adrasec_var") else False,
                 "face_logo": str(getattr(self, "face_logo_mode", "auto")),
                 "radio_hf": {
