@@ -67,7 +67,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY de la DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version {{version}}, décembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version {{version}}, décembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -85,13 +85,13 @@
 <h2 id="fr-presentation">1. Ce que fait le logiciel</h2>
 <p>Station WEFAX PRO écoute des émetteurs météo en ondes courtes et transforme ce qu'il entend en documents datés et archivés :</p>
 <ul>
-  <li><b>cartes WEFAX</b> (fac-similé radio) de la DWD (Pinneberg, Allemagne), de Northwood (Royaume-Uni) et d'Athènes : analyses de surface, prévisions, vagues ;</li>
-  <li><b>bulletins RTTY de la DWD</b> : avis de coup de vent, bulletins Méditerranée et Atlantique, observations codées SYNOP / SHIP ;</li>
+  <li><b>cartes WEFAX</b> (fac-similé radio) du DWD (Pinneberg, Allemagne), de Northwood (Royaume-Uni) et d'Athènes : analyses de surface, prévisions, vagues ;</li>
+  <li><b>bulletins RTTY du DWD</b> : avis de coup de vent, bulletins Méditerranée et Atlantique, observations codées SYNOP / SHIP ;</li>
   <li><b>messages NAVTEX</b> (518 et 490 kHz) de La Maddalena, Cabo la Nao et La Garde ;</li>
   <li>en option, un <b>GRIB</b> (modèle GFS) reçu par Winlink.</li>
 </ul>
-<p>Un automatisme suit les programmes officiels des émetteurs : il se place sur la bonne fréquence avant chaque carte, part vers un bulletin texte entre deux cartes et revient, sans jamais couper une carte en cours. Tout fonctionne sans Internet ; Internet ne sert qu'à mettre à jour les programmes et à afficher les cartes du site de la DWD.</p>
-<figure><img src="{{img:main}}" alt="Fenêtre principale"><figcaption>Fenêtre principale : afficheur du poste, télémétrie, étapes de réception, carte. Ici en consultation d'une carte DWD reçue le 19/11/2026 (données de démonstration pour le bulletin).</figcaption></figure>
+<p>Un automatisme suit les programmes officiels des émetteurs : il se place sur la bonne fréquence avant chaque carte, part vers un bulletin texte entre deux cartes et revient, sans jamais couper une carte en cours. Tout fonctionne sans Internet ; Internet ne sert qu'à mettre à jour les programmes et à afficher les cartes du site du DWD.</p>
+<figure><img src="{{img:main}}" alt="Fenêtre principale"><figcaption>Fenêtre principale : bandeau du poste, carte, panneau de droite, journal et téléscripteur. Ici, consultation d'une carte du DWD reçue à la station F4NMK le 30/12/2026 (capture sans poste branché).</figcaption></figure>
 <figure>{{svg:chain_fr}}<figcaption>Chaîne de réception, de l'antenne au bulletin.</figcaption></figure>
 
 <h2 id="fr-avertissements">2. Avertissements et limites</h2>
@@ -111,20 +111,18 @@
 
 <h2 id="fr-installation">3. Installation et premier démarrage</h2>
 <ol class="steps">
-  <li><b>Python 3.13 (64 bits)</b> pour Windows, puis dans une invite de commandes :<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Décompresser</b> le ZIP, par exemple dans <code>D:\Downloads\station_wefax_pro_{{version}}</code>.</li>
-  <li><b>Lancer</b> avec <code>lancer_station_wefax_{{version}}.bat</code> (double-clic). Si Python 3.13 n'est pas à l'emplacement prévu, corrigez le chemin dans le fichier .bat. Évitez le double-clic sur le .py : Windows peut l'ouvrir avec une autre version de Python.</li>
-  <li><b>Poste allumé et relié</b>, cliquez sur <b>Démarrer en auto</b> : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
-  <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, secteur, profil ADRASEC éventuel.</li>
+  <li><b>Python 3.13 ou 3.12 (64 bits)</b>, avec « Add Python to PATH » coché, et <b>Git</b> (<code>winget install --id Git.Git -e --source winget</code>, ou GitHub Desktop).</li>
+  <li><b>Copier le logiciel</b> : <code>git clone https://github.com/F4NMK/station-wefax-pro.git</code>, puis dans le dossier créé : <code>py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt</code>.</li>
+  <li><b>Lancer</b> : double-clic sur <code>Lancer_Station_WEFAX_PRO.bat</code>, qui trouve seul le bon Python. Sans Python sur le PC : la version compilée se décompresse et <code>StationWEFAXPro.exe</code> se lance directement, mais elle n'a pas la mise à jour intégrée.</li>
+  <li><b>Poste allumé et relié</b>, choisissez <b>Réception › Démarrer en auto</b> (<kbd>Ctrl+K</kbd>) : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
+  <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, profil ADRASEC éventuel. <b>Réglages › Plan de réception</b> : votre position.</li>
 </ol>
 <div class="box ok"><h4>Vos données suivent les mises à jour</h4>
-<p>Depuis la 2.10.0, les données sont rangées dans un dossier <b>commun à toutes les versions</b>, à côté d'elles : <code>D:\Downloads\StationWEFAXPro</code> si les versions sont dans <code>D:\Downloads</code>. Au premier démarrage, la configuration, les profils et les réceptions d'hier et d'aujourd'hui de la version précédente y sont <i>copiés</i> (rien n'est effacé). Supprimer un ancien dossier de version ne supprime plus vos archives.</p>
+<p>Vos données sont dans un dossier séparé, <code>StationWEFAXPro</code>, à côté du programme : une mise à jour n'y touche pas. <b>Mettre à jour</b> : menu <i>Aide › Mettre à jour le logiciel</i>, à la main ou automatiquement ; la station attend la fin de la carte ou du bulletin, puis redémarre seule.</p>
 <p>Depuis la 2.11.0, chaque jour compte cinq dossiers : <code>cartes</code> (la carte et sa fiche ; <code>partielles</code> et <code>details</code> pour les cartes incomplètes et les images techniques), <code>bulletins</code> (texte original et traduction côte à côte), <code>mes_bulletins</code>, <code>journaux</code>, <code>audio</code>.</p>
 <p><b>Bouton « Stations »</b> (écran principal) : si le scan automatique se trompe, choisissez vous-même la station ; le choix est gardé jusqu'à la fin de la carte suivante (bouton orange), « Rendre la main à l'automatique » reprend le fonctionnement normal.</p></div>
 
-<div class="box"><h4>Interface Qt (seule interface maintenue depuis la 2.30.0)</h4>
-<p>Une deuxième interface, en Qt, utilise <b>le même moteur</b>, les mêmes réglages et les mêmes archives. Depuis la 2.17.0 elle a les mêmes menus (Réception, Cartes, Bulletins, Winlink, Réglages, Aide) et les mêmes fenêtres : réglages, stations et choix de fréquence, historique, téléscripteur et bulletins reçus, Météo &amp; bulletin, rapport en un clic, sources officielles, assistant Winlink, aide, diagnostics. Depuis la 2.30.0 c'est la seule interface maintenue. Les outils de pointage à la souris sur la carte (marge à la main, repère, case, repérage géographique de la carte) n'existent que dans l'interface Tkinter historique, ouverte par <code>--tk</code> ; pour la zone d'analyse, le secteur délimité (section 8) remplace la case. Installation une seule fois : <code>py -3.13 -m pip install PySide6</code>, puis lancement : <code>py -3.13 station_wefax_pro_qt.py</code>. <b>Ne lancez pas les deux versions en même temps</b> : elles se disputeraient le poste et l'entrée audio.</p></div>
-<div class="box"><h4>Écran Qt : panneaux, zoom, commandes rapides (2.18 – 2.19)</h4>
+<div class="box"><h4>L'écran : panneaux, zoom, commandes rapides</h4>
 <ul>
 <li><b>Bandeau du poste</b> : fréquence, station, réglages lus sur le poste, programme en cours (▶) et à venir, heure UTC, S-mètre, fiabilité ; au-dessus de l'heure, votre indicatif et votre locator s'ils sont saisis (2.21.1).</li>
 <li><b>Carte</b> : molette = zoom autour du pointeur, glisser = déplacer, double-clic = carte entière (aussi Ctrl + / Ctrl − / Ctrl 0, et 🔍− 🔍+ ⤢ à droite de la barre de boutons).</li>
@@ -134,7 +132,7 @@
 <li><b>Bulletin météo</b> (bouton 🌦 de la barre, 2.21.0) : premier onglet <i>L’essentiel</i> (2.51.0), dix lignes au plus : un seul niveau pour les 24 heures à venir, à terre, en mer, le moment le plus fort, les jours suivants, les avis, une seule confiance. <i>Tout le détail</i> ajoute les fiches par zone, les cartes et la qualité de réception. Onglet <i>Texte à envoyer</i> (enregistrer, copier, envoyer par Winlink), réceptions à cocher, statistiques.</li>
 <li><b>Les 12 prochaines heures</b> (2.22.0, deuxième onglet du Bulletin météo) : vent, rafales, mer et phénomènes chez vous à maintenant, +3, +6, +9 et +12 h, lus dans les prévisions par points du DWD reçues en RTTY (interpolation entre échéances et entre points voisins), corrigés par votre observation et la tendance du baromètre. Fiabilité <b>estimée</b> puis <b>mesurée</b> : chaque prévision est gardée et comparée ensuite à votre observation, à un SYNOP ou navire proche, à défaut à un bulletin plus récent. <b>Message de secours</b> de six lignes, à lire en phonie ou à envoyer par Winlink. Valeurs en mer, pas un avis officiel.</li>
 <li><b>⏺ WAV auto</b> (commandes STATION / SHACK) : enregistre le son de chaque carte en WAV (environ 60 Mo par carte) pour la rejouer ou la re-décoder plus tard. Il n'améliore pas l'image ; désactivé par défaut pour ménager le disque.</li>
-<li><b>Interface</b> (2.30.0) : l'interface Qt est la seule maintenue ; <code>--tk</code> ouvre encore l'interface Tkinter historique, en secours. PySide6 est nécessaire (<code>requirements-qt.txt</code>, inclus dans la version .exe).</li>
+<li><b>Ancienne interface</b> : <code>--tk</code> ouvre encore l'interface Tkinter historique, en secours. Elle n'évolue plus. Ne lancez pas les deux en même temps : elles se disputeraient le poste.</li>
 <li><b>Raccourcis et thème</b> (2.23.0) : <kbd>Ctrl+K</kbd> connexion et meilleure fréquence, <kbd>Ctrl+R</kbd> réception des cartes marche / arrêt, <kbd>Ctrl+B</kbd> bulletin météo, <kbd>Ctrl+L</kbd> dernière carte. Le bouton <i>Réception</i> est l'action principale (bleu, vert quand la réception tourne). Tant que la position n'est pas saisie, la pastille ambre « 📍 Position non renseignée » de la barre d'état ouvre directement le bon onglet des réglages ; ensuite, un clic sur la ligne du vent prévu ouvre le bulletin météo.</li>
 <li><b>RTTY et NAVTEX : accord retrouvé seul</b> (2.23.0) : une erreur d'accord jusqu'à ±250 Hz (fréquence de liste approximative, poste mal étalonné) est corrigée automatiquement avant le début du texte ; auparavant, 45 Hz d'écart suffisaient à perdre tout un bulletin RTTY.</li>
 <li><b>Seconde lecture</b> (2.52.0) : quand on ouvre un bulletin archivé, une seconde lecture suit l'original. Minuscule : lettre retrouvée par le contexte ; ¤ : signe illisible. Elle sert à lire, la synthèse météo ne l'utilise pas. Un tableau rediffusé comble les trous de la réception précédente ; l'origine est écrite dans les sources du bulletin.</li>
@@ -145,7 +143,7 @@
 <div class="box"><h4>Affichage condensé (Affichage › Affichage condensé, F7)</h4><p>Écran allégé, dans les deux présentations ; tout reste dans les menus. Barre d’outils réduite à Réception, « Cartes » (historique, dernière carte, dossier) et Bulletin météo. Journal sans les lignes techniques, qui restent dans le CSV. Téléscripteur affiché seulement pendant un bulletin texte (et 5 min après). Une seule ligne de qualité, celle du mode en cours ; P.AMP et ATT grisés quand l’automatisme les règle. En présentation radioamateur sur grand écran : spectre, chute d’eau et mesures dans l’afficheur du haut ; puces P.AMP, FIL et ATT cliquables.</p></div>
 <div class="box"><h4>Présentation « Radioamateur » (Affichage › Présentation)</h4>
 <p>La fenêtre prend l'aspect de la façade d'un transceiver : afficheur ambré à segments avec la QRG en MHz (<code>3.855.00</code>), annonciateurs du poste (mode, filtre, AGC, P.AMP, ATT, CAT), voyants RX / TX — <b>TX reste toujours éteint</b>, le logiciel n'émet jamais —, S-mètre à barreaux S1…S9 +20 +40 +60, bande, QTH (locator), heure en Z, indicatif (« SWL » s'il n'est pas renseigné), logo de l'opérateur ou de son ADRASEC (fichier chargé dans Réglages › Opérateur), et une chute d'eau (waterfall) du spectre audio, dans l'afficheur sur un grand écran. Le vocabulaire suit le trafic : QRG, QRV, copie, TRX, SHACK. La présentation Standard reste celle par défaut ; le fonctionnement est identique.</p></div>
-<figure><img src="{{img:qt_radioamateur}}" alt="Présentation radioamateur"><figcaption>Version Qt, présentation « Radioamateur » : façade de transceiver, carte DWD reçue, panneau de droite (données de démonstration, sans poste branché).</figcaption></figure>
+<figure><img src="{{img:qt_radioamateur}}" alt="Présentation radioamateur"><figcaption>Présentation « Radioamateur » : façade de transceiver, même carte (capture sans poste branché).</figcaption></figure>
 
 <h2 id="fr-icom">4. Raccorder un Icom (IC-705, IC-7300, IC-7610, IC-9700…)</h2>
 <figure>{{svg:icom_fr}}<figcaption>Un seul câble USB transporte la commande CI-V et l'audio de réception.</figcaption></figure>
@@ -154,7 +152,7 @@
   <li>Installez le pilote USB Icom ; Windows crée « IC-705 Serial Port A (CI-V) » (port COM) et une carte son « USB Audio CODEC ».</li>
   <li>Sur le poste : <code>SET › Connectors › USB AF/IF Output</code> : <b>Output Select = AF</b>, <b>AF Output Level ≈ 50 %</b> (valeur d'usine), <b>AF SQL = OFF (Open)</b>.</li>
   <li><code>SET › Connectors › CI-V</code> : <b>CI-V Address = A4</b> (valeur d'usine), <b>CI-V USB Echo Back = OFF</b>.</li>
-  <li>Le logiciel trouve seul le port et la vitesse (19 200 bauds par exemple) et applique le profil de réception : <b>USB-D, FIL1, AGC FAST, NR et notch coupés</b>, fréquence de cadran décalée de −1,9 kHz.</li>
+  <li>Le logiciel trouve seul le port et la vitesse (19 200 bauds par exemple) et applique le profil de réception : <b>USB-D, FIL1, AGC MID pour les cartes et FAST pour les bulletins, NR et notch coupés</b>, fréquence de cadran décalée de −1,9 kHz.</li>
   <li>Entrée audio dans le logiciel : « Microphone (USB Audio CODEC) », 44 100 Hz.</li>
 </ol>
 <h3>IC-7300 <span class="tag sim">simulateur seulement</span></h3>
@@ -174,7 +172,7 @@
 <tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Câble CAT série + interface audio</td><td>Idem ; le nom exact du menu DATA dépend du modèle. <b>CAT RTS = DISABLE</b> si le poste ne répond pas. FT-450 : WIDTH à régler à la main au plus large.</td></tr>
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>Câble CAT (protocole à trames de 5 octets) + interface audio externe (le poste n'a pas de carte son)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
-<p>Le logiciel envoie seulement : fréquence, mode DATA-USB, AGC FAST, réducteur de bruit et notch coupés, préampli / atténuateur, lecture du S-mètre et de l'identifiant du poste. Depuis la 2.21.2, c'est une <b>liste blanche</b> : toute autre commande (émission, VOX, break-in, accord d'antenne, écriture de menu, écriture d'EEPROM sur FT-817) est refusée avant d'atteindre le poste.</p>
+<p>Le logiciel envoie seulement : fréquence, mode DATA-USB, AGC, réducteur de bruit et notch coupés, préampli / atténuateur, lecture du S-mètre et de l'identifiant du poste. Depuis la 2.21.2, c'est une <b>liste blanche</b> : toute autre commande (émission, VOX, break-in, accord d'antenne, écriture de menu, écriture d'EEPROM sur FT-817) est refusée avant d'atteindre le poste.</p>
 <p><b>Accordeur d'antenne (2.48.0, Icom)</b> : à chaque connexion, un accordeur en marche est mis à l'arrêt (BYPASS) pour la réception. <b>Remettez-le en service avant d'émettre</b> : appui bref sur TUNER. <i>Réglages › Radio</i> pour couper cette option. Un accordeur éteint ou non commandé par le poste se met en BYPASS à la main.</p>
 <p><b>Carte déjà bien reçue (2.48.0)</b> : sa rediffusion laisse la place à un bulletin ou à une carte de Northwood, si elle a été reçue complète avec une lisibilité d'au moins 85 sur 100. Une carte abîmée ou incomplète est toujours reprise, puis fusionnée.</p>
 <p><b>Carte redécodée après coup (2.52.0)</b> : une à quelques minutes après la fin d'une carte en noir et blanc, une version plus nette remplace celle de l'écran (fichier <i>_2e_passe</i> ; l'originale reste dans l'historique). Le calcul suit la phase de l'onde et s'aide des lignes voisines. Le gain est surtout visible sur les cartes faibles. Un chiffre qui reste douteux sur l'image se vérifie sur l'original. Si la même carte est rediffusée, les deux réceptions sont additionnées, même au niveau du bruit.</p>
@@ -187,16 +185,16 @@
 
 <h2 id="fr-usage">6. Les fonctions, par ordre d'importance</h2>
 <h3><span class="rank">1</span>Démarrer en auto</h3>
-<p>Bouton vert en haut à gauche (ou menu <i>Réception</i>). Il connecte le poste et l'audio, applique le profil de réception, cherche la meilleure fréquence des cartes puis laisse l'automatisme suivre le programme. <b>C'est le seul geste indispensable.</b> Mode <i>Hybride</i> recommandé (cartes + bulletins planifiés) ; <i>Réception › Mode de réception</i> propose aussi « cartes seulement », « bulletins seulement » ou « manuel ».</p>
+<p>Menu <i>Réception › Démarrer en auto</i> (<kbd>Ctrl+K</kbd>). Cette commande connecte le poste et l'audio, applique le profil de réception, cherche la meilleure fréquence des cartes puis laisse l'automatisme suivre le programme. <b>C'est le seul geste indispensable.</b> Mode <i>Hybride</i> recommandé (cartes + bulletins planifiés) ; <i>Réception › Mode de réception</i> propose aussi « cartes seulement », « bulletins seulement » ou « manuel ».</p>
 <h3><span class="rank">2</span>Lire l'écran principal</h3>
 <figure><img src="{{img:vfo}}" alt="Afficheur du poste"><figcaption>Afficheur du poste : service et cadence, fréquence publiée de la station, indicatif, réglages du poste, <b>horloge UTC</b> (bleu pâle), S-mètre, fiabilité du signal. Les programmes des émetteurs sont tous en UTC.</figcaption></figure>
-<p>Sous la fréquence, les <b>puces d'automatismes</b> (contour cyan = actif, gris = coupé) <b>se cliquent</b> pour activer ou couper l'option : <b>AUTO P.AMP/ATT</b> (préampli et atténuateur choisis par la mesure, essais vérifiés pour que le fading ne passe pas pour un gain), <b>AUTO GAIN RF</b> (Icom, jamais au-dessus de votre réglage), <b>ANTI-QRM</b> (automatique : le filtre ne s'engage que si une station voisine forte déborde sur la carte ; il ne peut rien contre un bruit), <b>NETTETÉ</b> (AUTO → DÉTAIL → ROBUSTE à chaque clic). Sur un écran étroit, les libellés s'abrègent (P.AMP/ATT, GAIN RF, QRM, NET.). Les autres réglages restent dans les menus.</p>
-<figure><img src="{{img:telemetry}}" alt="Télémétrie"><figcaption>Télémétrie (niveau RF, bande, pic, qualité WEFAX et RTTY), état de l'automatisme et <i>Ensuite</i> : les prochaines cartes et bulletins. En dessous, les 7 étapes d'une carte : flux audio, signal, START, phasage, tracé, STOP, sauvegarde.</figcaption></figure>
+<p>Dans le panneau de droite, les <b>puces d'automatismes</b> (contour cyan = actif, gris = coupé) <b>se cliquent</b> pour activer ou couper l'option : <b>AUTO P.AMP/ATT</b> (préampli et atténuateur choisis par la mesure, essais vérifiés pour que le fading ne passe pas pour un gain), <b>AUTO GAIN RF</b> (Icom, jamais au-dessus de votre réglage), <b>ANTI-QRM</b> (automatique : le filtre ne s'engage que si une station voisine forte déborde sur la carte ; il ne peut rien contre un bruit), <b>NETTETÉ</b> (AUTO → DÉTAIL → ROBUSTE à chaque clic). Sur un écran étroit, les libellés s'abrègent (P.AMP/ATT, GAIN RF, QRM, NET.). Les autres réglages restent dans les menus.</p>
+<figure><img src="{{img:telemetry}}" alt="Télémétrie"><figcaption>Panneau de droite : spectre audio, télémétrie (niveau RF, bande, pic, qualité, stabilité), automatismes et commandes rapides. L'étape de la carte en cours (attente, START, phasage, tracé, STOP) se lit dans la barre d'état.</figcaption></figure>
 <h3><span class="rank">3</span>Météo &amp; bulletin</h3>
-<p>Le bouton <b>Météo &amp; bulletin</b> porte en permanence l'aperçu du secteur à 3-6 h : couleur du niveau d'attention (vert, jaune, orange, rouge) et indice de fiabilité, recalculés toutes les 10 minutes et après chaque bulletin reçu. Survolez-le pour lire le détail ; cliquez pour ouvrir la fenêtre (section 7).</p>
+<p>La barre d'état porte en permanence l'aperçu du secteur à 3-6 h : niveau d'attention (vert, jaune, orange, rouge) et indice de fiabilité, recalculés toutes les 10 minutes et après chaque bulletin reçu. Cliquez dessus, ou sur le bouton <b>Météo</b>, pour ouvrir le bulletin (section 7).</p>
 <h3><span class="rank">4</span>Les cartes reçues</h3>
-<p><i>Cartes › Dernière carte reçue</i> et <i>Historique…</i>. Une carte consultée s'affiche sous un bandeau orange <b>« Consultation »</b> avec le bouton <b>⟲ Revenir au direct</b> ; si une carte arrive pendant ce temps, l'affichage revient seul au direct après 90 s sans action. Une carte incomplète (prise en cours de route, ou signal perdu avant la moitié) est rangée dans <code>cartes/partielles</code>. Chaque carte est archivée avec son cartouche signé et une fiche JSON (station, heure, carte du programme, qualité) ; l'image décodée et la carte de confiance vont dans <code>cartes/details</code>, une copie compacte pour Winlink dans <code>cartes/winlink</code>.</p>
-<figure><img src="{{img:carte_dwd}}" alt="Carte DWD reçue"><figcaption>Carte de pression prévue reçue de la DWD (DDK3, 7 880 kHz) le 19/11/2026, avec le cartouche du logiciel.</figcaption></figure>
+<p><i>Cartes › Dernière carte reçue</i> et <i>Historique…</i>. Une carte consultée s'affiche sous un bandeau orange <b>« Consultation »</b> avec le bouton <b>Retour au direct</b> ; si une carte arrive pendant ce temps, l'affichage revient seul au direct après 90 s sans action. Une carte incomplète (prise en cours de route, ou signal perdu avant la moitié) est rangée dans <code>cartes/partielles</code>. Chaque carte est archivée avec son cartouche signé et une fiche JSON (station, heure, carte du programme, qualité) ; l'image décodée et la carte de confiance vont dans <code>cartes/details</code>, une copie compacte pour Winlink dans <code>cartes/winlink</code>.</p>
+<figure><img src="{{img:carte_dwd}}" alt="Carte DWD reçue"><figcaption>Carte de pression prévue reçue du DWD (DDK3, 7 880 kHz) le 30/12/2026, avec le cartouche du logiciel.</figcaption></figure>
 <h3><span class="rank">5</span>Téléscripteur RTTY / NAVTEX</h3>
 <figure><img src="{{img:teleprinter}}" alt="Téléscripteur"><figcaption>Texte reçu tel quel à gauche, traduction et résumé en français à droite ; liste des bulletins archivés sur 24 h.</figcaption></figure>
 <h3><span class="rank">6</span>Opérateur et observations locales</h3>
@@ -209,7 +207,7 @@
 <figure><img src="{{img:scan}}" alt="Fréquences"><figcaption>Dernière mesure de chaque fréquence ; « Accorder sur la sélection » place le poste sur une station sans nouveau scan.</figcaption></figure>
 <p>Les scans visitent les fréquences <b>une bande après l'autre</b> (la bande du poste d'abord), WEFAX et RTTY ensemble, pour ménager les commutateurs du poste. Le choix d'une fréquence s'appuie sur <b>l'historique de vos propres cartes</b> (qualité par fréquence et par heure : <i>Réception › Qualité des cartes par fréquence et par heure</i>) : il s'adapte à votre lieu, votre antenne et la saison.</p>
 <h3><span class="rank">9</span>Programmes : sources officielles</h3>
-<p><i>Bulletins › Programmes : sources officielles</i> : télécharge les documents de la DWD et de la NOAA, les compare au programme intégré et vous laisse accepter ou refuser un changement. Sans Internet, le programme intégré reste utilisé.</p>
+<p><i>Bulletins › Programmes : sources officielles</i> : télécharge les documents du DWD et de la NOAA, les compare au programme intégré et vous laisse accepter ou refuser un changement. Sans Internet, le programme intégré reste utilisé.</p>
 <h3><span class="rank">10</span>Winlink (GRIB)</h3>
 <figure><img src="{{img:winlink}}" alt="Winlink"><figcaption>Assistant Winlink en trois étapes : choisir une passerelle, se connecter (Winlink Express et VARA, que vous réglez vous-même), revenir à la météo. Un GRIB reçu de moins de 36 h entre dans le bulletin.</figcaption></figure>
 <h3><span class="rank">11</span>Enregistrement audio et rejeu</h3>
@@ -219,8 +217,8 @@
 <figure><img src="{{img:aide}}" alt="Aide"><figcaption>Aide intégrée (F1).</figcaption></figure>
 
 <h2 id="fr-bulletin">7. Bulletin, prévision 3-6 h et indice de fiabilité</h2>
-<figure><img src="{{img:bulletin}}" alt="Bulletin"><figcaption>Fenêtre Météo &amp; bulletin, onglet Bulletin : situation actuelle, prévision de 3 à 6 h et indice de fiabilité détaillé (données de démonstration).</figcaption></figure>
-<p>La fenêtre a trois onglets : <b>Réceptions 24 h</b> (cartes et bulletins archivés, à inclure ou exclure), <b>Bulletin</b> (texte compilé, modifiable, à copier ou enregistrer ; bouton <i>Rapport</i> en un clic) et <b>Statistiques</b>. Le bloc <b>« Situation actuelle et prévision à 3-6 h »</b> sépare toujours :</p>
+<figure><img src="{{img:bulletin}}" alt="Bulletin"><figcaption>Bulletin météo, onglet « L'essentiel », pour une position prise en exemple en Manche : bulletins réellement reçus le 30/12/2026.</figcaption></figure>
+<p>La fenêtre a six onglets : <b>L'essentiel</b>, <b>Les 12 prochaines heures</b>, <b>Chez vous (IA)</b>, <b>Texte à envoyer</b> (modifiable, à copier, enregistrer ou envoyer par Winlink), <b>Réceptions (24 h)</b> (à inclure ou exclure) et <b>Statistiques</b>. Le bloc <b>« Situation actuelle et prévision à 3-6 h »</b> sépare toujours :</p>
 <ul>
   <li><b>les faits</b> : observations SYNOP / SHIP reçues près du secteur (avec leur âge), votre observation, la prévision officielle en vigueur, la dernière carte d'analyse ;</li>
   <li><b>la prévision reçue</b> pour la période (bulletin texte, modèle GRIB) et les avis de coup de vent ;</li>
@@ -235,6 +233,7 @@
 <tr><td>hausse rapide après une dépression</td><td>vent fort et grains possibles sur l'arrière</td></tr>
 </table>
 <h3>Le temps chez vous : questions et prévision locale par IA (2.38.0)</h3>
+<figure><img src="{{img:chez_vous}}" alt="Chez vous (IA)"><figcaption>Onglet « Chez vous (IA) » : questions à gauche, prévision et chances de succès à droite.</figcaption></figure>
 <p>Onglet <b>« Chez vous (IA) »</b> du bulletin météo. Une petite intelligence artificielle contenue dans le logiciel prévoit le temps <b>à terre</b> autour de votre position, de maintenant à +12 h : pluie, vent, température, ciel, et risques de rafales (60 km/h), d'orage, de brouillard et de fortes pluies. Elle fonctionne sans Internet, en quelques millisecondes.</p>
 <ul>
   <li><b>Données reçues</b> : observations SYNOP / SHIP des bulletins RTTY (pression et pente du champ de pression), GRIB Winlink, station météo reliée. La prévision officielle du DWD la plus proche est rappelée à côté du calcul ; en mer, c'est elle qui compte.</li>
@@ -321,7 +320,7 @@
   <li>optionally, a <b>GRIB</b> file (GFS model) received through Winlink.</li>
 </ul>
 <p>An automatic scheduler follows the transmitters' official schedules: it tunes to the right frequency before each chart, goes to a text bulletin between charts and comes back, and never cuts a chart in progress. Everything works without Internet; Internet is only used to update the schedules and to display the charts published on the DWD web site.</p>
-<figure><img src="{{img:main}}" alt="Main window"><figcaption>Main window: radio display, telemetry, reception steps, chart — here viewing a DWD chart received on 19 Nov 2026 (demonstration data for the bulletin).</figcaption></figure>
+<figure><img src="{{img:main}}" alt="Main window"><figcaption>Main window: radio header, chart, right panel, log and teleprinter — here viewing a DWD chart received at station F4NMK on 30 Dec 2026 (screenshot without a radio connected).</figcaption></figure>
 <figure>{{svg:chain_en}}<figcaption>Reception chain, from the antenna to the bulletin.</figcaption></figure>
 
 <h2 id="en-warnings">2. Warnings and limitations</h2>
@@ -341,26 +340,24 @@
 
 <h2 id="en-installation">3. Installation and first start</h2>
 <ol class="steps">
-  <li><b>Python 3.13 (64-bit)</b> for Windows, then in a command prompt:<br><code>py -3.13 -m pip install numpy scipy opencv-python pillow pyserial sounddevice</code></li>
-  <li><b>Unzip</b> the archive, e.g. into <code>D:\Downloads\station_wefax_pro_{{version}}</code>.</li>
-  <li><b>Start</b> with <code>lancer_station_wefax_{{version}}.bat</code> (double-click). If Python 3.13 is installed elsewhere, fix the path inside the .bat file. Avoid double-clicking the .py file: Windows may open it with another Python version.</li>
-  <li>With the <b>radio on and connected</b>, click <b>Démarrer en auto</b> (auto start): CAT link, audio input, reception settings, best-frequency search.</li>
-  <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, area, ADRASEC profile if relevant.</li>
+  <li><b>Python 3.13 or 3.12 (64-bit)</b>, with “Add Python to PATH” ticked, and <b>Git</b> (<code>winget install --id Git.Git -e --source winget</code>, or GitHub Desktop).</li>
+  <li><b>Get the software</b>: <code>git clone https://github.com/F4NMK/station-wefax-pro.git</code>, then in the new folder: <code>py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt</code>.</li>
+  <li><b>Start</b>: double-click <code>Lancer_Station_WEFAX_PRO.bat</code>, which finds the right Python by itself. Without Python on the PC: unzip the compiled version and run <code>StationWEFAXPro.exe</code>; it has no built-in update.</li>
+  <li>With the <b>radio on and connected</b>, choose <b>Réception › Démarrer en auto</b> (auto start, <kbd>Ctrl+K</kbd>): CAT link, audio input, reception settings, best-frequency search.</li>
+  <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, ADRASEC profile if relevant. <b>Réglages › Plan de réception</b>: your position.</li>
 </ol>
 <div class="box ok"><h4>Your data follows updates</h4>
-<p>Since 2.10.0, data is stored in a folder <b>shared by all versions</b>, next to them: <code>D:\Downloads\StationWEFAXPro</code> when the versions are in <code>D:\Downloads</code>. On first start, the previous version's configuration, profiles and yesterday's and today's receptions are <i>copied</i> there (nothing is deleted). Deleting an old version folder no longer deletes your archives.</p>
+<p>Your data lives in a separate folder, <code>StationWEFAXPro</code>, next to the program: an update never touches it. <b>Updating</b>: <i>Aide › Mettre à jour le logiciel</i> menu, by hand or automatically; the station waits for the end of the chart or bulletin, then restarts by itself.</p>
 <p>Since 2.11.0 each day holds five folders: <code>cartes</code> (the chart and its record; <code>partielles</code> and <code>details</code> for incomplete charts and technical images), <code>bulletins</code> (original text and translation side by side), <code>mes_bulletins</code>, <code>journaux</code>, <code>audio</code>.</p>
 <p><b>“Stations” button</b> (main screen): when the automatic scan gets it wrong, pick the station yourself; the choice holds until the end of the next chart (orange button), “Rendre la main à l'automatique” returns to automatic operation.</p></div>
 
-<div class="box"><h4>Qt interface (the only maintained one since 2.30.0)</h4>
-<p>A second interface, built with Qt, uses <b>the same engine</b>, the same settings and the same archives. Since 2.17.0 it has the same menus (Reception, Charts, Bulletins, Winlink, Settings, Help) and the same windows: settings, stations and frequency choice, history, teleprinter and received bulletins, Weather &amp; bulletin, one-click report, official sources, Winlink assistant, help, diagnostics. Since 2.30.0 it is the only maintained interface. The mouse tools on the chart (manual margin, marker, box, georeferencing) exist only in the historical Tkinter interface, opened with <code>--tk</code>; for the analysis zone, the delimited area (section 8) replaces the box. Install once: <code>py -3.13 -m pip install PySide6</code>, then start: <code>py -3.13 station_wefax_pro_qt.py</code>. <b>Do not run both versions at the same time</b>: they would compete for the radio and the audio input.</p></div>
-<div class="box"><h4>Qt screen: panels, zoom, quick controls (2.18 – 2.19)</h4>
+<div class="box"><h4>The screen: panels, zoom, quick controls</h4>
 <ul>
 <li><b>Radio header</b>: frequency, station, settings read from the radio, current (▶) and next programme, UTC clock, S-meter, reliability.</li>
 <li><b>Chart</b>: mouse wheel = zoom around the pointer, drag = pan, double-click = whole chart (also Ctrl + / Ctrl − / Ctrl 0, and 🔍− 🔍+ ⤢ at the right of the button bar).</li>
 <li><b>Contrast</b> (IMAGE panel): a well-received chart keeps a soft, faithful rendering; lines are reinforced only when the signal is noisy (2.20.0).</li>
 <li><b>Right panel</b> (F8): spectrum, telemetry, four automation chips (AUTO P.AMP/ATT, AUTO RF GAIN, ANTI-QRM, SHARPNESS) and RADIO / IMAGE / STATION quick controls. The copy bar of the inactive mode is dimmed.</li>
-<li><b>Log and teleprinter</b>: two tabs at the bottom, full width (a 69-character RTTY line fits). The teleprinter comes to the front when a bulletin starts; status LED, transmitter, characters received, reliability; ZCZC / NNNN in amber, storm warnings in red, RYRY and CQ dimmed. Closed with their cross, they reopen from the <i>Affichage</i> (View) menu.</li>
+<li><b>Log and teleprinter</b>: side by side at the bottom, in two columns (a 69-character RTTY line fits). Drag the separator to resize; status LED, transmitter, characters received, reliability; ZCZC / NNNN in amber, storm warnings in red, RYRY and CQ dimmed. Closed with their cross, they reopen from the <i>Affichage</i> (View) menu.</li>
 <li><b>Weather bulletin</b> (🌦 button in the bar, 2.21.0): first tab <i>L’essentiel</i> (2.51.0), ten lines at most: one level for the next 24 hours, on land, at sea, the strongest moment, the following days, warnings, one confidence rating. <i>Tout le détail</i> adds zone cards, charts and reception quality. <i>Texte à envoyer</i> tab (save, copy, send via Winlink), receptions to tick, statistics.</li>
 <li><b>Shortcuts and theme</b> (2.23.0): <kbd>Ctrl+K</kbd> connect and best frequency, <kbd>Ctrl+R</kbd> chart reception on / off, <kbd>Ctrl+B</kbd> weather bulletin, <kbd>Ctrl+L</kbd> last chart. The <i>Réception</i> button is the main action (blue, green while receiving). Until the position is entered, the amber “📍 Position non renseignée” pill in the status bar opens the right settings tab; afterwards, clicking the wind outlook line opens the weather bulletin.</li>
 <li><b>RTTY and NAVTEX find their tuning</b> (2.23.0): a tuning error up to ±250 Hz (approximate list frequency, radio calibration) is corrected automatically before the text starts; previously a 45 Hz error was enough to lose a whole RTTY bulletin.</li>
@@ -371,7 +368,7 @@
 <div class="box"><h4>Condensed display (Affichage › Affichage condensé, F7)</h4><p>Lighter main screen, in both presentations; everything stays in the menus. Toolbar reduced to Reception, “Cartes” (history, last chart, folder) and weather bulletin. Log without technical lines (kept in the CSV). Teleprinter shown only during a text bulletin (and 5 min after). A single quality line, for the current mode; P.AMP and ATT greyed out while the automatic control sets them. Radio amateur presentation on a large screen: spectrum, waterfall and measurements inside the top display; P.AMP, FIL and ATT annunciators are clickable.</p></div>
 <div class="box"><h4>“Radio amateur” presentation (Affichage › Présentation)</h4>
 <p>The window looks like a transceiver front panel: amber segment display with the QRG in MHz (<code>3.855.00</code>), radio annunciators (mode, filter, AGC, P.AMP, ATT, CAT), RX / TX LEDs — <b>TX always stays dark</b>, the software never transmits —, bar S-meter S1…S9 +20 +40 +60, band, QTH (locator), time in Z, callsign (“SWL” when none is set), the operator's or their ADRASEC's logo (file loaded in Réglages › Opérateur), and an audio waterfall, inside the display on a large screen. Wording follows on-air practice: QRG, QRV, copy, TRX, SHACK. The Standard presentation stays the default; behaviour is identical.</p></div>
-<figure><img src="{{img:qt_radioamateur}}" alt="Radio amateur presentation"><figcaption>Qt version, “Radio amateur” presentation: transceiver front panel, received DWD chart, right panel (demonstration data, no radio connected).</figcaption></figure>
+<figure><img src="{{img:qt_radioamateur}}" alt="Radio amateur presentation"><figcaption>“Radio amateur” presentation: transceiver front panel, same chart (screenshot without a radio connected).</figcaption></figure>
 
 <h2 id="en-icom">4. Connecting an Icom (IC-705, IC-7300, IC-7610, IC-9700…)</h2>
 <figure>{{svg:icom_en}}<figcaption>A single USB cable carries CI-V control and receive audio.</figcaption></figure>
@@ -380,7 +377,7 @@
   <li>Install the Icom USB driver; Windows creates "IC-705 Serial Port A (CI-V)" (COM port) and a "USB Audio CODEC" sound card.</li>
   <li>On the radio: <code>SET › Connectors › USB AF/IF Output</code>: <b>Output Select = AF</b>, <b>AF Output Level ≈ 50 %</b> (factory value), <b>AF SQL = OFF (Open)</b>.</li>
   <li><code>SET › Connectors › CI-V</code>: <b>CI-V Address = A4</b> (factory value), <b>CI-V USB Echo Back = OFF</b>.</li>
-  <li>The software finds the port and speed by itself (19 200 baud for example) and applies the receive profile: <b>USB-D, FIL1, AGC FAST, NR and notch off</b>, dial offset −1.9 kHz.</li>
+  <li>The software finds the port and speed by itself (19 200 baud for example) and applies the receive profile: <b>USB-D, FIL1, AGC MID for charts and FAST for bulletins, NR and notch off</b>, dial offset −1.9 kHz.</li>
   <li>Audio input in the software: "Microphone (USB Audio CODEC)", 44 100 Hz.</li>
 </ol>
 <h3>IC-7300 <span class="tag sim">simulator only</span></h3>
@@ -400,7 +397,7 @@
 <tr><td>FT-450D, FT-950, FT-2000, FTDX3000, FTDX5000</td><td>Serial CAT cable + audio interface</td><td>Same; the exact name of the DATA menu depends on the model. <b>CAT RTS = DISABLE</b> if the radio does not answer. FT-450: set WIDTH by hand to the widest.</td></tr>
 <tr><td>FT-817 / 818, FT-857, FT-897</td><td>CAT cable (5-byte frame protocol) + external audio interface (no built-in sound card)</td><td>DIG MODE = USER-U.</td></tr>
 </table>
-<p>The software only sends: frequency, DATA-USB mode, AGC FAST, noise reduction and notch off, preamp / attenuator, S-meter and radio ID reading. Since 2.21.2 this is an <b>allow-list</b>: any other command (transmit, VOX, break-in, tuner, menu write, FT-817 EEPROM write) is refused before reaching the radio.</p>
+<p>The software only sends: frequency, DATA-USB mode, AGC, noise reduction and notch off, preamp / attenuator, S-meter and radio ID reading. Since 2.21.2 this is an <b>allow-list</b>: any other command (transmit, VOX, break-in, tuner, menu write, FT-817 EEPROM write) is refused before reaching the radio.</p>
 <p><b>Antenna tuner (2.48.0, Icom)</b>: at each connection, a tuner that is on is switched off (BYPASS) for reception. <b>Switch it back on before transmitting</b>: short press on TUNER. Turn this option off in <i>Réglages › Radio</i>. A tuner that is unpowered or not controlled by the radio must be bypassed by hand.</p>
 <p><b>Chart already well received (2.48.0)</b>: its rebroadcast gives way to a text bulletin or a Northwood chart, if it was received complete with a readability of at least 85 out of 100. A damaged or incomplete chart is always taken again, then merged.</p>
 <p><b>Chart decoded again afterwards (2.52.0)</b>: one to a few minutes after the end of a black-and-white chart, a sharper version replaces the one on screen (file <i>_2e_passe</i>; the original stays in the history). The computation follows the phase of the wave and uses the neighbouring lines. The gain shows mostly on weak charts. A digit that still looks doubtful can be checked on the original. If the same chart is broadcast again, both receptions are added together, even at noise level.</p>
@@ -413,16 +410,16 @@
 
 <h2 id="en-usage">6. Features, by order of importance</h2>
 <h3><span class="rank">1</span>Auto start (Démarrer en auto)</h3>
-<p>Green button at the top left (or the <i>Réception</i> menu). It connects the radio and audio, applies the receive profile, finds the best chart frequency and then lets the scheduler follow the programme. <b>It is the only essential action.</b> <i>Hybrid</i> mode is recommended (charts + scheduled bulletins); <i>Réception › Mode de réception</i> also offers charts only, bulletins only or manual.</p>
+<p><i>Réception › Démarrer en auto</i> menu (<kbd>Ctrl+K</kbd>). It connects the radio and audio, applies the receive profile, finds the best chart frequency and then lets the scheduler follow the programme. <b>It is the only essential action.</b> <i>Hybrid</i> mode is recommended (charts + scheduled bulletins); <i>Réception › Mode de réception</i> also offers charts only, bulletins only or manual.</p>
 <h3><span class="rank">2</span>Reading the main screen</h3>
 <figure><img src="{{img:vfo}}" alt="Radio display"><figcaption>Radio display: service and rate, published station frequency, callsign, radio settings, <b>UTC clock</b> (pale blue), S-meter, signal reliability. All transmitter schedules are in UTC.</figcaption></figure>
-<p>Below the frequency, the <b>automation chips</b> (cyan outline = on, grey = off) <b>are clickable</b> to switch the option on or off: <b>AUTO P.AMP/ATT</b> (preamp and attenuator chosen by measurement, trials verified so that fading is not mistaken for a gain), <b>AUTO GAIN RF</b> (Icom, never above your setting), <b>ANTI-QRM</b> (automatic: the filter only engages when a strong neighbouring station spills onto the chart; it can do nothing against noise), <b>NETTETÉ</b> (sharpness: AUTO → DETAIL → ROBUST on each click). On a narrow screen the labels are shortened (P.AMP/ATT, GAIN RF, QRM, NET.). Other settings stay in the menus.</p>
-<figure><img src="{{img:telemetry}}" alt="Telemetry"><figcaption>Telemetry (RF level, band, peak, WEFAX and RTTY quality), scheduler status and <i>Ensuite</i> (next): upcoming charts and bulletins. Below, the 7 steps of a chart: audio stream, signal, START, phasing, drawing, STOP, saving.</figcaption></figure>
+<p>In the right panel, the <b>automation chips</b> (cyan outline = on, grey = off) <b>are clickable</b> to switch the option on or off: <b>AUTO P.AMP/ATT</b> (preamp and attenuator chosen by measurement, trials verified so that fading is not mistaken for a gain), <b>AUTO GAIN RF</b> (Icom, never above your setting), <b>ANTI-QRM</b> (automatic: the filter only engages when a strong neighbouring station spills onto the chart; it can do nothing against noise), <b>NETTETÉ</b> (sharpness: AUTO → DETAIL → ROBUST on each click). On a narrow screen the labels are shortened (P.AMP/ATT, GAIN RF, QRM, NET.). Other settings stay in the menus.</p>
+<figure><img src="{{img:telemetry}}" alt="Telemetry"><figcaption>Right panel: audio spectrum, telemetry (RF level, band, peak, quality, stability), automation chips and quick controls. The current step of a chart (waiting, START, phasing, drawing, STOP) is shown in the status bar.</figcaption></figure>
 <h3><span class="rank">3</span>Weather &amp; bulletin (Météo &amp; bulletin)</h3>
-<p>The <b>Météo &amp; bulletin</b> button permanently shows the 3-6 h outlook for your area: colour of the attention level (green, yellow, orange, red) and reliability index, recomputed every 10 minutes and after each bulletin received. Hover it to read the details; click it to open the window (section 7).</p>
+<p>The status bar permanently shows the 3-6 h outlook for your area: attention level (green, yellow, orange, red) and reliability index, recomputed every 10 minutes and after each bulletin received. Click it, or the <b>Météo</b> button, to open the bulletin (section 7).</p>
 <h3><span class="rank">4</span>Received charts</h3>
-<p><i>Cartes › Dernière carte reçue</i> (last chart) and <i>Historique…</i> (history). A chart being viewed is shown under an orange <b>"Consultation"</b> banner with a <b>⟲ Revenir au direct</b> (back to live) button; if a chart starts meanwhile, the display returns to live after 90 s without action. An incomplete chart (picked up mid-way, or signal lost before half of it) is filed in <code>cartes/partielles</code>. Each chart is archived with its signed footer and a JSON record (station, time, programme chart, quality); the decoded image and the confidence map go to <code>cartes/details</code>, a compact copy for Winlink to <code>cartes/winlink</code>.</p>
-<figure><img src="{{img:carte_dwd}}" alt="DWD chart"><figcaption>Forecast pressure chart received from DWD (DDK3, 7 880 kHz) on 19 Nov 2026, with the software's footer.</figcaption></figure>
+<p><i>Cartes › Dernière carte reçue</i> (last chart) and <i>Historique…</i> (history). A chart being viewed is shown under an orange <b>"Consultation"</b> banner with a <b>Retour au direct</b> (back to live) button; if a chart starts meanwhile, the display returns to live after 90 s without action. An incomplete chart (picked up mid-way, or signal lost before half of it) is filed in <code>cartes/partielles</code>. Each chart is archived with its signed footer and a JSON record (station, time, programme chart, quality); the decoded image and the confidence map go to <code>cartes/details</code>, a compact copy for Winlink to <code>cartes/winlink</code>.</p>
+<figure><img src="{{img:carte_dwd}}" alt="DWD chart"><figcaption>Forecast pressure chart received from DWD (DDK3, 7 880 kHz) on 30 Dec 2026, with the software's footer.</figcaption></figure>
 <h3><span class="rank">5</span>RTTY / NAVTEX teleprinter</h3>
 <figure><img src="{{img:teleprinter}}" alt="Teleprinter"><figcaption>Raw received text on the left, French translation and summary on the right; list of bulletins archived over 24 h.</figcaption></figure>
 <h3><span class="rank">6</span>Operator and local observations</h3>
@@ -445,8 +442,8 @@
 <figure><img src="{{img:aide}}" alt="Help"><figcaption>Built-in help (F1).</figcaption></figure>
 
 <h2 id="en-bulletin">7. Bulletin, 3-6 h outlook and reliability index</h2>
-<figure><img src="{{img:bulletin}}" alt="Bulletin"><figcaption>Weather &amp; bulletin window, Bulletin tab: current situation, 3-6 h outlook and detailed reliability index (demonstration data).</figcaption></figure>
-<p>The window has three tabs: <b>Réceptions 24 h</b> (archived charts and bulletins, to include or exclude), <b>Bulletin</b> (compiled, editable text to copy or save; one-click <i>Report</i> button) and <b>Statistiques</b>. The <b>"Current situation and 3-6 h outlook"</b> block always keeps apart:</p>
+<figure><img src="{{img:bulletin}}" alt="Bulletin"><figcaption>Weather bulletin, “L'essentiel” tab, for an example position in the English Channel: bulletins actually received on 30 Dec 2026.</figcaption></figure>
+<p>The window has six tabs: <b>L'essentiel</b> (the essentials), <b>Les 12 prochaines heures</b> (next 12 hours), <b>Chez vous (IA)</b> (local AI forecast), <b>Texte à envoyer</b> (editable text to copy, save or send via Winlink), <b>Réceptions (24 h)</b> (to include or exclude) and <b>Statistiques</b>. The <b>"Current situation and 3-6 h outlook"</b> block always keeps apart:</p>
 <ul>
   <li><b>facts</b>: SYNOP / SHIP observations received near the area (with their age), your own observation, the official forecast in force, the latest analysis chart;</li>
   <li><b>the forecast received</b> for the period (text bulletin, GRIB model) and gale warnings;</li>
@@ -461,6 +458,7 @@
 <tr><td>rising quickly after a low</td><td>strong winds and squalls possible behind it</td></tr>
 </table>
 <h3>Weather at your place: questions and local AI forecast (2.38.0)</h3>
+<figure><img src="{{img:chez_vous}}" alt="Local AI forecast"><figcaption>“Chez vous (IA)” tab: questions on the left, forecast and odds of being right on the right.</figcaption></figure>
 <p><b>"Chez vous (IA)"</b> tab of the weather bulletin. A small artificial intelligence built into the software forecasts the weather <b>on land</b> around your position from now to +12 h: rain, wind, temperature, sky, and the risk of gusts (60 km/h), thunderstorms, fog and heavy rain. It needs no Internet and runs in a few milliseconds.</p>
 <ul>
   <li><b>Received data</b>: SYNOP / SHIP observations from RTTY bulletins (pressure and pressure gradient), Winlink GRIB, connected weather station. The nearest official DWD forecast is shown beside the calculation; at sea, it is the one that counts.</li>

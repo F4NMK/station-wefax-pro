@@ -45,7 +45,6 @@ from wefax_station.hybrid.window import BulletinsAndHybridWindow
 from wefax_station.storage.portable import PortableWorkspaceManager
 from wefax_station.ui.reception_banner import ReceptionStepBanner
 from wefax_station.ui.theme import UITheme
-from wefax_station.validation import check_validated
 from wefax_station.version import SOFTWARE_BRAND, SOFTWARE_TITLE, SOFTWARE_VERSION
 
 
@@ -111,9 +110,6 @@ class StationWefaxApp(
         # 2.8.5 : barre de menus unique, construite une fois tous les modules prêts (voir app/menus.py)
         self._rebuild_menubar()
         self._apply_adrasec_mode()
-        # 4. Contrôle d'intégrité des modules validés terrain (voir outils/module_guard.py)
-        for problem in check_validated():
-            self.log_event("⚠️ VALIDATION : " + problem)
         # 5. 2.16.0 — toutes les tâches périodiques (mêmes délais pour toutes les interfaces)
         self.start_station_loops()
 

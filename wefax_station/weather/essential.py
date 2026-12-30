@@ -57,7 +57,7 @@ def _step_words(s, kmh=False):
         w += f", rafales {s['gust_max']}"
     if kmh:  # pour qui ne lit pas les Beaufort
         b = BEAUFORT[min(12, s.get("gust_max") or s["bft_max"])]
-        w += f" ({b[2]} à {b[3]} km/h)"
+        w += f" ({b[2]} km/h et plus)" if b[0] == 12 else f" ({b[2]} à {b[3]} km/h)"
     return w + f", mer {_num(s['sea_m'])} m"
 
 

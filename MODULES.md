@@ -186,7 +186,6 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `ui/placement.py` | Placement des fenêtres annexes et bulles d'aide par rapport à la fenêtre principale (multi-écran, coordonnées négatives) | nouveau (2.9.0) |
 | `ui/text_fit.py` | Textes ajustés à une largeur sans couper un élément (ligne « Ensuite », nom de station) | nouveau (2.9.0) |
 | `ui/logo.py` | Logo par défaut | part06 |
-| `validation.py` | Contrôle des modules validés | nouveau |
 
 ## Index des méthodes de la fenêtre principale
 

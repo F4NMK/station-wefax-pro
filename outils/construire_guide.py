@@ -2,11 +2,15 @@
 """Construit le guide illustré autonome (un seul fichier HTML, images incluses, lisible hors ligne).
 
 Usage : python outils/construire_guide.py
-Entrées : docs/guide_source.html, docs/img/*.jpg ; sortie : docs/Guide_Station_WEFAX_PRO.html
+Entrées : docs/guide_source.html, docs/img/*.jpg.
+Sorties : docs/Guide_Station_WEFAX_PRO.html (dans le logiciel, sans Internet) ; docs/GUIDE.md et docs/GUIDE_EN.md (le même
+texte, lisible directement sur GitHub) avec les schémas docs/img/schema_*.svg. Ne pas modifier ces fichiers à la main.
 """
 import base64
 import re
 import sys
+from html import escape
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -133,6 +137,126 @@ def build(src=ROOT / "docs" / "guide_source.html", out=ROOT / "docs" / "Guide_St
     return Path(out)
 
 
+class _Markdown(HTMLParser):
+    """HTML du guide → Markdown de GitHub. Seules les balises employées dans guide_source.html sont traitées."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.buf, self.lists, self.row, self.rows, self.href = [], None, [], None, [], None
+        self.quote = False
+
+    def _emit(self, text, tight=False):
+        text = re.sub(r"[ \t]*\n[ \t]*", " ", text).strip().replace("\x00", "<br>")
+        if text:
+            self.out.append((("> " if self.quote else "") + text, tight))
+
+    def _flush(self):
+        text, self.buf = self.buf, None
+        return text or ""
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("h1", "h2", "h3", "h4", "figcaption", "td", "th", "p", "li"):
+            if tag == "li" and self.buf and self.buf.strip():
+                self._emit(self._flush(), True)
+            if tag in ("td", "th", "li") or self.buf is None:
+                self.buf = ""
+            if tag == "h2" and a.get("id"):
+                self.out.append((f'<a id="{a["id"]}"></a>', False))
+        elif tag in ("ul", "ol"):
+            self.lists.append([tag, 0])
+        elif tag == "tr":
+            self.row = []
+        elif tag == "div" and "box" in (a.get("class") or ""):
+            self.quote = True
+        elif tag == "img":
+            self.out.append((f"![{a.get('alt', '')}]({a['src']})", False))
+        elif tag == "br" and self.buf is not None:
+            self.buf += "\x00"
+        elif self.buf is not None:
+            if tag == "a":
+                self.href = a.get("href", "")
+                self.buf += "["
+            elif tag == "span" and "rank" in (a.get("class") or ""):
+                self.buf += "\x01"
+            else:
+                self.buf += {"b": "**", "i": "*", "code": "`", "kbd": "<kbd>", "span": " *("}.get(tag, "")
+
+    def handle_endtag(self, tag):
+        if tag in ("h1", "h2", "h3", "h4"):
+            text = self._flush()
+            self._emit(f"**{text}**" if tag == "h4" else "#" * int(tag[1]) + " " + text)
+        elif tag == "figcaption":
+            self._emit(f"*{self._flush().replace('*', '')}*")
+        elif tag == "p":
+            if self.row is None and not (self.lists and self.buf is None):
+                self._emit(self._flush())
+        elif tag == "li":
+            kind = self.lists[-1]
+            kind[1] += 1
+            self._emit("   " * (len(self.lists) - 1) + (f"{kind[1]}. " if kind[0] == "ol" else "- ") + self._flush().strip(), True)
+        elif tag in ("ul", "ol"):
+            self.lists.pop()
+            self.out.append(("", False))
+        elif tag in ("td", "th"):
+            self.row.append(re.sub(r"\s+", " ", self._flush()).strip().replace("|", "\\|").replace("\x00", "<br>"))
+        elif tag == "tr":
+            self.rows.append(self.row)
+            self.row = None
+        elif tag == "table":
+            head, *body = self.rows
+            lines = [head, ["---"] * len(head)] + body
+            self.out.append(("\n".join("| " + " | ".join(r) + " |" for r in lines), False))
+            self.rows = []
+        elif tag == "div":
+            self.quote = False
+            self.out.append(("", False))
+        elif self.buf is not None:
+            if tag == "a":
+                self.buf += f"]({self.href})"
+            elif tag == "span":
+                self.buf = self.buf.replace("\x01", "", 1) + ". " if "\x01" in self.buf else self.buf + ")*"
+            else:
+                self.buf += {"b": "**", "i": "*", "code": "`", "kbd": "</kbd>"}.get(tag, "")
+
+    def handle_data(self, data):
+        if self.buf is not None:
+            code = self.buf.count("`") % 2
+            self.buf += data if code else escape(data, quote=False).replace("&amp;", "&").replace("*", "\\*")
+        elif data.strip():
+            self.buf = data
+
+    def text(self):
+        text, before = "", None
+        for chunk, tight in self.out:
+            quoted = chunk.startswith("> ")
+            if before is not None:
+                gap = "\n" if tight and before[1] else ("\n>\n" if quoted and before[0] else "\n\n")
+                text += gap
+            text += chunk
+            before = (quoted, tight) if chunk else (False, False)
+        return re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+
+
+def build_markdown(src=ROOT / "docs" / "guide_source.html", out_dir=ROOT / "docs"):
+    """2.52.0 — guide lisible sur GitHub, en français et en anglais, tiré de la même source."""
+    html = Path(src).read_text(encoding="utf-8").replace("{{version}}", SOFTWARE_VERSION)
+    html = re.sub(r"\{\{img:([\w-]+)\}\}", r"img/\1.jpg", html)
+    html = re.sub(r"\{\{svg:([\w-]+)\}\}", r'<img src="img/schema_\1.svg" alt="Schéma">', html)
+    for name, svg in SVGS.items():
+        (Path(out_dir) / "img" / f"schema_{name}.svg").write_text(svg.replace("<svg ", '<svg style="background:#fff" ', 1), encoding="utf-8", newline="\n")
+    written = []
+    for lang, name, other in (("fr", "GUIDE.md", "[English version](GUIDE_EN.md)"), ("en", "GUIDE_EN.md", "[Version française](GUIDE.md)")):
+        part = re.search(rf'<section data-lang="{lang}">(.*?)</section>', html, re.S).group(1)
+        part = re.sub(r'<nav class="toc">(.*?)</nav>', lambda m: "<ul>" + re.sub(r"(<a .*?</a>)", r"<li>\1</li>", m.group(1), flags=re.S) + "</ul>", part, flags=re.S)
+        md = _Markdown()
+        md.feed(part)
+        f = Path(out_dir) / name
+        f.write_text(f"<!-- Fichier produit par outils/construire_guide.py : modifier docs/guide_source.html -->\n{other}\n\n{md.text()}", encoding="utf-8", newline="\n")
+        written.append(f)
+    return written
+
+
 if __name__ == "__main__":
-    p = build()
-    print(p, f"{p.stat().st_size // 1024} Ko")
+    for p in [build()] + build_markdown():
+        print(p, f"{p.stat().st_size // 1024} Ko")

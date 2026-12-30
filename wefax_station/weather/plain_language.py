@@ -461,7 +461,9 @@ def _point_sentences(item):
         gust_txt = ""
         if gusts:
             gm = max(gusts)
-            gust_txt = f", RAFALES jusqu'à force {gm} ({BEAUFORT[min(12, gm)][1]}, {BEAUFORT[min(12, gm)][2]}-{BEAUFORT[min(12, gm)][3]} km/h)"
+            b = BEAUFORT[min(12, gm)]
+            speed = f"{b[2]} km/h et plus" if b[0] == 12 else f"{b[2]}-{b[3]} km/h"
+            gust_txt = f", RAFALES jusqu'à force {gm} ({b[1]}, {speed})"
         lines.append(
             f"{LEVELS[g['lvl']][0]} {period[0].upper() + period[1:]} : vent {_de(', puis '.join(dirs))}, "
             f"{beaufort_words(f_lo, f_hi)}{gust_txt} ; mer {sea_words(sea)} ({str(sea).rstrip('0').rstrip('.').replace('.', ',')} m)"

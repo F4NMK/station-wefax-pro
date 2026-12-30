@@ -1,5 +1,10 @@
 # Station WEFAX PRO
 
+**📖 [Guide illustré](docs/GUIDE.md)** · **[Illustrated guide (English)](docs/GUIDE_EN.md)** ·
+[Dernière version](https://github.com/F4NMK/station-wefax-pro/releases/latest) · [Historique des versions](CHANGEMENTS.md)
+
+![Fenêtre principale](docs/img/main.jpg)
+
 Réception automatique des cartes météo **WEFAX** (DWD, Northwood, Athènes…), des bulletins **RTTY** du DWD et des
 messages **NAVTEX**, avec un poste HF Icom (CI-V : IC-705, IC-7300, IC-7610, IC-9700…) ou Yaesu (CAT). La station :
 
@@ -11,17 +16,31 @@ messages **NAVTEX**, avec un poste HF Icom (CI-V : IC-705, IC-7300, IC-7610, IC-
   synthèse par échéance (0-6 h, 6-24 h, 1-3 jours), mesures à terre (station météo, APRS, GRIB) et **message
   Winlink prêt** (texte + carte réduite pour la HF ou la VHF).
 
+Tout fonctionne **sans Internet**. Il ne sert qu'aux mises à jour et à la vérification des programmes officiels.
+
+| Depuis | Ce qui améliore les cartes et les bulletins |
+| --- | --- |
+| 2.52 | cartes en noir et blanc redécodées une à quelques minutes après leur fin (phase de l'onde et lignes voisines) ; rediffusions additionnées même au niveau du bruit ; bulletins RTTY moins abîmés par les parasites |
+| 2.51 | bulletin météo : l'essentiel en dix lignes, le détail à la demande |
+| 2.48 | une carte déjà bien reçue laisse son créneau à une autre ; accordeur mis en BYPASS à la connexion |
+| 2.46 | recherche d'un parasite du secteur en direct, un appareil débranché à la fois |
+
+**Essayé en réel** : IC-705 (station F4NMK). Les autres Icom et les Yaesu sont programmés d'après les manuels et vérifiés
+au simulateur : un essai de 40 secondes (Réglages › Diagnostics et fichiers › Essai du poste) écrit un rapport à envoyer.
+
 **Le logiciel n'émet jamais** : les commandes d'émission (CI-V 1C et 17, sauf la lecture et l'arrêt de l'accordeur d'antenne, qui n'émettent pas ; et leurs équivalents Yaesu) sont
 bloquées par un garde-fou. Winlink transmet par votre propre logiciel (Winlink Express, Pat), quand vous vous
 connectez.
 
-**Guide illustré (français / English)** : `docs/Guide_Station_WEFAX_PRO.html`, aussi dans le menu Aide ; il
-s'ouvre sans Internet. Aide intégrée : touche F1. Historique des versions : `CHANGEMENTS.md`.
+Le guide est aussi dans le menu Aide du logiciel (`docs/Guide_Station_WEFAX_PRO.html`, sans Internet). Aide intégrée :
+touche F1. *In English: automatic reception of HF weather charts (WEFAX), RTTY and NAVTEX bulletins with an Icom or Yaesu
+radio, receive only; the interface is in French, see the [English guide](docs/GUIDE_EN.md).*
 
 ## 1. Installation
 
-**Version compilée (le plus simple)** : décompresser `station_wefax_pro_X.Y.Z_windows.zip` et lancer
-`StationWEFAXPro.exe`. Rien d'autre à installer.
+**Version compilée** : si une archive `station_wefax_pro_X.Y.Z_windows.zip` est jointe à la
+[dernière version](https://github.com/F4NMK/station-wefax-pro/releases/latest), la décompresser et lancer
+`StationWEFAXPro.exe`. Sinon, la fabriquer (section 7) ou partir des sources.
 
 **Depuis les sources (permet la mise à jour intégrée)** :
 
@@ -37,8 +56,8 @@ s'ouvre sans Internet. Aide intégrée : touche F1. Historique des versions : `C
   Autres possibilités : `py -3.13 station_wefax_pro_qt.py` ou `python -m wefax_station`.
 * Au premier lancement, renseigner l'indicatif et la position (locator ou latitude / longitude) : l'accueil le
   demande.
-* **Mise à jour** : menu Aide › « Mettre à jour le logiciel (après la carte en cours) ». La station attend que
-  rien ne soit en cours (carte, bulletin, Winlink, veille APRS), fait `git pull`, puis redémarre seule.
+* **Mise à jour** : menu Aide › « Mettre à jour le logiciel (après la carte en cours) », à la main ou automatique. La
+  station attend que rien ne soit en cours (carte, bulletin, Winlink, veille APRS), fait `git pull`, puis redémarre seule.
   Sans cela : `git pull origin main` entre deux cartes, puis relancer.
 * Relance automatique après un plantage (3 fois par heure au plus) ; désactivable par `--sans-relance`.
 * L'interface Qt est la seule maintenue. `--tk` ouvre encore l'interface Tkinter historique (secours, outils de
@@ -87,8 +106,8 @@ python outils/verifier_decoupage.py  la logique ne dépend d'aucune interface
 python outils/analyse_wav.py FICHIER.wav   analyse hors ligne d'un enregistrement
 python outils/banc_hf.py          chaîne de décodage face à des canaux HF simulés
 python outils/decoder_aprs.py FICHIER.wav  stations météo APRS d'un enregistrement
-python outils/construire_guide.py reconstruit docs/Guide_Station_WEFAX_PRO.html (source : docs/guide_source.html)
-python outils/module_guard.py status       modules validés terrain (empreintes)
+python outils/captures.py DOSSIER [JOURNÉE]  captures des fenêtres pour le guide, sans poste
+python outils/construire_guide.py reconstruit le guide : HTML, GUIDE.md et GUIDE_EN.md (source : docs/guide_source.html)
 ```
 
 Chaque envoi sur GitHub est contrôlé (`.github/workflows/controle.yml`) : pyflakes, découpage, tests rapides,

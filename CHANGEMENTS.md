@@ -18,6 +18,12 @@ Bulletins RTTY :
 - **Seconde lecture** (`rtty/second_reading.py`) : fichier « …_relu.txt » à côté de l'original, affiché sous lui. À lire seulement, la synthèse ne s'en sert pas : au banc elle rattache encore 5 échéances sur 434 au mauvais point.
 - Banc (13 canaux simulés, 37 réceptions, 518 échéances) : erreurs de signe 8,6 → 4,6 % ; échéances justes 46 → 62 % ; fausses échéances acceptées 13 → 5. Simulation seulement : aucun vrai son RTTY n'était disponible.
 
+Dépôt (31/12/2026) :
+
+- **Guide** lisible directement sur GitHub : `docs/GUIDE.md` et `docs/GUIDE_EN.md`, tirés de la même source que le guide du logiciel. Toutes les captures refaites avec l'interface actuelle (elles dataient de la 2.10) ; installation, mise à jour et réglages AGC remis à jour.
+- **Supprimés** : le contrôle des « modules validés » (`outils/module_guard.py`, `validation/`, `wefax_station/validation.py`), jamais employé. `outils/captures.py` réécrit pour l'interface Qt.
+- **Rafales de force 12** : « 118 km/h et plus » au lieu de « 118 à 999 km/h ».
+
 test_v2520, test_v2520_rtty.
 
 # Version 2.51.0 (29/12/2026) — l'essentiel du bulletin en dix lignes ; cartes que le logiciel décalait lui-même
