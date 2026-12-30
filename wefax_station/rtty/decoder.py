@@ -161,7 +161,7 @@ class RTTYITA2Decoder:
 
     def reset(self):
         self.center_hz = self.nominal_center_hz
-        self.fsk = FSKDemodulator(self.fs, self.baud, self.shift_hz, self.center_hz)
+        self.fsk = FSKDemodulator(self.fs, self.baud, self.shift_hz, self.center_hz, burst_weight=not self.is_navtex)
         if self.is_navtex:
             self.branches = {"SITOR": SitorBDecoder()}
         else:
@@ -176,6 +176,7 @@ class RTTYITA2Decoder:
             for key, pol in pols:
                 self.branches[key + self.RATIO_SUFFIX] = ITA2AsyncDecoder(pol, self.unshift_on_space)
         self.sequence = ITA2SequenceDecoder(self.baud) if self.SEQUENCE and not self.is_navtex and not self.unshift_on_space else None
+        self.frames, self._char_at = [], []  # 2.52.0 — matière de la seconde lecture : voir take_frames
         self._open_spans = []  # squelch ouvert : [début, fin ou None], en échantillons décimés
         self.selected = next(iter(self.branches))
         self.preroll = {k: [] for k in self.branches}
@@ -470,6 +471,19 @@ class RTTYITA2Decoder:
         self.last_metrics = self._metrics(q)
         return out, self.last_metrics
 
+    KEPT_FRAMES = 20000  # environ 50 min à 50 bauds
+
+    def take_frames(self, left=0):
+        """2.52.0 — trames (rang, 5 vraisemblances) des caractères reçus depuis la dernière prise, sauf les `left` derniers
+        caractères, qui appartiennent au bulletin suivant. Renvoie (trames, pas des caractères ou None)."""
+        if self.sequence is None or len(self._char_at) <= left:
+            return [], None
+        end = self._char_at[-1 - left]
+        taken = [t for t in self.frames if t[0] <= end]
+        self.frames = [t for t in self.frames if t[0] > end]
+        self._char_at = self._char_at[len(self._char_at) - left :] if left else []
+        return taken, self.sequence.rythme.pas
+
     def _sequence_chars(self):
         """Caractères du décodeur par séquence émis pendant que le squelch était ouvert (pré-roulage compris)."""
         seq, spans = self.sequence, self._open_spans
@@ -480,7 +494,12 @@ class RTTYITA2Decoder:
             spans.append([now - int(self.PREROLL_CHARS * 7.5 * SPS), None])
         elif not self.squelch_open and spans and spans[-1][1] is None:
             spans[-1][1] = now
-        out = [(c, conf) for c, conf, at in chars if any(a <= at and (z is None or at < z) for a, z in spans)]
+        heard = lambda at: any(a <= at and (z is None or at < z) for a, z in spans)  # noqa: E731
+        kept = [x for x in chars if heard(x[2])]
+        out = [(c, conf) for c, conf, _at in kept]
+        self._char_at = (self._char_at + [at for _c, _conf, at in kept])[-self.KEPT_FRAMES :]
+        self.frames = (self.frames + [t for t in seq.trames if heard(t[0])])[-self.KEPT_FRAMES :]
+        seq.trames = []
         while spans and spans[0][1] is not None and spans[0][1] < seq.base:
             spans.pop(0)
         return out

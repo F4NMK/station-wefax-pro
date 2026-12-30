@@ -145,11 +145,29 @@ def _valid_step(m):
     g = [int(v) for v in gust.split("-")] if gust else []
     if max(b) > 12 or (g and (max(g) > 12 or max(g) < max(b))) or float(sea) > 16:
         return False
-    if d != "VAR" and d != "---" and not re.fullmatch(r"[NESW]{1,2}(-[NESW]{1,2})?", d):
+    return _coherent(d, b, g, sea)
+
+
+_ROSE = {"N": 0, "NE": 1, "NO": 1, "E": 2, "O": 2, "SE": 3, "SO": 3, "S": 4, "SW": 5, "W": 6, "NW": 7}
+
+
+def _coherent(d, bft, gust, sea):
+    """Règles des tableaux du DWD, vérifiées sur 1 149 échéances reçues du 23 au 30/12 : secteurs voisins (« SW-W »), force « 4 »,
+    « 4-5 » ou « 0-2 », mer par pas de 0,5 m, rafales toujours données à partir de force 6. Une ligne qui les enfreint contient
+    un chiffre faux (« 1.9 M », « 8-2 ») ou a perdu ses rafales : illisible."""
+    if d not in ("VAR", "---"):
+        parts = d.split("-")
+        if any(p not in _ROSE for p in parts):
+            return False
+        if len(parts) == 2 and (_ROSE[parts[0]] - _ROSE[parts[1]]) % 8 not in (1, 7):
+            return False
+    for r in (bft, gust):
+        if len(r) == 2 and r[1] - r[0] != 1 and r != [0, 2]:
+            return False
+    if float(sea) * 2 != int(float(sea) * 2):
         return False
-    if "-" in d and d.split("-")[0] == d.split("-")[1]:
-        return False
-    return True
+    # force 6 et plus sans rafales : gardée si la mer va avec (taire un vent fort serait pire), sauf « force 8, mer 13 m »
+    return max(bft) < 6 or bool(gust) or 0.25 * max(bft) <= float(sea) <= max(bft)
 
 
 def _days_for(day):
@@ -193,11 +211,36 @@ def _repair_rest(rest):
     return d, nums
 
 
-def repair_line(line, expected=None):
+def _matching_slot(day, date, hour, expected, delta=12):
+    """Échéance attendue compatible avec ce qui est lisible, ou l'une des trois suivantes (lignes perdues). Sinon None.
+
+    Avant : l'échéance attendue était imposée même quand l'heure se lisait et la contredisait (« UA  2= 00Z: » après une ligne
+    perdue était rangée à 12 h). Un seul des trois champs peut être faux, et seulement si les deux autres concordent."""
+    slot = expected
+    for k in range(4):
+        seen = (
+            (day == slot[0]) if day in (DAY_EN + DAY_DE) else None,
+            (int(date) == slot[1]) if date.isdigit() and 1 <= int(date) <= 31 else None,
+            (hour == slot[2]) if hour in ("00", "06", "12", "18") else None,
+        )
+        bad = seen.count(False)
+        if bad == 1 and seen[2] is False and seen.count(True) == 2:
+            return slot[0], slot[1], hour  # jour et date concordent : l'heure lue fait foi (le pas peut être de 6 h)
+        if (bad == 0 and (k == 0 or seen.count(True) >= 2)) or (k == 0 and bad == 1 and seen.count(True) == 2):
+            return slot
+        slot = _next_slot(slot, delta)
+    return None
+
+
+def repair_line(line, expected=None, delta=12):
     """Ligne d'échéance réparée (format DWD) ou None. `expected` = (jour, date, heure) attendu."""
     s = re.sub(r"\s+", " ", line.upper().strip())
     m = STEP.match(s)
     if _valid_step(m):
+        slot = _matching_slot(m.group(1), m.group(2), m.group(3), expected, delta) if expected else None
+        if slot is not None and (slot[0], int(slot[1])) != (m.group(1), int(m.group(2))):
+            # « FR  2. 00Z » reçu après « TH 31. 12Z » : jour et date se contredisent, la suite tranche (30/12, 47N 15W)
+            s = f"{slot[0]} {int(slot[1])}. {slot[2]}Z:" + s.split("Z:", 1)[1]
         return s
     # « JJ DD. HHZ: reste » avec des champs abîmés
     mm = re.match(r"^(\S{0,3})\s*(\S{1,3}?)\s*[.,]?\s+(\S{2,3}?)[ZTC):]*:?\s+(.*)$", s)
@@ -208,11 +251,10 @@ def repair_line(line, expected=None):
     day, date, hour, rest = mm.groups()
     day, date, hour = _letters(day)[:2], _figures(date).strip("."), _figures(hour)[:2]
     if expected is not None:
-        e_day, e_date, e_hour = expected
-        # un champ lisible qui contredit la séquence attendue : on ne force pas
-        if date.isdigit() and int(date) != e_date and day in (DAY_EN + DAY_DE) and day != e_day:
+        slot = _matching_slot(day, date, hour, expected, delta)
+        if slot is None:
             return None
-        day, date, hour = e_day, str(e_date), e_hour
+        day, date, hour = slot[0], str(slot[1]), slot[2]
     if not (date.isdigit() and hour.isdigit() and day in (DAY_EN + DAY_DE)):
         return None
     r = _repair_rest(rest)
@@ -345,7 +387,7 @@ def repair_bulletin(text):
             continue
         report["step_lines"] += 1
         expected = _next_slot(prev, delta) if prev else None
-        s = repair_line(up, expected)
+        s = repair_line(up, expected, delta)
         if s is None and expected is None:
             pending.append(up)
             continue
@@ -364,7 +406,7 @@ def repair_bulletin(text):
                 cur = None
             else:
                 gap = (slot[1] - prev[1]) * 24 + int(slot[2]) - int(prev[2])
-                if gap in (6, 12, 24):
+                if gap in (6, 12):  # 24 h : une ligne perdue, pas un changement de pas
                     delta = gap
         if pending:
             flush_pending()

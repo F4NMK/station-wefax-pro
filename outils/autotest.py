@@ -751,6 +751,233 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2520_rtty(app, root):
+    """2.52.0 — bulletins RTTY : cadrage, salves du secteur, seconde lecture à part, tableaux vérifiés, éditions rediffusées."""
+    print("2.52.0 — bulletins RTTY : cadrage tenu, salves écartées, seconde lecture, éditions rediffusées")
+    import difflib
+    import shutil
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+
+    from wefax_station.rtty.codes import ITA2_FIGS, ITA2_LTRS
+    from wefax_station.rtty.decoder import RTTYITA2Decoder
+    from wefax_station.rtty.second_reading import second_reading
+    from wefax_station.storage.layout import second_reading_text
+    from wefax_station.weather import dossier as DO
+    from wefax_station.weather.rtty_repair import repair_bulletin
+
+    fs = 12000
+    rows = [("LION", 42.5, 4.5, "NW", 6, "8-9", 3.5), ("BALEARES", 40.0, 4.0, "N-NE", 5, "7", 2.5), ("SARDEGNA-W", 40.5, 7.0, "W-NW", 7, "9", 4.0)]
+
+    def table(k=0):
+        out = ["ZCZC 921", "FEMM74 EDZW 300600", "MEDIUM RANGE - WEATHER AND SEA BULLETIN FOR THE MEDITERRANEAN SEA", "WIND FORCE: BEAUFORT, WAVE HEIGHT: METRE"]
+        for n, la, lo, d, b, g, sea in rows:
+            out += ["", f"{n} ({la:.1f}N  {lo:.1f}E) SST: 14 C"]
+            for i in range(6):
+                day = ("WE", "TH", "FR")[i // 2]
+                out.append(f"{day} {30 + i // 2 if i < 4 else 1:2d}. {'00' if i % 2 == 0 else '12'}Z: {d:<5}{b:>5}{g:>6}{sea + k:5.1f} M       //")
+        return "\r\r\n".join(out + ["", "NNNN", ""])
+
+    def on_air(text, snr, seed, burst_db=0.0):
+        rev = [{v: c for c, v in t.items()} for t in (ITA2_LTRS, ITA2_FIGS)]
+        codes, state = [31] * 8, 0
+        for ch in text:
+            if ch not in rev[state]:
+                state = 1 - state
+                codes.append(27 if state else 31)
+            codes.append(rev[state][ch])
+        # 7,5 bits par caractère : demi-bits
+        half = [1.0] * 120
+        for c in codes:
+            for b in [0.0] + [float(c >> i & 1) for i in range(5)]:
+                half += [b, b]
+            half += [1.0] * 3
+        half += [1.0] * 200
+        n = int(len(half) * fs / 100)
+        mark = np.array(half)[np.minimum((np.arange(n) * 100 / fs).astype(int), len(half) - 1)]
+        x = np.cos(2 * np.pi * np.cumsum(1900.0 + 225.0 * (2 * mark - 1)) / fs)
+        r = np.random.default_rng(seed)
+        shape = np.sqrt(np.where((np.arange(n) * 100.0 / fs) % 1.0 < 0.2, 10 ** (burst_db / 10), 1.0))
+        return 0.1 * (x + r.standard_normal(n) * shape * np.sqrt(0.5 * fs / 6000.0 * 10 ** (-snr / 10)))
+
+    def receive(y):
+        dec, out, ring = RTTYITA2Decoder(sample_rate=fs, shift_hz=450.0, center_hz=1900.0), "", np.zeros(0)
+        for i in range(0, len(y), 1200):
+            ring = np.concatenate([ring, y[i : i + 1200]])[-fs * 2 :]
+            out += dec.feed_audio(y[i : i + 1200], ring)[0]
+        return out, dec
+
+    clean = lambda t: re.sub(r"[ \r\n]+", " ", t)  # noqa: E731
+    same = lambda a, b: difflib.SequenceMatcher(None, clean(a), clean(b), autojunk=False).ratio()  # noqa: E731
+    sent = table()
+    strong, dec = receive(on_air(sent, 15, 1))
+    check("Signal fort : aucune suite d'espaces lue « ------ », tableau complet", "---" not in strong and same(sent, strong) > 0.99
+          and repair_bulletin(strong)[1]["ok"] + repair_bulletin(strong)[1]["fixed"] == 18, f"{same(sent, strong):.4f} {repair_bulletin(strong)[1]}"[:200])
+    burst, dec2 = receive(on_air(sent, -4, 2, burst_db=12.0))
+    check("Salves du secteur 12 dB au-dessus du bruit, S/N −4 dB : texte presque entier", same(sent, burst) > 0.95, f"{same(sent, burst):.3f}")
+
+    # seconde lecture : trames du bulletin seul, fichier à part, original et synthèse inchangés
+    frames, period = dec2.take_frames(3)
+    again = second_reading(frames, period, burst)
+    check("Seconde lecture : période mesurée, au moins autant d'échéances, trames du bulletin suivant laissées",
+          period is not None and abs(period - 7.5 * 16) < 1.0 and again is not None and again["bilan"]["echeances_relu"] >= again["bilan"]["echeances_original"]
+          and len(dec2._char_at) == 3 and dec2.take_frames()[0] != frames, str(again and again["bilan"]))
+    digits = [c for c in again["texte"] if c.isdigit()] if again else []
+    check("… aucun chiffre inventé : ceux qui restent sont ceux du bulletin émis",
+          difflib.SequenceMatcher(None, "".join(digits), "".join(c for c in sent if c.isdigit()), autojunk=False).ratio() > 0.97)
+    arb, tmp = app.hybrid_arbiter, Path(tempfile.mkdtemp())
+    orig = tmp / "RTTY_DDH7_20261230_061500Z_original.txt"
+    head = "=== BULLETIN RADIO HF ORIGINAL ===\nStation : DDH7 (7646.0 kHz)\n" + "=" * 78 + "\n\n"
+    orig.write_text(head + burst, encoding="utf-8")
+    kept = orig.read_bytes()
+    dec2b = receive(on_air(sent, -4, 2, burst_db=12.0))[1]
+    th = arb._start_second_reading(*dec2b.take_frames(), burst, head, orig)
+    th.join(60)
+    note = second_reading_text(orig)
+    check("… écrite à côté de l'original, avec sa légende ; l'original n'est pas touché",
+          note is not None and "¤" in note[0] and "LION" in note[1].upper() and orig.read_bytes() == kept, str(note)[:200])
+
+    # tableaux : valeurs impossibles écartées
+    bad = sent.replace("NW       6   8-9  3.5 M", "NW     8-2   8-9  3.5 M", 1).replace("N-NE     5     7  2.5 M", "N-NE     5     7  2.9 M", 1)
+    rep = repair_bulletin(bad.replace("\r", ""))[1]
+    check("Tableau : « force 8-2 » et « mer 2,9 m » écartées, les autres gardées", bad != sent and rep["ok"] + rep["fixed"] == 16, str(rep)[:200])
+
+    # même édition rediffusée, sans en-tête : reconnue à son contenu ; autre édition refusée
+    t0 = datetime(2026, 12, 30, 11, 24, tzinfo=timezone.utc)
+    lines = sent.replace("\r", "").split("\n")
+    holes = "\n".join(ln for i, ln in enumerate(lines) if "FEMM74" not in ln and not (ln[:2] in ("WE", "TH", "FR") and i % 3 == 0))
+    doc = lambda body, h, st: {"station": st, "freq": 7646.0, "time": t0 + timedelta(hours=h), "product": "", "body": body}  # noqa: E731
+    count = lambda ds: sum(len(p["steps"]) for p in ds["points"])  # noqa: E731
+    alone = count(DO.assemble([doc(holes, 5, "DDH7")]))
+    both = DO.assemble([doc("\n".join(lines), 0, "DDK9"), doc(holes, 5, "DDH7")])
+    other = DO.assemble([doc(table(1.0).replace("\r", ""), 0, "DDK9"), doc(holes, 5, "DDH7")])
+    check("Rediffusion sans en-tête : trous comblés, origine écrite dans les sources ; une autre édition n'est pas mélangée",
+          alone < 18 and count(both) == 18 and "reprises de DDK9 30/12 11:24 UTC" in "\n".join(DO.sources_lines(both)) and count(other) == alone,
+          f"{alone} {count(both)} {count(other)} {DO.sources_lines(both)}")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v2520(app, root):
+    """2.52.0 — décodeur à deux dimensions, rediffusions au niveau du bruit, phasage dans le bruit, son des cartes à la demande."""
+    print("2.52.0 — décodeur à deux dimensions, rediffusions faibles, son des cartes à la demande")
+    import shutil
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+
+    import cv2
+
+    from wefax_station.core.chart_archive import write_chart_files
+    from wefax_station.core.chart_copies import find_copies, load_gray
+    from wefax_station.core.options import LOGIC_OPTIONS
+    from wefax_station.dsp import chart_repeat as REP, chart_restore as CR, sequence2d as S2
+    from wefax_station.dsp.second_pass import build_second_pass, render_body
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+
+    fs, w = 11025, 1809
+
+    def drawing(seed, h):
+        chart, rng = np.full((h, w), 255, np.uint8), np.random.default_rng(seed)
+        for k in range(16):
+            yy = np.arange(0, h + 10, 5)
+            xx = 60 + k * 108 + rng.uniform(20, 60) * np.sin(yy / rng.uniform(25, 60) + k) + yy * rng.uniform(-0.6, 0.6)
+            cv2.polylines(chart, [np.c_[xx, yy].astype(np.int32)], False, 0, 3)
+        for y0 in range(24, h - 6, 36):
+            for x0 in range(40, w - 120, 190):
+                cv2.putText(chart, str(rng.integers(950, 1045)), (x0, y0), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 0, 2)
+        return chart
+
+    def on_air(chart, snr, seed, dev=402.0, burst_db=0.0, tune=0.0):
+        h = len(chart)
+        t = np.arange(int(h * fs / 2)) / fs
+        line = np.minimum((t / 0.5).astype(int), h - 1)
+        col = np.minimum(((t / 0.5 - line) * w).astype(int), w - 1)
+        ph = 2 * np.pi * np.cumsum(1900.0 + tune + dev * np.where(chart[line, col] > 128, 1.0, -1.0)) / fs
+        r = np.random.default_rng(seed)
+        shape = np.sqrt(np.where((t * 100.0) % 1.0 < 0.24, 10 ** (burst_db / 10), 1.0))
+        shape /= np.sqrt(np.mean(shape**2))
+        y = 0.2 * np.cos(ph) + r.standard_normal(len(t)) * shape * np.sqrt(0.02 * fs / 6000.0 * 10 ** (-snr / 10))
+        cuts = [int(round(i * fs / 2)) for i in range(h + 1)]
+        return [np.clip(y[a:b] * 16000, -32768, 32767).astype(np.int16) for a, b in zip(cuts[:-1], cuts[1:])]
+
+    def detail(im, truth):
+        hp = lambda a: a.astype(np.float32) - cv2.GaussianBlur(a.astype(np.float32), (0, 0), 8)  # noqa: E731
+        a, b = hp(np.asarray(im))[4:-4], hp(truth)
+        return max(float(np.corrcoef(a.ravel(), np.roll(b, s, 1)[4 : len(im) - 4].ravel())[0, 1]) for s in range(-12, 13))
+
+    def live(lines, shift):
+        dem = WefaxStreamDemodulator(fs)
+        out = [dem.process_line(a / 32768.0, center=1900.0, shift=shift, line_width=w) for a in lines]
+        rows = np.array([o[0] for o in out], np.uint8)
+        return rows, render_body(rows, np.clip(np.array([o[2] for o in out]) * 255, 0, 255).astype(np.uint8))
+
+    # --- décodage : au niveau du bruit avec parasite du secteur ; accord décalé de 12 Hz ; signal net
+    truth, seen = drawing(1, 90), {}
+    for name, kw, shift in (("0 dB, secteur", dict(snr=0, seed=3, burst_db=9.0), 800.0), ("3 dB, accord −12 Hz", dict(snr=3, seed=4, tune=-12.0), 800.0),
+                            ("20 dB, DWD", dict(snr=20, seed=5, dev=421.0), 850.0)):
+        air = on_air(truth, **kw)
+        raw, shown = live(air, shift)
+        res = build_second_pass(raw, air, float(fs), shift, 0.0)
+        seen[name] = (detail(shown, truth), detail(res["decodee"], truth), res)
+    text = " ; ".join(f"{k} : {a:.2f} → {b:.2f}" for k, (a, b, _r) in seen.items())
+    check("Au niveau du bruit, la carte retrouve bien plus de détails ; accord décalé suivi ; signal net : rien de perdu",
+          seen["0 dB, secteur"][1] > seen["0 dB, secteur"][0] + 0.08 and seen["3 dB, accord −12 Hz"][1] > 0.93 and seen["20 dB, DWD"][1] > 0.97, text)
+    b = seen["0 dB, secteur"][2]
+    check("Bilan : méthode, S/N et parasite notés ; preuves gardées, même taille que l'image",
+          b["bilan"].get("methode") and b["bilan"]["qrm_corrige"] and b["llr"].shape == b["decodee"].shape == b["confiance"].shape, str(b["bilan"])[:200])
+    quiet = [np.zeros(5512, np.int16)] * 6
+    out = S2.decode(on_air(truth, 10, 6)[:40] + quiet + on_air(truth, 10, 6)[46:], fs, 800.0)
+    check("Son coupé pendant 3 s : pas de valeur invalide, papier laissé blanc",
+          np.isfinite(out[0]).all() and S2.render(S2.calibrate(out[0]))[41:45].min() > 100)
+    check("Arrêt du logiciel pendant le calcul : abandon propre", S2.decode(on_air(truth, 10, 6), fs, 800.0, cancel=lambda: True) is None)
+    check("Log-cotes rangées sur 8 bits et relues", np.abs(S2.from_u8(S2.to_u8(np.array([[-40.0, -3.2, 0.0, 12.4, 40.0]]))) - [[-30, -3, 0, 12, 30]]).max() < 0.01)
+
+    # --- rediffusion reçue deux fois au niveau du bruit, décalée ; carte différente refusée
+    one, two = drawing(2, 330), drawing(9, 330)
+    rng = np.random.default_rng(8)
+    proof = lambda im, s: np.clip(np.where(im > 128, 15.0, -9.0) + rng.normal(0, s, im.shape), -30, 30)  # noqa: E731
+    first = proof(one, 11.0)
+    again = np.roll(np.vstack([proof(np.full((25, w), 255, np.uint8), 11.0), proof(one, 11.0)]), 300, axis=1)
+    total, notes = REP.fuse_llr([first, again, proof(two, 11.0)], [True, True, True])
+    alone, both = detail(S2.render(S2.calibrate(first)), one), detail(S2.render(total), one)
+    check("Rediffusion très bruitée, décalée de 25 lignes et 300 colonnes : reconnue et additionnée ; l'autre carte est refusée",
+          notes[0]["meme_carte"] and not notes[1]["meme_carte"] and both > alone + 0.03, f"{alone:.3f} → {both:.3f} {notes}")
+
+    # --- archives : preuves dans « details », retrouvées par la rediffusion suivante
+    d = Path(tempfile.mkdtemp()) / "2026-12-30" / "cartes"
+    d.mkdir(parents=True)
+    when = datetime(2026, 12, 30, 3, 0, 32, tzinfo=timezone.utc)
+    meta = {"station": "GYA2", "programme_code": "ASUK", "programme": "Analyse de surface (00Z)", "utc_debut": when.isoformat()}
+    img = np.full((120, w), 255, np.uint8)
+    write_chart_files(d / "20261230_031118_1_GYA2", img, img, img, 120, meta=meta)
+    write_chart_files(d / "20261230_031118_1_GYA2_2e_passe", img, img, img, 120, meta=dict(meta, seconde_passe={"methode": "x"}), llr=S2.to_u8(first[:120]))
+    found = find_copies(d / "20261230_051119_1_GYA2", dict(meta, utc_debut=(when + timedelta(hours=2)).isoformat()))
+    check("Preuves archivées avec la seconde passe et retrouvées pour la fusion", len(found) == 1 and load_gray(found[0]["llr"]) is not None
+          and np.array_equal(load_gray(found[0]["llr"]), S2.to_u8(first[:120])), str(found)[:200])
+
+    # --- phasage noyé dans le bruit
+    page = np.full((400, w), 235.0)
+    page[:46], page[:46, 1006:1096] = 20.0, 240.0
+    noisy = np.clip(page + rng.normal(0, 110, page.shape), 0, 255).astype(np.uint8)
+    rows, col = CR.phasing_band(noisy)
+    night = np.clip(np.linspace(30, 200, 400)[:, None] + rng.normal(0, 20, (400, w)), 0, 255).astype(np.uint8)
+    check("Bande de phasage noyée dans le bruit : 46 lignes, début de ligne lu sur l'impulsion ; image sombre laissée",
+          abs(rows - 46) <= 1 and col is not None and abs(col - 1006) <= 12 and CR.phasing_band(night) == (0, None), f"{rows} {col} {CR.phasing_band(night)}")
+
+    # --- son des cartes : à la demande
+    sheet = app._sheet_obj()
+    keep = (sheet.__dict__.get("audio"), sheet.__dict__.get("audio_fs"), sheet.line)
+    sheet.audio, sheet.audio_fs, sheet.line = [np.zeros(5512, np.int16)] * 250, 11025.0, 250
+    app.chart_audio_var.set(False)
+    off = app._keep_chart_audio(d / "a_DDK3")
+    app.chart_audio_var.set(True)
+    on = app._keep_chart_audio(d / "a_DDK3")
+    app.chart_audio_var.set(False)
+    sheet.audio, sheet.audio_fs, sheet.line = keep
+    check("Son des cartes : rien n'est écrit par défaut, un fichier WAV si l'opérateur le demande",
+          LOGIC_OPTIONS["chart_audio_var"] is False and off is None and on is not None and on.exists(), f"{off} {on}")
+    shutil.rmtree(d.parent.parent, ignore_errors=True)
+
+
 def test_v2510(app, root):
     """2.51.0 — bulletin : l'essentiel d'abord ; faux sauts de ligne ; phasage en tête ; écran ; bulletin pris pendant un prêt."""
     print("2.51.0 — l'essentiel du bulletin, faux sauts de ligne, écran gardé pendant une réception")
@@ -2274,12 +2501,14 @@ def test_v2410(app, root):
         keep = (sheet.__dict__.get("audio"), sheet.__dict__.get("audio_fs"), sheet.line)
         sheet.audio, sheet.audio_fs, sheet.line = [np.zeros(5512, np.int16)] * 250, 11025.0, 250
         app.KEPT_AUDIO = 6
+        app.chart_audio_var.set(True)
         for i in range(8):
             app._keep_chart_audio(tmp / f"2026-12-2{i // 4}" / "cartes" / f"2026122{i // 4}_0{i}0000_DDK3")
         left = sorted(p.name for p in tmp.glob("*/audio/*.wav"))
         sheet.audio, sheet.audio_fs, sheet.line = keep
         shutil.rmtree(tmp)
         app.__dict__.pop("KEPT_AUDIO", None)
+        app.chart_audio_var.set(False)
         check("Audio des dernières cartes gardé (12, ici 6), les plus anciens effacés", len(left) == 6 and "_020000_" in left[0], str(left[:1]))
     finally:
         _adv._CURRENT = saved["adv"]
@@ -5649,7 +5878,7 @@ def test_2110(app, root):
     now = datetime(2026, 11, 20, 17, 20, tzinfo=timezone.utc)
     from wefax_station.weather.rtty_parse import parse_point_forecasts
 
-    lines = "SA 21. 06Z: W      5-7   8-9  3.5 M        //\nSA 21. 18Z: W      5-7   8-9  3.5 M        //\nSU 22. 06Z: W      4-5        2  M        //\n"
+    lines = "SA 21. 06Z: W      6-7   8-9  3.5 M        //\nSA 21. 18Z: W      6-7   8-9  3.5 M        //\nSU 22. 06Z: W      4-5        2  M        //\n"
     pts = parse_point_forecasts(
         "GOLFE DU LION (42.5N   4.5E) SST: 16 C\n" + lines + "GOLFE-LION (42.6N   4.6E) SST: 16 C\n" + lines.split("\n")[0] + "\n"
     )
@@ -8122,11 +8351,11 @@ def test_2250(app, root):
         c1, c2 = best_corr(d1), best_corr(d2)
         same = d1.shape == d2.shape
         detail = f"passe 1 {c1:.3f} → passe 2 {c2:.3f} ; {meta2.get('seconde_passe')}"
-        ok_files = same and c2 >= c1 - 0.01 and meta2.get("seconde_passe", {}).get("avant_arriere") is True
+        ok_files = same and c2 >= c1 - 0.01 and (meta2.get("seconde_passe", {}).get("methode") or meta2.get("seconde_passe", {}).get("avant_arriere")) and not meta2["seconde_passe"].get("echos")
         listed = [p.name for p, _ in app.archive_chart_list()]
         ok_files = ok_files and Path(p2).name in listed
     check("Seconde passe : carte redémodulée archivée à côté (…_2e_passe_carte.png, historique), même taille, "
-          "au moins aussi fidèle", ok_files and "Seconde passe terminée" in text,
+          "au moins aussi fidèle", ok_files and ("Seconde passe terminée" in text or "Carte redécodée en" in text),
           detail or " | ".join(x[:110] for x in LOG[-14:]))
 
 
@@ -10267,6 +10496,8 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2520_rtty,
+            test_v2520,
             test_v2510,
             test_v2501,
             test_v2460,

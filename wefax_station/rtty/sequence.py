@@ -13,7 +13,14 @@ sont comparées sur quelques secondes et la plus vraisemblable est retenue (prog
 Banc (canal Watterson, AGC FAST simulée, 6 tirages, erreurs de caractère avant → après, y compris les quelques
 caractères parasites que l'ancien décodeur écrivait en fin d'émission, soit 3,7 points) : −6 dB 12,3 → 0,3 % ; fading
 moyen à 0 dB 12,0 → 1,7 % ; fading fort à 6 dB 8,2 → 1,5 % ; flutter 26 → 18 % ; signal propre 3,7 → 0,1 %.
-Simulation seulement : rien n'est encore mesuré sur un vrai bulletin.
+
+2.52.0 — deux défauts corrigés, vus sur les sons des 28 au 30/12/2026 :
+1. ouverture de l'œil : la vraisemblance, bornée à ± CLIP, vaut autant au milieu d'un bit qu'à cheval sur deux bits quand le
+   signal est fort. Un cadrage décalé de 3 bits (suite d'espaces lue « ------- ») ne coûtait donc presque rien. Elle est
+   maintenant pondérée par |m - s| / (m + s), nul à cheval sur une transition ;
+2. rythme : un télétype enchaîne ses caractères à pas constant (7,5 bits au DWD). Le pas est MESURÉ sur le texte en cours, jamais
+   supposé ; tant qu'il n'est pas établi, ou s'il est irrégulier (frappe à la main), rien ne change. Une rupture de rythme
+   reste possible mais doit être justifiée par le signal (coût RUPTURE).
 """
 
 import numpy as np
@@ -26,7 +33,11 @@ WINDOWS_BITS = (7.0, 15.0)
 NOISE_BITS = 40.0
 CLIP = 12.0
 ITERATIONS = 3
-STOP_BITS = 1.2  # durée d'arrêt exigée ; le reste (1,5 bit au DWD) est du repos : absorbe l'écart des horloges
+STOP_BITS = 0.95  # arrêt exigé : les émissions à 1 bit d'arrêt étaient illisibles avec 1,2 ; le reste de l'arrêt est du repos
+JEU = 3  # écart toléré entre deux départs, en échantillons (1/16 de bit)
+COUT_JEU = 0.6
+RUPTURE = 10.0  # coût d'une rupture de rythme (échelle : 2 × log-vraisemblance)
+FRAME = int(round((6.0 + STOP_BITS) * SPS))
 CONF_FULL = 4.0  # vraisemblance du bit le plus faible à partir de laquelle un caractère est sûr
 
 
@@ -80,51 +91,104 @@ def mark_likelihood(m, s, fast=False):
     return out
 
 
-def best_sequence(ll, first=0):
-    """Départs des caractères de la suite la plus vraisemblable à partir de `first` : (départs, bits,
-    confiance, netteté départ + arrêt)."""
-    n = len(ll)
-    b = np.convolve(ll, np.ones(5) / 5.0, mode="same")
-    pos = np.arange(first, n)
-    if not len(pos):
+def oeil(ll, m, s):
+    """Vraisemblance pondérée par l'ouverture de l'œil."""
+    return ll * np.abs(m - s) / (m + s + 1e-12)
+
+
+def best_sequence(ll, first=0, pas=None, precedent=None):
+    """Départs de la suite de caractères la plus vraisemblable : (départs relatifs à first, bits 5 × n, confiance, netteté).
+
+    pas : période des caractères en échantillons (None : inconnue). precedent : départ du dernier caractère déjà rendu,
+    relatif à first (négatif)."""
+    n = len(ll) - first
+    if n <= 0:
         return [], np.zeros((5, 0)), np.zeros(0), np.zeros(0)
-
-    def end_of_bit(i):  # le filtre adapté (moyenne d'un bit, causale) donne sa valeur à la fin du bit i
-        k = pos + i * SPS + SPS - 1
-        return np.where(k < n, b[np.minimum(k, n - 1)], 0.0)
-
-    start, stop = end_of_bit(0), end_of_bit(6)
-    bits = np.stack([end_of_bit(1 + i) for i in range(5)])
-    score = (-start + np.abs(bits).sum(axis=0) + STOP_BITS * stop).tolist()
-    rest = (end_of_bit(0) / SPS).tolist()
-    d = int(round((6.0 + STOP_BITS) * SPS))
-    size = len(pos)
-    v = [-1e18] * (size + d + 1)
-    v[0] = 0.0
-    char = bytearray(size + d + 1)
-    for t in range(size):
-        here = v[t]
-        x = here + rest[t]
-        if x > v[t + 1]:
-            v[t + 1], char[t + 1] = x, 0
-        x = here + score[t]
-        if x > v[t + d]:
-            v[t + d], char[t + d] = x, 1
-    t, starts = size, []
-    while t > 0:
-        if char[t] and t >= d:
-            t -= d
-            starts.append(t)
-        else:
-            t -= 1
+    b = np.convolve(ll, np.ones(5) / 5.0, mode="same")
+    b = np.concatenate([b[first:], np.zeros(7 * SPS)])
+    end = [b[i * SPS + SPS - 1: i * SPS + SPS - 1 + n] for i in range(7)]
+    start, stop = end[0], end[6]
+    bits = np.stack(end[1:6])
+    score = -start + np.abs(bits).sum(axis=0) + STOP_BITS * stop
+    c = np.concatenate([[0.0], np.cumsum(start / SPS)])  # repos cumulé (mark = positif)
+    size = n
+    bad = -1e18
+    f = np.full(size, bad)  # meilleur score d'un chemin finissant par le caractère parti en t (score compris)
+    came = np.full(size, -1, dtype=np.int64)  # départ du caractère précédent, ou -1 - u : venu du repos
+    rest = np.full(size + 1, bad)
+    rest_from = np.full(size + 1, -1, dtype=np.int64)  # caractère d'où part le repos (-1 : début)
+    p = int(round(pas)) if pas else None
+    cost = RUPTURE if p else 0.0
+    block = (min(FRAME, p - JEU) if p else FRAME) - 1
+    r0, r0_from = 0.0, -1  # repos − cumul, valeur courante
+    for a in range(0, size, block):
+        z = min(size, a + block)
+        t = np.arange(a, z)
+        prev = t - FRAME
+        cand = np.where(prev >= 0, f[np.maximum(prev, 0)], bad) - c[t]
+        full = np.concatenate([[r0], cand])
+        run = np.maximum.accumulate(full)
+        idx = np.maximum.accumulate(np.where(full >= run, np.arange(len(full)), 0))
+        src = np.where(idx[1:] == 0, r0_from, prev[np.maximum(idx[1:] - 1, 0)])
+        rest[a:z] = run[1:] + c[t]
+        rest_from[a:z] = src
+        r0, r0_from = run[-1], src[-1]
+        best = rest[a:z] - cost
+        frm = -2 - src  # négatif : venu du repos
+        if p:
+            for d in range(-JEU, JEU + 1):
+                q = t - p - d
+                w = np.where(q >= 0, f[np.maximum(q, 0)], bad)
+                if precedent is not None:
+                    w = np.where(q == int(round(precedent)), 0.0, w)
+                gap = np.clip(q + FRAME, 0, size)
+                w = w + np.where(t > gap, c[t] - c[np.minimum(gap, t)], 0.0) - COUT_JEU * abs(d)
+                m = w > best
+                best = np.where(m, w, best)
+                frm = np.where(m, np.maximum(q, -1), frm)
+        f[a:z] = best + score[a:z]
+        came[a:z] = frm
+    # fin : repos ou dernier caractère entier
+    prev = np.arange(max(0, size - FRAME), size)
+    endc = f[prev]  # caractère en cours à la fin du tampon : ses bits absents valent 0
+    k = int(np.argmax(endc))
+    if endc[k] >= rest[size - 1]:
+        t = int(prev[k])
+    else:
+        t = int(rest_from[size - 1])
+    out = []
+    while t >= 0:
+        out.append(t)
+        g = int(came[t])
+        t = g if g >= -1 else -2 - g
     conf = np.minimum(np.abs(bits).min(axis=0), np.minimum(-start, stop))
-    return starts[::-1], bits, conf, stop - start
+    return out[::-1], bits, conf, stop - start
+
+
+class Rythme:
+    """Pas des caractères mesuré sur les derniers départs. None tant qu'il n'est pas net."""
+
+    def __init__(self):
+        self.ecarts = []
+
+    def ajoute(self, ecart, sur):
+        if sur and 6.9 * SPS <= ecart <= 8.6 * SPS:
+            self.ecarts = (self.ecarts + [ecart])[-60:]
+
+    @property
+    def pas(self):
+        e = np.asarray(self.ecarts, dtype=float)
+        if len(e) < 15:
+            return None
+        med = np.median(e)
+        near = np.abs(e - med) <= 2.0
+        return float(np.mean(e[near])) if near.mean() >= 0.7 else None
 
 
 class ITA2SequenceDecoder:
-    CONTEXT_S = 2.0  # passé gardé pour l'estimation des niveaux
-    LAG_S = 1.0  # futur exigé avant de rendre un caractère
-    STEP_S = 0.25  # un calcul par quart de seconde de signal
+    CONTEXT_S = 2.0
+    LAG_S = 1.0
+    STEP_S = 0.25
 
     def __init__(self, baud=50.0):
         self.rate = SPS * float(baud)
@@ -133,17 +197,19 @@ class ITA2SequenceDecoder:
     def reset(self):
         self.m = np.zeros(0)
         self.s = np.zeros(0)
-        self.offset = 0  # rang absolu du premier échantillon gardé
-        self.base = 0  # rang absolu où reprend le décodage
+        self.offset = 0
+        self.base = 0
         self.shift = "LTRS"
         self.last_run = 0
+        self.rythme = Rythme()
+        self.last_start = None
+        self.trames = []  # (rang du départ, 5 vraisemblances) : matière de la seconde lecture (relecture.py)
 
     @property
     def now(self):
         return self.offset + len(self.m)
 
     def feed(self, m, s, inverted=False, flush=False, fast=False):
-        """m, s : enveloppes des deux voies. Renvoie [(caractère, confiance 0..1, rang absolu du départ), …]."""
         self.m = np.concatenate([self.m, m])
         self.s = np.concatenate([self.s, s])
         if not flush and self.now - self.last_run < self.STEP_S * self.rate:
@@ -154,24 +220,40 @@ class ITA2SequenceDecoder:
         if limit <= self.base or len(self.m) < 20 * SPS:
             return []
         hi, lo = (self.s, self.m) if inverted else (self.m, self.s)
-        starts, bits, conf, edges = best_sequence(mark_likelihood(hi, lo, fast), first)
-        out, frame, resume = [], int(round((6.0 + STOP_BITS) * SPS)), None
-        begin = self.base
+        brut = mark_likelihood(hi, lo, fast)
+        ll = oeil(brut, hi, lo)
+        moy = np.convolve(brut, np.ones(5) / 5.0, mode="same")  # bits rendus à la seconde lecture : vraisemblance non pondérée
+        begin, pas = self.base, self.rythme.pas
+        prev = self.last_start - begin if self.last_start is not None else None
+        starts, bits, conf, edges = best_sequence(ll, first, pas, prev)
+        out, resume = [], None
+
+        def garde(a):
+            k = np.minimum(first + a + (np.arange(1, 6) + 1) * SPS - 1, len(moy) - 1)
+            self.trames.append((begin + a, moy[k].copy()))
+
         for a in starts:
             at = begin + a
-            if at + frame > limit:
+            if at + FRAME > limit:
                 resume = min(at, limit) if resume is None else resume
                 break
-            resume = at + frame
+            resume = at + FRAME
             if edges[a] <= 0.0:
-                continue  # ni départ ni arrêt : pas un caractère
+                if pas and self.last_start is not None and abs(at - self.last_start - pas) <= JEU:
+                    self.last_start = at  # caractère perdu dans un creux : le rythme continue
+                    garde(a)
+                continue
+            if self.last_start is not None:
+                self.rythme.ajoute(at - self.last_start, conf[a] > 1.0)
+            self.last_start = at
+            garde(a)
             code = sum(1 << i for i in range(5) if bits[i, a] > 0)
             tok = (ITA2_LTRS if self.shift == "LTRS" else ITA2_FIGS).get(code, "")
             if tok in ("<LTRS>", "<FIGS>"):
                 self.shift = tok[1:-1]
             elif tok and tok != "\a":
                 out.append((tok, float(np.clip(conf[a] / CONF_FULL, 0.0, 1.0)), at))
-        self.base = max(begin, limit if resume is None else resume)  # repos : on avance jusqu'à la limite
+        self.base = max(begin, limit if resume is None else resume)
         drop = max(0, self.base - int(self.CONTEXT_S * self.rate) - self.offset)
         self.m, self.s, self.offset = self.m[drop:], self.s[drop:], self.offset + drop
         return out

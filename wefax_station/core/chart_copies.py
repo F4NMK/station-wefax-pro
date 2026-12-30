@@ -66,7 +66,7 @@ def _echoes_separated(stem, suffix):
     try:
         meta = json.loads((stem.parent / f"{stem.name}{suffix}.json").read_text(encoding="utf-8"))
         done = meta.get("seconde_passe") or {}
-        return bool(done.get("echos") or done.get("qrm_corrige"))
+        return bool(done.get("echos") or done.get("qrm_corrige") or done.get("methode"))
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -126,7 +126,9 @@ def find_copies(stem, meta, max_age_h=MAX_AGE_H, max_copies=MAX_COPIES):
             img, conf, p2 = _best_version(js.with_suffix(""))
             if img is None:
                 continue
+            llr = img.with_name(img.name.replace("_decodee.png", "_llr.png"))  # 2.52.0
             found.append({"stem": js.with_suffix(""), "decodee": img, "confiance": conf, "seconde_passe": p2,
+                          "llr": llr if llr.exists() else None,
                           "meta": m, "quand": t, "partielle": root.name == PARTIAL_DIR,
                           "meme_produit": same})
     found.sort(key=lambda d: d["quand"], reverse=True)

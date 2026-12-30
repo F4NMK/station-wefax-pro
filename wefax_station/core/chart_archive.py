@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from wefax_station.dsp.gap_realign import find_gap_shifts
-from wefax_station.dsp.chart_restore import find_clipped_edge, find_frame_line, find_wrap_cut, trim_blank_rows, trim_phasing_rows
+from wefax_station.dsp.chart_restore import find_clipped_edge, find_frame_line, find_wrap_cut, phasing_band, trim_blank_rows
 from wefax_station.storage import layout
 from wefax_station.storage.atomic import (
     CONFIDENCE_LEVELS,
@@ -47,7 +47,14 @@ def finalize_sheet_geometry(sheet, phase_locked_from_header=False, slant_px_per_
     #    une ligne contenant du dessin n'est jamais retirée.
     if n >= 200:
         # 2.14.5 — lignes de phasage tracées en tête (bande noire de 45 lignes, DDH3 du 28/11)
-        ph = trim_phasing_rows(sheet.raw[:n])
+        ph, pulse = phasing_band(sheet.raw[:n])
+        if ph > 0 and pulse is not None and not phase_locked_from_header:
+            # 2.52.0 — début de ligne lu sur l'impulsion : la carte de 02:35 le 30/12 était coupée en son milieu
+            sheet.raw[:n] = np.roll(sheet.raw[:n], -pulse, axis=1)
+            sheet.roll_conf(-pulse, n)
+            sheet.phase_offset_px = (sheet.phase_offset_px + pulse) % LINE_PX
+            phase_locked_from_header = True
+            msgs.append(f"📐 Début de ligne lu sur les lignes de phasage (décalage {pulse} px).")
         if ph > 0:
             sheet.crop(ph, n)
             msgs.append(f"✂️ {ph} lignes de phasage retirées en tête de carte.")
@@ -102,7 +109,7 @@ def finalize_sheet_geometry(sheet, phase_locked_from_header=False, slant_px_per_
     return msgs
 
 
-def write_chart_files(stem, raw, confidence, signed, map_height, compact_mode="OFF", meta=None, on_warning=None):
+def write_chart_files(stem, raw, confidence, signed, map_height, compact_mode="OFF", meta=None, on_warning=None, llr=None):
     """Écrit les fichiers d'une carte. `stem` : chemin sans suffixe (…/cartes/20261129_133126_568925_DDK3).
 
     Renvoie (fichiers écrits, chemin de la copie compacte ou None). La fiche JSON reçoit les champs
@@ -116,6 +123,8 @@ def write_chart_files(stem, raw, confidence, signed, map_height, compact_mode="O
     if confidence is not None and len(confidence) == n:
         # carte de confiance : blanc = pixel mesuré de façon fiable, noir = pixel reconstitué / absent
         outputs.append(("_confiance.png", confidence))
+    if llr is not None and len(llr) == n:
+        outputs.append(("_llr.png", llr))  # 2.52.0 — preuves du décodeur à deux dimensions, additionnées lors des rediffusions
     outputs.append(("_carte.png", signed))
     # 2.11.0 — seule la carte finale reste à côté de sa fiche ; les images techniques dans « details »
     det_dir = stem.parent / layout.DETAILS

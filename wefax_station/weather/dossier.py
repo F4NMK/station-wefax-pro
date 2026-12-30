@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from wefax_station.weather.rtty_parse import parse_point_forecasts
+from wefax_station.weather.edition_merge import complete
 from wefax_station.weather.rtty_repair import repair_bulletin
 
 _HDR_STATION = re.compile(r"Station\s*:\s*(\S+)\s*\(([\d.]+)\s*kHz\)")
@@ -110,7 +111,7 @@ def assemble(docs, now=None):
     docs = sorted(docs, key=lambda x: x["time"])
     used, skipped = [], []
     observations = []
-    points, areas_text = {}, []
+    points, areas_text, tables = {}, [], []
     unreadable = {}
     for doc in docs:
         kind, why = classify(doc["body"])
@@ -133,7 +134,11 @@ def assemble(docs, now=None):
             _WMO.search(doc["body"].upper())
         )
         used.append(doc)
-        for p in parse_point_forecasts(repaired, repaired=True):
+        # 2.52.0 — même édition rediffusée, reconnue à son contenu : ses échéances comblent les trous de celle-ci
+        table = {"points": parse_point_forecasts(repaired, repaired=True), "time": doc["time"], "station": doc["station"]}
+        completed, doc["edition"] = complete(table, tables)
+        tables.append(table)
+        for p in completed:
             p["source"] = doc
             old = points.get(p["point"])
             if old is not None and doc["wmo"] and old["source"].get("wmo") == doc["wmo"]:
@@ -176,6 +181,14 @@ def day_dirs_for(workspace, now=None):
     return out
 
 
+def _edition_note(doc):
+    """2.52.0 — ce que les autres réceptions de la même édition ont apporté, et leurs désaccords."""
+    e = doc.get("edition") or {}
+    note = f" — {e['ajoutees']} échéance(s) reprises de {', '.join(s[0] + ' UTC' for s in e['sources'])}" if e.get("ajoutees") else ""
+    n = len(e.get("contradictions") or [])
+    return note + (f" — {n} échéance(s) lue(s) autrement dans une autre réception" if n else "")
+
+
 def sources_lines(dossier, now=None):
     now = now or dossier.get("now") or datetime.now(timezone.utc)
     L = []
@@ -199,7 +212,7 @@ def sources_lines(dossier, now=None):
         rep_n = f" — reçu {len(ds)} fois ({times[0]:%d/%m %H:%M} → {times[-1]:%H:%M} UTC), échéances fusionnées" if len(ds) > 1 else ""
         L.append(
             f" • {d['time']:%d/%m %H:%M} UTC ({'en cours' if d.get('live') else (f'il y a {age_h:.0f} h' if age_h >= 1 else f'il y a {age_h * 60:.0f} min')}) — "
-            f"{d['station']} {d['freq']:.1f} kHz — {what}{lis}{rep_n}"
+            f"{d['station']} {d['freq']:.1f} kHz — {what}{lis}{rep_n}{_edition_note(d)}"
         )
     obs_docs = dossier.get("obs_docs") or []
     if obs_docs:

@@ -11,12 +11,15 @@
 
 import numpy as np
 
+from wefax_station.rtty.burst_weight import BurstWeight
+
 SPS = 16  # échantillons par bit après décimation
 
 
 class FSKDemodulator:
     PEAK_DECAY_BITS = 5.0  # durée d'oubli d'une crête, en bits
-    def __init__(self, fs, baud, shift_hz, center_hz):
+    def __init__(self, fs, baud, shift_hz, center_hz, burst_weight=False):
+        self.burst_weight = burst_weight  # 2.52.0 — RTTY : salves du secteur, clics et orages écartés (rtty/burst_weight.py)
         self.configure(fs, baud, shift_hz, center_hz)
 
     def configure(self, fs, baud, shift_hz, center_hz):
@@ -44,6 +47,7 @@ class FSKDemodulator:
         self.hist_s = np.zeros(0)
         self.last_ratio = np.zeros(0)
         self.last_ms = (np.zeros(0), np.zeros(0))
+        self.weight = BurstWeight(self.fs, self.baud, self.shift_hz, self.center_hz) if self.burst_weight else None
 
     @property
     def f_mark(self):
@@ -58,6 +62,8 @@ class FSKDemodulator:
         n = len(x)
         if n == 0:
             return np.zeros(0), np.zeros(0)
+        if self.weight is not None:
+            x = self.weight.process(x)
         k = np.arange(n, dtype=np.float64)
         wm = 2 * np.pi * self.f_mark / self.fs
         ws = 2 * np.pi * self.f_space / self.fs

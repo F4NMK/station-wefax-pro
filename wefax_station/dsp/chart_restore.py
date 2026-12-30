@@ -509,41 +509,77 @@ def trim_blank_rows(img, conf=None, keep=12, flat_std=5.0):
     return max(0, top - keep), min(n, bottom + keep)
 
 
-def trim_phasing_rows(img, max_rows=200, dark_min=0.65):
-    """2.14.5 — Lignes de phasage tracées en tête de carte (fond noir + impulsion blanche de 5 %).
+PULSE_PX = 90  # 5 % d'une ligne de 1809 points
+PULSE_ROWS = 6     # lignes moyennées ensemble pour voir l'impulsion
 
-    Sur un signal bruité, le phasage n'est pas reconnu à chaque ligne et une partie est tracée : bande
-    noire de 45 lignes en tête des cartes DDH3 du 28/11 (16:36 et 18:00). 2.51.0 : la bande noire peut commencer jusqu'à
-    12 lignes plus bas (bruit ou fin du START au-dessus ; carte des vagues du 29/12 21:47, 4 lignes). Une suite de lignes noires en
-    tête n'est retirée que si sa moyenne montre l'impulsion blanche concentrée sur quelques colonnes (une
-    image satellite sombre n'est jamais concernée). Retourne le nombre de lignes à retirer en tête.
-    """
-    a = np.asarray(img, dtype=np.float32)
-    n = a.shape[0]
-    if n < 100:
-        return 0
-    lim = min(max_rows, n)
-    dark = (a[:lim] < 128).mean(axis=1)
-    end, gap = 0, 0
-    first = int(np.argmax(dark >= dark_min)) if bool((dark >= dark_min).any()) else lim
-    if first > 12 or (first > 2 and float((dark[first : first + 8] >= dark_min).mean()) < 0.7):
-        return 0
-    for i in range(first, lim):
-        if dark[i] >= dark_min:
-            end, gap = i + 1, 0
-        else:
-            gap += 1
-            if gap > 2:
-                break
-    if end < 2:
-        return 0
-    white = (a[first:end] > 180).mean(axis=0)
-    band = np.convolve(np.tile(white, 2), np.ones(60) / 60.0, mode="same")
-    if band.max() < 0.5 or float(np.median(white)) > 0.25:
-        return 0
-    while end < lim and dark[end] >= 0.3 and end < n - 50:
-        end += 1  # lignes de transition (fin du phasage, début du dessin)
-    return end
+
+def _pulse(rows, papier):
+    """Impulsion blanche unique et étroite sur fond sombre partout ailleurs, dans la moyenne de quelques lignes : sa première
+    colonne, ou None."""
+    p = rows.mean(axis=0)
+    w = len(p)
+    c = np.convolve(np.concatenate([p, p[: PULSE_PX - 1]]), np.ones(PULSE_PX) / PULSE_PX, mode="valid")
+    x = int(np.argmax(c))
+    reste = np.roll(p, -x)[PULSE_PX + 20 : -20]
+    pires = reste[: len(reste) // 60 * 60].reshape(-1, 60).mean(axis=1)
+    mi = 0.5 * (float(c[x]) + float(reste.mean()))
+    if float(c[x]) - float(reste.mean()) < 0.35 * papier or float(pires.max()) > mi:
+        return None
+    # bords : l'impulsion fait 90 points, pas une marge ni un aplat plus large
+    clair = np.convolve(np.concatenate([p[-10:], p, p[:10]]), np.ones(21) / 21, mode="valid") > mi
+    return x if 0.6 * PULSE_PX <= int(clair.sum()) <= 1.7 * PULSE_PX and w else None
+
+
+def phasing_band(img, max_rows=200, min_rows=5):
+    """Lignes de phasage en tête : (nombre de lignes à retirer, colonne où commence l'impulsion blanche, ou None).
+
+    Ligne par ligne, le bruit cache le motif (fond noir, impulsion blanche de 5 %). Sur la moyenne de quelques lignes il ressort.
+    La bande sombre est d'abord délimitée par le niveau moyen des lignes, puis n'est retirée que si l'impulsion s'y voit dans
+    au moins la moitié des tranches (elle peut changer de place : le cadrage se corrige pendant le phasage). Une image sombre
+    n'a pas cette impulsion."""
+    a = np.asarray(img, np.float32)
+    if a.ndim != 2 or len(a) < 100 or a.shape[1] < 8 * PULSE_PX:
+        return 0, None
+    lim = min(max_rows, len(a) // 2)
+    fond = a[:lim].mean(axis=1)
+    papier = float(np.median(a[lim:].mean(axis=1)))
+    pad = np.pad(fond, 2, mode="edge")
+    lisse = np.median(np.stack([pad[i : i + lim] for i in range(5)]), axis=0)
+    sombre = float(lisse[:20].min())
+    if sombre > 0.62 * papier:
+        return 0, None
+    seuil = 0.5 * (sombre + papier)
+    noir = lisse < seuil
+    depart = int(np.argmax(noir))
+    if depart > 12:
+        return 0, None
+    fin, y, trou = depart, depart, 0
+    while y < lim and trou <= 3:
+        fin, trou = (y + 1, 0) if noir[y] else (fin, trou + 1)
+        y += 1
+    while fin > depart and fond[fin - 1] >= seuil:
+        fin -= 1
+    while fin < lim and fond[fin] < seuil:
+        fin += 1
+    if fin - depart < min_rows or fin + 9 > lim:
+        return 0, None
+    # le papier commence d'un coup après la bande ; une image satellite, elle, s'éclaircit peu à peu
+    saut = float(np.median(fond[fin + 1 : fin + 9])) - float(np.median(fond[max(depart, fin - 8) : fin]))
+    if saut < 0.6 * (papier - sombre):
+        return 0, None
+    vus = [_pulse(a[y0 : min(fin, y0 + PULSE_ROWS)], papier) for y0 in range(depart, max(depart + 1, fin - PULSE_ROWS + 1), 3)]
+    if sum(v is not None for v in vus) < 0.5 * len(vus):
+        return 0, None
+    vus.append(_pulse(a[max(depart, fin - PULSE_ROWS) : fin], papier))
+    # début de ligne : seulement si l'impulsion est restée au même endroit dans les trois dernières tranches
+    x, w = vus[-1], a.shape[1]
+    accord = len(vus) >= 3 and None not in vus[-3:] and all(abs((v - vus[-1] + w // 2) % w - w // 2) <= 12 for v in vus[-3:])
+    return int(fin), (int(x) if accord else None)
+
+
+def trim_phasing_rows(img, max_rows=200):
+    """Lignes de phasage tracées en tête de carte (bande noire à impulsion blanche) : nombre de lignes à retirer, 0 sinon."""
+    return phasing_band(img, max_rows)[0]
 
 
 def find_clipped_edge(img, reach=60, block=60):

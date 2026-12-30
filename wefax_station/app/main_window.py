@@ -140,6 +140,7 @@ class StationWefaxApp(
         self.tensor_var = tk.BooleanVar(value=True)
         self.adapt_bin_var = tk.BooleanVar(value=False)
         self.calm_bands_var = tk.BooleanVar(value=False)
+        self.chart_audio_var = tk.BooleanVar(value=False)
         self.dept_overlay_var = tk.BooleanVar(value=False)
         self.operator_callsign_var = tk.StringVar(value="")
         self.stage_badge_widgets = {}

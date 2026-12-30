@@ -456,6 +456,44 @@ def separate_echoes(raw, audio, fs, shift, cancel=None):
     return [out[e - n : e] for n, e in zip(sizes, ends)], info
 
 
+def decode_two_levels(raw, audio, fs, shift, slope_px_per_line=0.0, rotation_quarters=0, cancel=None):
+    """2.52.0 — carte au trait : trajets séparés s'il y a un écho, puis décodeur à deux dimensions (dsp/sequence2d.py).
+
+    Son rendu se passe de la restauration : elle lui ferait perdre 3 à 5 points (traits fins rognés). None si l'arrêt est demandé."""
+    from wefax_station.dsp import sequence2d
+    from wefax_station.dsp.chart_restore import trim_phasing_rows
+
+    t0 = time.monotonic()
+    qrm, noise = find_qrm(audio, fs, shift)
+    echo = separate_echoes(raw, audio, fs, shift, cancel=cancel)
+    if cancel is not None and cancel():
+        return None
+    out = sequence2d.decode(audio if echo is None else echo[0], fs, shift, noise=noise, cancel=cancel)
+    if out is None:
+        return None
+    llr, stats = out
+    # même cadrage que la première passe (phasage, bande blanche), sans suivre ses petits sauts
+    _img, packed = follow_crop(raw, sequence2d.render(sequence2d.calibrate(llr)), sequence2d.to_u8(llr))
+    head = trim_phasing_rows(sequence2d.render(sequence2d.calibrate(sequence2d.from_u8(packed))))
+    if head and len(packed) - head >= 100:
+        packed = packed[head:]
+        stats["lignes_de_phasage_retirees"] = int(head)
+    evidence = sequence2d.calibrate(sequence2d.from_u8(packed))
+    rows = sequence2d.render(evidence)
+    n = min(len(raw), len(rows))
+    stats.update(methode="phase et lignes voisines", lignes=int(len(rows)), duree_s=round(time.monotonic() - t0, 1),
+                 bruit_fond_passe1=round(paper_noise(np.asarray(raw)[:n]), 1), bruit_fond_passe2=round(paper_noise(rows), 1),
+                 retenue=True)
+    if echo is not None:
+        stats["echos"] = echo[1]
+    if qrm is not None:
+        qrm["sn_carte_db"] = stats["sn_points_db"]
+        stats["qrm"] = qrm
+        stats["qrm_corrige"] = noise is not None
+    return {"decodee": rows, "confiance": sequence2d.certainty(evidence), "llr": packed, "bilan": stats,
+            "corps": render_body(sequence2d.ink(rows), sequence2d.certainty(evidence), slope_px_per_line, rotation_quarters, (False, False, False))}
+
+
 def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rotation_quarters=0,
                       qrn_blanker=True, conditioner=True, sharpness="AUTO", restore=(True, True, False),
                       pause_s=0.003, cancel=None):
@@ -466,6 +504,8 @@ def build_second_pass(raw, audio, fs, shift, afc_hz, slope_px_per_line=0.0, rota
     appliquées comme pour la première passe), bilan.
     """
     t0 = time.monotonic()
+    if two_tone_120(raw, audio, fs):
+        return decode_two_levels(raw, audio, fs, shift, slope_px_per_line, rotation_quarters, cancel=cancel)
     echo, res = separate_echoes(raw, audio, fs, shift, cancel=cancel), None
     if cancel is not None and cancel():
         return None

@@ -106,6 +106,9 @@ class MenusMixin:
             rec.add_checkbutton(
                 label="Enregistrer automatiquement chaque carte (START → fin)", variable=self.auto_record_var
             )
+            if hasattr(self, "chart_audio_var"):
+                rec.add_checkbutton(label="Garder le son des cartes archivées (WAV, les 12 dernières)",
+                                    variable=self.chart_audio_var, command=self.save_preferences)
             rec.add_separator()
             rec.add_command(label="Rejouer un enregistrement WAV dans le décodeur…", command=self._replay_wav_dialog)
             rec.add_command(label="Arrêter la relecture", command=lambda: self._stop_replay("Arrêt opérateur"))

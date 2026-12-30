@@ -423,7 +423,7 @@ def exercise_all(st, win, app):
         d.timer.stop()
         saved_log, lines = st.log_event, []
         st.log_event = lines.append
-        t = 5000.0
+        t = __import__("time").monotonic()  # 2.52.0 — « 5000.0 » échouait sur un ordinateur allumé depuis plus de 83 min
         try:
             for phase, db in (("avant", 7.0), ("coupe", 1.0), ("remis", 7.0)):
                 clock = __import__("time").monotonic

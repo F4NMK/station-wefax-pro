@@ -47,7 +47,7 @@ def execute(folder):
     res = build_second_pass(raw=raw, audio=audio, **params)
     if res is None:
         return 4
-    np.savez(folder / "partiel.npz", decodee=res["decodee"], confiance=res["confiance"], corps=res["corps"])
+    np.savez(folder / "partiel.npz", **{k: res[k] for k in ("decodee", "confiance", "corps", "llr") if k in res})
     (folder / "bilan.json").write_text(json.dumps(res["bilan"], default=float), encoding="utf-8")
     (folder / "partiel.npz").replace(folder / "resultat.npz")
     return 0
@@ -79,7 +79,7 @@ def run(params, limit_s=LIMIT_S, poll_s=0.25):
             tail = (folder / "sortie.txt").read_text(encoding="utf-8", errors="replace").strip()[-300:]
             raise RuntimeError(f"calcul séparé, code {child.returncode} : {tail}")
         with np.load(folder / "resultat.npz", allow_pickle=False) as d:
-            res = {k: d[k] for k in ("decodee", "confiance", "corps")}
+            res = {k: d[k] for k in d.files}
         res["bilan"] = json.loads((folder / "bilan.json").read_text(encoding="utf-8"))
         return res
     finally:

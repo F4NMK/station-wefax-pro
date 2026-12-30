@@ -348,14 +348,23 @@ def separate(y, fs, shift=850, cancel=None, piece_s=12.0, delay=None, only_if_wo
 
 # creux de vraisemblance au bon retard. Banc : 0,06 à 0,35 avec écho (0,03 pour un écho presque sans effet), 0,01 à 0,02
 # sans écho. Vrais sons du 27/12 au soir : tous sous 0,05
-DIP_MIN = 0.05
-NOISE_MAX = 0.45  # au-delà (S/N sous 4 dB environ), la suite de points est trop peu sûre pour reconstruire l'écho
+# 2.52.0 — seuils abaissés : le décodeur à deux dimensions qui suit ne supporte pas un second trajet, et profite d'une séparation même
+# imparfaite. Banc (8 cas, ressemblance sur 100) : avec écho, 64 → 75, 68 → 72, 71 → 85 et 55 → 92 ; sans écho, la séparation peut
+# en faire perdre 6. Creux ET gain de vraisemblance séparent ces cas : au moins 0,022 et 0,055 avec écho, au plus 0,027 de gain sans.
+DIP_MIN = 0.02
+# Le plus long retard essayé n'est pas un creux vérifié des deux côtés : dans le bruit, sans aucun écho, c'est lui qui sort (2,05 ms sur
+# toutes les cartes de Northwood du 30/12 et au banc, creux de 0,02 à 0,04).
+DIP_EDGE_MIN = 0.06
+LIKELIHOOD_MIN = 0.04
+NOISE_MAX = 0.60  # au-delà, la suite de points est trop peu sûre pour reconstruire l'écho
 GREY_MAX = 0.45
 
 
 def worthwhile(info):
     """L'écho est-il assez net pour que la carte recombinée soit meilleure ? (banc et vrais sons du 27/12/2026)"""
-    return float(info.get("creux", 0.0)) >= DIP_MIN and float(info.get("bruit", 1.0)) <= NOISE_MAX
+    last_ms = round(DELAYS_PX[-1] / FP * 1000.0, 2)
+    dip_min = DIP_EDGE_MIN if float(info.get("retard_ms", 0.0)) >= last_ms else DIP_MIN
+    return float(info.get("gain_vraisemblance", 0.0)) >= LIKELIHOOD_MIN and float(info.get("creux", 0.0)) >= dip_min and float(info.get("bruit", 1.0)) <= NOISE_MAX
 
 
 def two_tone(raw):

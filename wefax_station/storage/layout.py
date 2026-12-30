@@ -9,7 +9,8 @@ bulletin. Désormais :
       cartes/                  la carte finale (…_carte.png) et sa fiche (….json) — ce que l'on consulte
         partielles/            cartes incomplètes (début ou fin manquant)
         details/               images techniques (décodée, traitée, confiance) et registres
-      bulletins/               texte original (…_original.txt) et traduction (…_traduction_fr.txt) côte à côte
+      bulletins/               texte original (…_original.txt) et traduction (…_traduction_fr.txt) côte à côte ;
+                               seconde lecture (…_relu.txt, 2.52.0), à lire seulement
         details/               registres des bulletins
       mes_bulletins/           bulletins météo rédigés par l'opérateur
       journaux/                journal de session
@@ -43,7 +44,7 @@ LEGACY_MY_BULLETINS = ("bulletins_operateur",)
 # catégorie de document (index des réceptions) -> dossier
 CATEGORY_DIR = {"cartes": CARDS, "bulletins_radio": BULLETINS}
 
-TECH_SUFFIXES = ("_decodee.png", "_traitee.png", "_confiance.png")
+TECH_SUFFIXES = ("_decodee.png", "_traitee.png", "_confiance.png", "_llr.png")
 
 
 def cards_dir(day_dir):
@@ -74,6 +75,16 @@ def bulletin_text_dirs(day_dir):
     """Dossiers où chercher les textes originaux d'un jour (nouveau puis anciens noms)."""
     d = Path(day_dir)
     return [d / BULLETINS] + [d / n for n in LEGACY_BULLETINS]
+
+
+def second_reading_text(original):
+    """2.52.0 — seconde lecture (…_relu.txt) d'un bulletin : (légende, texte), ou None."""
+    p = Path(original)
+    again = p.with_name(p.name.replace("_original.txt", "_relu.txt"))
+    if again.name == p.name or not again.is_file():
+        return None
+    head, _, body = again.read_text(encoding="utf-8", errors="ignore").partition("=" * 78)
+    return next((x for x in head.splitlines() if x.startswith("[SECONDE LECTURE")), "[SECONDE LECTURE]"), body.strip("\r\n")
 
 
 def is_tech_file(name):

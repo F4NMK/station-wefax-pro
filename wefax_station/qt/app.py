@@ -748,6 +748,8 @@ class StationWindow(QMainWindow):
         act(rec, "rec", "Démarrer / arrêter l'enregistrement", st._toggle_recording)
         act(rec, "auto_rec", "Enregistrer automatiquement chaque carte (START → fin)",
             lambda on: (st.auto_record_var.set(bool(on)), st.save_preferences()), checkable=True, checked=st.auto_record_var.get())
+        act(rec, "chart_audio", "Garder le son des cartes archivées (WAV, 13 Mo pour 10 min, les 12 dernières)",
+            lambda on: (st.chart_audio_var.set(bool(on)), st.save_preferences()), checkable=True, checked=st.chart_audio_var.get())
         rec.addSeparator()
         act(rec, "replay", "Rejouer un enregistrement WAV dans le décodeur…", self._replay_dialog)
         act(rec, "stop_replay", "Arrêter la relecture", lambda: st._stop_replay("Arrêt opérateur"))

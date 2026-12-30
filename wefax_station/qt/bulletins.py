@@ -380,7 +380,14 @@ class TeleprinterDialog(QDialog):
         self.b_live.show()
         self.b_save.setEnabled(False)
         self.b_clear.setEnabled(False)
-        self.t_orig.setPlainText(text.strip("\n"))
+        shown = text.strip("\n")
+        from wefax_station.storage.layout import second_reading_text
+
+        orig = self._viewed_file()
+        again = second_reading_text(orig) if orig is not None else None
+        if again:  # 2.52.0 — à lire seulement : la synthèse et la traduction restent celles du texte décodé en direct
+            shown += "\n\n" + "=" * 60 + "\n" + again[0] + "\n\n" + again[1]
+        self.t_orig.setPlainText(shown)
         plain, _ = self.arb.interpret_text(clean_raw(text), f"{d['station']} {d['start']:%d/%m %H:%M} UTC", live=False)
         res = self.arb.translator.translate_preserve_critical(text)
         self._fill_translation(plain, res["translated"], keep=False)

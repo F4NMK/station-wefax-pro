@@ -3,6 +3,7 @@
 from wefax_station.core.errors import note_swallowed
 import re
 import json
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -2887,10 +2888,44 @@ class HybridModeArbiter(FrequencyChoiceMixin):
                 best = (e.quality, s)
         return best[1] if best else None
 
+    def _start_second_reading(self, frames, period, raw_text, header, orig_path):
+        """2.52.0 — seconde lecture dans un fil séparé ; écrit « …_relu.txt » à côté de l'original.
+
+        Pour lire seulement : ni la synthèse ni la traduction ne s'en servent. Au banc, elle corrige beaucoup de signes mais rattache
+        5 échéances sur 434 au mauvais point, contre 1 pour la lecture directe."""
+        from wefax_station.rtty.second_reading import LEGEND, MIN_FRAMES, second_reading
+
+        if len(frames) < MIN_FRAMES:
+            return None
+
+        def work():
+            try:
+                res = second_reading(frames, period, raw_text)
+                if res is None:
+                    self.app.log_event(f"📠 Seconde lecture de {orig_path.name} : rien de mieux, original gardé.")
+                    return
+                b = res["bilan"]
+                again = orig_path.with_name(orig_path.name.replace("_original.txt", "_relu.txt"))
+                again.write_text(header.replace("=" * 78, LEGEND + "\n" + "=" * 78) + res["texte"] + "\n", encoding="utf-8")
+                self.app.log_event(
+                    f"📠 Seconde lecture : {again.name} — échéances lisibles {b['echeances_original']} → {b['echeances_relu']}, "
+                    f"{b['restituees_pct']:.1f} % des signes retrouvés par le contexte, {b['illisibles_pct']:.1f} % illisibles (¤)."
+                )
+            except Exception as exc:
+                self.app.log_event("📠 Seconde lecture non faite : " + repr(exc))
+
+        t = threading.Thread(target=work, daemon=True, name="seconde-lecture")
+        self._second_reading_thread = t
+        t.start()
+        return t
+
     def save_current_rtty_bulletin(
         self, trigger_reason: str = "Fin de bulletin", manual: bool = False, text: str = None
     ) -> tuple:
         raw_text = (self.rtty_raw_buffer if text is None else text) or ""
+        # 2.52.0 — trames de ce bulletin (celles du suivant, déjà commencé, sont laissées) : matière de la seconde lecture
+        rest = len(self.rtty_segment) - len(raw_text) if text is not None and self.rtty_segment.startswith(raw_text) else 0
+        frames, period = self.rtty.take_frames(rest) if text is not None and hasattr(self.rtty, "take_frames") else ([], None)
         # 2.8.5 — même bulletin jamais archivé deux fois (le 16/11 chaque bulletin DDK9 l'a été trois fois,
         # chaque fichier reprenant en plus tous les bulletins précédents de la session).
         digest = hash(re.sub(r"\s+", " ", raw_text).strip())
@@ -2997,6 +3032,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         self.app.log_event(
             f"💾 [BULLETIN RTTY SAUVEGARDÉ] {orig_path.name} ({len(raw_text)} car. | Fiabilité {rel['score_pct']}% [{rel['grade']}] | {seg['product']})"
         )
+        self._start_second_reading(frames, period, raw_text, header_orig, orig_path)
         # 2.10.0 — aperçu du secteur à 3-6 h recalculé avec ce nouveau bulletin (une minute plus tard)
         if hasattr(self.app, "refresh_sector_outlook"):
             try:

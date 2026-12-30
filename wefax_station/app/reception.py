@@ -1418,6 +1418,7 @@ class ReceptionMixin:
                         self.radio.active_station_id, self.radio.actual_freq_khz, meta["pixels_fiables_pct"]
                     )
                 self.last_saved_path = files[-1]
+                self._completed_stem = str(stem)
                 self.current_metadata_path = Path(str(stem) + ".json")
                 self.log_event("SAUVEGARDE VERIFIEE : " + str(files[-1]))
                 self._keep_chart_audio(stem)
@@ -1456,8 +1457,11 @@ class ReceptionMixin:
     KEPT_AUDIO = 12  # 2.41.1 (6 auparavant : une soirée effaçait la journée) — dernières cartes dont l'audio est gardé (11 kHz, 13 Mo pour 10 min) : redécodage et mise au point
 
     def _keep_chart_audio(self, stem):
-        """Audio de la carte en WAV dans « audio » du jour ; seules les KEPT_AUDIO dernières sont gardées."""
-        if getattr(self, "replay_active", False):
+        """Audio de la carte en WAV dans « audio » du jour ; seules les KEPT_AUDIO dernières sont gardées.
+
+        2.52.0 — à la demande seulement (F4NMK : « désactive la génération automatique de fichiers audio tout en laissant le
+        choix ») : menu Réception › Enregistrement audio. La seconde passe travaille en mémoire, elle n'en a pas besoin."""
+        if getattr(self, "replay_active", False) or not self._opt("chart_audio_var", False):
             return None
         try:
             sheet = self._sheet_obj()
@@ -1570,14 +1574,19 @@ class ReceptionMixin:
             stem2 = Path(str(stem) + "_2e_passe")
             meta2 = dict(meta or {})
             pct = reliable_pixels_pct(res["confiance"])
-            if b.get("qrm_corrige") and meta2.get("pixels_fiables_pct") is not None:
+            sequence = bool(b.get("methode"))  # 2.52.0 — décodeur à deux dimensions : sa confiance est celle de ses preuves
+            if b.get("qrm_corrige") and not sequence and meta2.get("pixels_fiables_pct") is not None:
                 pct = meta2["pixels_fiables_pct"]  # 2.45.0 — même signal reçu : corriger l'image ne le rend pas plus fiable
             meta2.update(
                 {
                     "seconde_passe": b,
                     "pixels_fiables_pct": pct,
                     **self._readability_meta(res["decodee"], pct),
-                    "source": "échos séparés : les trajets reçus ont été isolés, remis à l'heure et additionnés, puis redécodés"
+                    "lines": int(len(res["decodee"])),
+                    "source": ("échos séparés, puis " if b.get("echos") else "")
+                    + "décodeur à deux dimensions : phase de l'onde suivie, aidée des lignes voisines"
+                    if sequence
+                    else "échos séparés : les trajets reçus ont été isolés, remis à l'heure et additionnés, puis redécodés"
                     if b.get("echos")
                     else "parasite du secteur corrigé : instants bruités peu crus, puis remplis par leurs voisins sûrs"
                     if b.get("qrm_corrige")
@@ -1586,11 +1595,20 @@ class ReceptionMixin:
             )
             files, _ = write_chart_files(
                 stem2, res["decodee"], res["confiance"], signed, body.shape[0], "OFF", meta2,
-                on_warning=self.log_event,
+                on_warning=self.log_event, llr=res.get("llr"),
             )
             self.last_second_pass_path = files[-1]
+            if sequence:
+                self._show_better_version(stem, signed, res["decodee"])
             echo = b.get("echos")
-            if echo:
+            if sequence:
+                self.log_event(
+                    f"🔎 Carte redécodée en {b.get('duree_s', 0):.0f} s (phase de l'onde et lignes voisines"
+                    + (f", échos séparés : {echo['retard_ms']:.2f} ms, {echo['part_echo'] * 100:.0f} % de la puissance" if echo else "")
+                    + (", bouffées du secteur écartées" if b.get("qrm_corrige") else "")
+                    + f") : pixels fiables {float((meta or {}).get('pixels_fiables_pct') or 0):.0f} → {pct:.0f} %. {files[-1].name}."
+                )
+            elif echo:
                 self.log_event(
                     f"👥 Échos séparés en {b.get('duree_s', 0):.0f} s : second trajet {echo['retard_ms']:.2f} ms après le premier, "
                     f"{echo['part_echo'] * 100:.0f} % de la puissance. Les deux ont été remis ensemble et la carte redécodée : "
@@ -1608,12 +1626,20 @@ class ReceptionMixin:
                     + f". Carte : {files[-1].name} (historique)."
                 )
             pend = (getattr(self, "_pending_fusions", None) or {}).get(str(stem))
-            if pend is not None and (echo or b.get("qrm_corrige") or float(b.get("clics_pct", 0.0)) >= CLICKS_PREFER_PCT):
+            if pend is not None and (sequence or echo or b.get("qrm_corrige") or float(b.get("clics_pct", 0.0)) >= CLICKS_PREFER_PCT):
                 pend["decodee"], pend["confiance"] = res["decodee"], res["confiance"]
-                pend["seconde_passe"] = True
+                pend["seconde_passe"], pend["llr"] = True, res.get("llr")
         except Exception as exc:
             self.log_event("🔁 Seconde passe non enregistrée : " + repr(exc))
         self._launch_fusion(str(stem))
+
+    def _show_better_version(self, stem, signed, decoded):
+        """2.52.0 — la carte terminée encore à l'écran est remplacée par sa meilleure version ; une carte ouverte dans
+        l'historique, ou une réception en cours, n'est pas touchée."""
+        if str(getattr(self, "_completed_stem", "")) != str(stem) or getattr(self, "viewing_archived_file", None):
+            return
+        self.completed_rgb, self.completed_raw = signed, np.asarray(decoded)
+        self.refresh_image_view()
 
     def _note_qrm(self, qrm, meta):
         """2.44.0 — recherche de QRM : une ligne au journal et une dans qrm_station.csv (évolution par heure et par fréquence)."""
@@ -1656,6 +1682,8 @@ class ReceptionMixin:
 
         from wefax_station.core.chart_copies import find_copies, load_gray
         from wefax_station.dsp.chart_fusion import fuse
+        from wefax_station.dsp.chart_repeat import fuse_llr
+        from wefax_station.dsp.sequence2d import certainty, from_u8, ink, render
         from wefax_station.dsp.chart_restore import fused_ink
         from wefax_station.dsp.second_pass import render_body
 
@@ -1672,7 +1700,7 @@ class ReceptionMixin:
                     return
                 current = {"stem": job["stem"], "meta": job["meta"], "seconde_passe": bool(job.get("seconde_passe")),
                            "quand": None, "partielle": Path(str(job["stem"])).parent.name == "partielles",
-                           "img": np.asarray(job["decodee"], np.uint8), "conf": job.get("confiance"),
+                           "img": np.asarray(job["decodee"], np.uint8), "conf": job.get("confiance"), "llr": job.get("llr"),
                            "slope": float(job["slope"])}
                 pieces = [current]
                 for c in copies:
@@ -1683,7 +1711,7 @@ class ReceptionMixin:
                     other = load_gray(c["decodee"])
                     if other is None or other.shape[1] != current["img"].shape[1]:
                         continue
-                    c = dict(c, img=other, conf=load_gray(c["confiance"]),
+                    c = dict(c, img=other, conf=load_gray(c["confiance"]), llr=load_gray(c.get("llr")),
                              slope=float(c["meta"].get("slant_px_per_line") or 0.0))
                     pieces.append(c)
                 # 2.27.2 — base : la copie la plus complète. Une carte prise en cours de route (ou interrompue)
@@ -1693,10 +1721,21 @@ class ReceptionMixin:
                 if longest is not current and len(longest["img"]) >= 1.2 * len(current["img"]):
                     base = longest
                 img, conf = base["img"], base["conf"]
-                used, refused = [], []
+                used, refused, summed = [], [], None
+                # 2.52.0 — réceptions passées par le décodeur à deux dimensions : leurs preuves s'additionnent
+                proofs = [] if base.get("llr") is None else [c for c in pieces if c is not base and c.get("llr") is not None]
+                if proofs:
+                    sure = [True] + [(c.get("meme_produit") if c is not current else base.get("meme_produit")) is not None for c in proofs]
+                    summed, notes = fuse_llr([from_u8(c["llr"]) for c in [base] + proofs], sure)
+                    for c, b in zip(proofs, notes):
+                        (used if b["meme_carte"] else refused).append((c, b))
+                    if summed is not None:
+                        img, conf = render(summed), certainty(summed)
                 for c in pieces:
-                    if c is base:
+                    if c is base or any(c is p for p in proofs):
                         continue
+                    if summed is not None and not c.get("sdr"):
+                        continue  # ancienne copie en niveaux de gris : elle n'apporterait que du bruit
                     if getattr(self, "closing", False):
                         return
                     other = c["img"]
@@ -1722,7 +1761,10 @@ class ReceptionMixin:
                             f"({b.get('blocs_ressemblants_pct', 0):.0f} % de blocs ressemblants)."
                         )
                     return
-                body = fused_ink(render_body(img, conf, base["slope"], rotation, restore))
+                if summed is not None:
+                    body = render_body(ink(img), conf, base["slope"], rotation, (False, False, False))
+                else:
+                    body = fused_ink(render_body(img, conf, base["slope"], rotation, restore))
                 where = None
                 if current["partielle"] and not base.get("partielle"):
                     where = Path(str(job["stem"])).parent.parent  # carte complétée : parmi les cartes
@@ -1756,7 +1798,7 @@ class ReceptionMixin:
         meta = dict(job.get("meta") or {}, station=sdr["station"], pixels_fiables_pct=pct, source="second récepteur")
         return {"stem": stem.with_name(stem.name + "_sdr"), "decodee": None, "confiance": None, "seconde_passe": False,
                 "meta": meta, "quand": None, "partielle": False, "meme_produit": True, "img": img, "conf": conf,
-                "slope": 0.0}
+                "slope": 0.0, "sdr": True}
 
     def _fusion_done(self, job, img, conf, body, used, base=None, where=None):
         try:
@@ -1776,10 +1818,14 @@ class ReceptionMixin:
                     ],
                     "pixels_fiables_pct": reliable_pixels_pct(conf),
                     **self._readability_meta(img, reliable_pixels_pct(conf)),
-                    "source": "fusion de rediffusions : copies recalées puis moyennées selon le bruit de chaque ligne",
+                    "source": "fusion de rediffusions : preuves de chaque réception additionnées"
+                    if any(b.get("methode") for _c, b in used)
+                    else "fusion de rediffusions : copies recalées puis moyennées selon le bruit de chaque ligne",
                 }
             )
             files, _ = write_chart_files(stem2, img, conf, signed, body.shape[0], "OFF", meta2, on_warning=self.log_event)
+            if any(b.get("methode") for _c, b in used):
+                self._show_better_version(job["stem"], signed, img)
             desc = ", ".join(
                 (f"{c['quand']:%H:%M} UTC" if c.get("quand") else "réception actuelle")
                 + f" {c['meta'].get('station', '?')}"

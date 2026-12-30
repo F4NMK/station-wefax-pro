@@ -1,3 +1,25 @@
+# Version 2.52.0 (30/12/2026) — cartes redécodées plus nettes, rediffusions faibles additionnées, son gardé à la demande
+
+- **Demande de F4NMK** : rejouer les sons de la nuit, vérifier les algorithmes, viser les images les plus nettes possibles, et ne plus générer de fichiers audio d'office.
+- **Décodeur à deux dimensions** (`dsp/sequence2d.py`), en seconde passe des cartes en noir et blanc : la phase de l'onde est suivie d'un point à l'autre et les deux lignes voisines aident à trancher ; chaque instant pèse selon son bruit. Banc d'essai (dessin connu, note sur 100, première passe → nouveau) : 20 dB 97 → 99 ; 8 dB 96 → 99 ; 3 dB 94 → 99 ; 0 dB avec parasite du secteur 81 → 93 ; −3 dB avec parasite 65 → 84. Vrai son du 27/12 (DDH3, 19:15), jugé contre la même carte reçue nette : 78 → 82.
+- **Échos** : séparés avant ce décodage, comme en 2.43.0, seulement quand la mesure les confirme (deux critères de plus) : les séparer sans raison faisait perdre jusqu'à 6 points.
+- **Rediffusions au niveau du bruit** (`dsp/chart_repeat.py`) : les cartes de Northwood de 03:11 et 05:11 étaient la même, mais trop bruitées pour être reconnues. Elles le sont maintenant, et leurs preuves s'additionnent point par point. 333 paires de cartes essayées : aucune carte différente acceptée.
+- **Phasage noyé dans le bruit** : la bande est retirée et le début de ligne retrouvé sur l'impulsion.
+- **À l'écran** : la version plus nette remplace la carte terminée. L'originale reste dans l'historique. Les images en gris (satellite) gardent l'ancien décodage. Les fins tirets gris laissés par les instants brouillés sont effacés, les pointillés de la carte restent.
+- **Son des cartes** : plus aucun fichier WAV d'office. Menu Réception › Enregistrement audio › « Garder le son des cartes archivées » pour les 12 dernières. Les fichiers déjà présents ne sont pas effacés.
+- Images : mesuré au banc et sur les sons enregistrés de cette nuit ; pas encore vu en réception directe.
+
+Bulletins RTTY :
+
+- **Cadrage** (`rtty/sequence.py`) : sur signal fort, une suite d'espaces pouvait être lue « ------- » et détruire la valeur voisine (19 lignes touchées dans les bulletins du 27 au 30/12). Corrigé ; le rythme des caractères est mesuré et tenu pendant les creux.
+- **Salves du secteur, clics, orages** (`rtty/burst_weight.py`) : ces instants pèsent moins, d'après le bruit mesuré hors des deux tonalités.
+- **Tableaux** (`weather/rtty_repair.py`) : valeurs impossibles écartées (« force 8-2 », « mer 3,9 m »), échéances rangées au bon jour après une ligne perdue.
+- **Éditions rediffusées** (`weather/edition_merge.py`) : reconnues à leur contenu même sans en-tête, elles comblent les trous ; l'origine est écrite dans les sources. Le 27/12 à 16:12 : 18 → 42 échéances.
+- **Seconde lecture** (`rtty/second_reading.py`) : fichier « …_relu.txt » à côté de l'original, affiché sous lui. À lire seulement, la synthèse ne s'en sert pas : au banc elle rattache encore 5 échéances sur 434 au mauvais point.
+- Banc (13 canaux simulés, 37 réceptions, 518 échéances) : erreurs de signe 8,6 → 4,6 % ; échéances justes 46 → 62 % ; fausses échéances acceptées 13 → 5. Simulation seulement : aucun vrai son RTTY n'était disponible.
+
+test_v2520, test_v2520_rtty.
+
 # Version 2.51.0 (29/12/2026) — l'essentiel du bulletin en dix lignes ; cartes que le logiciel décalait lui-même
 
 - **Constat de F4NMK** : « bulletins météo générés : trop bavard, l'information essentielle n'est pas facile à lire ». Un rapport du 19/12 faisait 73 lignes, avec trois échelles de risque et deux indices de fiabilité.

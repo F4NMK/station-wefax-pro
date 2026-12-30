@@ -48,6 +48,7 @@ LOGIC_OPTIONS = {
     "prevent_sleep": True,
     "qsy_policy": "Confirmation",
     "auto_record_var": False,
+    "chart_audio_var": False,  # 2.52.0 — son de chaque carte gardé en WAV : seulement si l'opérateur le demande
 }
 
 

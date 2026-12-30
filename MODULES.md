@@ -108,6 +108,8 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `radio/qrm_hunt.py` | Chasse au parasite du secteur : lecture en direct et verdict par appareil (2.46.0) | nouveau |
 | `qt/noise_view.py` | Fenêtre unique « Bruit et antenne » : les essais de bruit, un onglet par question (2.48.0) | nouveau |
 | `qt/qrm_view.py` | Fenêtre « Parasite du secteur en direct » (2.46.0) | nouveau |
+| `dsp/sequence2d.py` | Décodeur à deux dimensions des cartes en noir et blanc : phase de l'onde suivie point par point, aidée des lignes voisines ; preuves (log-cotes) par point (2.52.0) | nouveau |
+| `dsp/chart_repeat.py` | Rediffusion d'une même carte reconnue au niveau du bruit, recalée, preuves additionnées (2.52.0) | nouveau |
 | `dsp/gap_realign.py` | Suite d'une carte remise en place après une perte de son (2.45.0) | nouveau |
 | `dsp/noise_shape.py` | Pente du son du poste, mesurée des deux côtés du signal : S/N juste sur n'importe quelle station (2.47.0) | nouveau |
 | `core/chart_job.py` | Seconde passe d'une carte calculée dans un programme séparé, à priorité basse (2.44.0) | nouveau |
@@ -145,6 +147,9 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `weather/grib.py` | Décodeur GRIB 1 sans bibliothèque externe | nouveau (2.8.7) |
 | `weather/local_model.py` | IA embarquée : réseau de neurones en numpy, climat des stations voisines, choix des questions (`assets/ia_meteo.npz`) ; `WorldModel` pour les lieux hors de France, climat inconnu (`assets/ia_meteo_monde.npz`, 2.47.0) | nouveau (2.38.0) |
 | `weather/local_forecast.py` | Prévision à terre 0-12 h : questions, données reçues, mémoire du lieu, lignes du bulletin | nouveau (2.38.0) |
+| `rtty/burst_weight.py` | RTTY : instants de bruit fort (salves du secteur, clics) écartés avant le décodage (2.52.0) | nouveau |
+| `rtty/second_reading.py`, `rtty/reread.py`, `rtty/text_corpus.py` | Seconde lecture d'un bulletin reçu, à lire à côté de l'original ; jamais utilisée par la synthèse (2.52.0) | nouveau |
+| `weather/edition_merge.py` | Même édition d'un tableau de prévisions reconnue à son contenu, trous comblés (2.52.0) | nouveau |
 | `rtty/sequence.py` | RTTY décodé par séquence complète : vraisemblance des deux tonalités, suite de caractères la plus probable | nouveau (2.40.0) |
 | `radio/install_test.py` | Essais de l'installation : mesure à réglages fixes, comparaison de deux montages, verdict | nouveau (2.39.0) |
 | `app/install_watch.py` | Mémoire des montages et des mesures, suivi continu du signal, zip à envoyer | nouveau (2.39.0) |
