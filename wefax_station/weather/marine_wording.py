@@ -89,7 +89,10 @@ WORDING = {
     "WITH WAVES UP TO": "avec des vagues jusqu'à", "ESPECIALLY": "surtout", "POSSIBLY": "peut-être",
     "SIGNIFICANT WAVE HEIGHTS OF UP TO": "des vagues significatives jusqu'à", "SIGNIFICANT WAVE HEIGHTS UP TO": "des vagues significatives jusqu'à",
     "SIGNIFICANT WAVE HEIGHTS OF": "des vagues significatives de", "WAVE HEIGHTS OF UP TO": "des vagues jusqu'à", "WAVE HEIGHTS UP TO": "des vagues jusqu'à",
-    "WEATHER FORECAST": "prévision météo", "THROUGH THE DAY": "au cours de la journée",
+    "INCLUDING": "y compris", "WITH OCCASIONAL": "avec par moments", "OCCASIONAL": "par moments", "MOST LIKELY": "surtout", "FURTHER EAST": "plus à l'est",
+    "FURTHER WEST": "plus à l'ouest", "FURTHER NORTH": "plus au nord", "FURTHER SOUTH": "plus au sud", "VERY ROUGH SEAS": "mer très forte",
+    "VERY ROUGH SEA": "mer très forte", "ROUGH SEAS": "mer forte", "ROUGH SEA": "mer forte", "THE SEA WILL BE VERY ROUGH": "la mer sera très forte",
+    "THE SEA WILL BE ROUGH": "la mer sera forte", "HIGH SEAS": "mer grosse", "WEATHER FORECAST": "prévision météo", "THROUGH THE DAY": "au cours de la journée",
     "SIGNIFICANT WAVE HEIGHTS BETWEEN": "des vagues significatives entre", "REACH": "atteignent", "ALSO POSSIBLE": "aussi possibles", "THESE AREAS": "ces zones",
 }
 SEA_NAMES = ("IONIAN", "LIBYAN", "AEGEAN", "ADRIATIC", "TYRRHENIAN", "LIGURIAN", "BALEARIC", "ALBORAN", "LEVANTINE")
@@ -150,6 +153,9 @@ def prepare(t):
     t = re.sub(rf"(?<![\w-])FROM (?:THE )?({_N}) (OR|TO|AND) (?:THE )?({_N})(?![\w-])(?! OF)",
                lambda m: _FROM[m[1]] + (" " + _OF[m[3]] if m[2] == "TO" else (" ou " if m[2] == "OR" else " et ") + _FROM[m[3]]), t)
     t = re.sub(rf"(?<![\w-])FROM (?:THE )?({_N})(?![\w-])(?! OF)", lambda m: _FROM[m[1]], t)
+    half = {"NORTHERN": "nord", "SOUTHERN": "sud", "EASTERN": "est", "WESTERN": "ouest"}
+    t = re.sub(r"(?<![\w-])((?:OVER|IN) )?THE (NORTHERN|SOUTHERN|EASTERN|WESTERN) HALF OF ",
+               lambda m: ("sur " if m[1] else "") + f"la moitié {half[m[2]]} OF ", t)
     t = re.sub(rf"(?<![\w-])(?:THE )?SEA AREA ({_N}) OF ", lambda m: "la zone maritime " + _OF[m[1]] + " OF ", t)
     t = re.sub(rf"(?<![\w-])(?:IN )?(?:THE )?(?:AREA|WATERS) ({_N}) OF ", lambda m: _OF[m[1]] + " OF ", t)
     t = re.sub(rf"(?<![\w-])({_N}) OF (?=(?:THE )?[A-Z])", lambda m: _OF[m[1]] + " OF ", t)
@@ -174,6 +180,7 @@ def finish(t):
     t = re.sub(r"\b(?:de|des) jusqu'à\b", "jusqu'à", t)
     t = re.sub(r"\ble vent de secteur", "un vent de secteur", t)
     t = re.sub(r"\b([Uu]n) (?:un|une|des) ", r"\1 ", t)
+    t = re.sub(r"(?<![\w'])(?<!des )(?<!de )(?<!fortes )(?<!violentes )rafales de force (?=\d)", "des rafales de force ", t)
     t = re.sub(r"\bavec (rafales|vents|vagues)\b", r"avec des \1", t)
     t = re.sub(r"\bet (vagues) (jusqu'à|de|entre)\b", r"et des \1 \2", t)
     t = re.sub(r"(?<!des )(?<!de )\b((?:orages|averses)(?: (?:violents|locaux|locales|épars|éparses|orageuses))?) sont\b", r"des \1 sont", t)

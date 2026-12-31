@@ -6,6 +6,8 @@
 - **Anglais du DWD** (`weather/marine_wording.py`) : échelle des vents, rafales et leur direction, listes de mers, tournures courantes, relus sur les bulletins anglais reçus en décembre. Un mot connu avec une lettre fausse est reconnu, jamais une direction ni un nombre.
 - **Allemand** : « SUEDWESTDREHEND », levées d'avis.
 - **Texte abîmé par la réception** : « […] » dans l'essentiel au lieu de mots illisibles ; le texte d'origine reste dans l'onglet Réceptions.
+- **Lignes bien reçues déclarées illisibles** : une phrase avec des chiffres et des parenthèses était barrée « [illisible] ». Corrigé.
+- Le bulletin du 31/12 à 16:01 UTC, celui de la capture, est entièrement en français. L'avis affiché parlait de samedi et passait pour actuel.
 - De simples orages isolés ne comptent plus comme un avis de coup de vent.
 
 test_v2531.

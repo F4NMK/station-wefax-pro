@@ -788,6 +788,21 @@ def test_v2531(app, root):
     check("Avis entiers avec leur jour ; hier, après-demain et simples orages laissés de côté",
           len(al) == 3 and al[0].startswith("Aujourd'hui, ") and "Méditerranée occidentale" in al[0]
           and al[2].startswith("Demain, surtout dans le golfe du Lion et la mer Ligure, des rafales de force 9 à 10"), str(al))
+    # bulletin reçu le 31/12 à 16:01 UTC : la ligne affichée (« MEDITERRANEAN SEA, IN SOME AREAS GALE-FORCE WINDS (BFT 8, ») parlait de samedi
+    real = ("FQMM80 EDZW 311400\nISSUED BY MARINE WEATHER SERVICE HAMBURG 31.12.2026, 15 UTC:\nVALID UNTIL SATURDAY:\n"
+            "?BR? ON THURSDAY, NEAR GALE-FORCE WINDS (BFT 7, AROUND 30\nKNOTS) IN SOME AREAS OVER THE NORTHWESTERN MEDITERRANEAN\n"
+            "SEA, INCLUDING THE ADRIATIC SEA, WITH OCCASIONAL\nGALE-FORCE WINDS (BFT 8, UP TO 40 KNOTS) AND GUSTS OF 10\nTO 11 BFT (AROUND 55 KNOTS). "
+            "ON SATURDAY, NEAR GALE-FORCE\nWINDS (BFT 7, AROUND 30 KNOTS) OVER THE WESTERN\nMEDITERRANEAN SEA AND THE NORTHERN HALF OF THE CENTRAL\n"
+            "MEDITERRANEAN SEA, IN SOME AREAS GALE-FORCE WINDS (BFT 8,\nUP TO 40 KNOTS) WITH GUSTS OF 10 BFT (AROUND 50 KNOTS),\n"
+            "PARTICULARLY OVER THE LIGURIAN SEA AND THE GULF OF LION\nGUSTS OF 11 BFT (AROUND 60 KNOTS).\n")
+    full = translate_bulletin(real)
+    from wefax_station.weather.essential import _alert
+
+    one = [_alert(a) for a in gale_warnings_near(real, (43.58, 7.02), 500, translate=True, now=now, days=1)[0]]
+    check("Bulletin du 31/12 : l'avis de samedi n'est plus donné pour maintenant, celui du jour tient en une phrase",
+          one == ["Aujourd'hui, des vents de force 7 par endroits sur le nord-ouest de la Méditerranée, y compris l'Adriatique, avec par "
+                  "moments des vents de force 8 et des rafales de force 10 à 11 Beaufort."], str(one))
+    check("… et aucune ligne bien reçue n'est déclarée illisible", "[illisible]" not in full and not untranslated_words(full.split("samedi:")[-1]), full)
     cut = shorten("Demain, en mer Ligure, des vents de force 8 (coup de vent,")
     check("Avis raccourci sans parenthèse ouverte ; débris de réception remplacés", cut == "Demain, en mer Ligure, des vents de force 8…"
           and readable("Vent fort QZKJW") == "Vent fort […]", cut)

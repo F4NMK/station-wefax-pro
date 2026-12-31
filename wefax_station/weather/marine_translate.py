@@ -720,6 +720,10 @@ _DIR_WARDS = {"NORTH": "le nord", "SOUTH": "le sud", "EAST": "l'est", "WEST": "l
 _RE_WARDS = _alt(_DIR_WARDS)
 
 
+_VOCAB = {w for table in (SEAS, _PARTS, _DIR_ADJ, _DIR_NOUN, _FORCE_WORDS, _DAYS_EN, PHRASES, PLACES, SYNOPTIC, _SMALL, _W.WORDING)
+          for k in table for w in re.findall(r"[A-Z]{2,}", k)} | {"KNOTS", "BFT", "METERS", "METRES", "APPROX"}
+
+
 def _phrase_sub(text, table):
     for src in sorted(table, key=len, reverse=True):
         text = re.sub(rf"(?<![\w-]){re.escape(src)}(?![\w-])", table[src], text)
@@ -947,6 +951,13 @@ def _point_header(line, m):
     return f"{label} — {lat}°{ns} {lon}°{ew}" + (f" — eau {wt} °C" if wt else "")
 
 
+def _plain_prose(up):
+    """2.53.1 — phrase bien reçue malgré ses chiffres et ses parenthèses. Bulletin du 31/12, 16:01 UTC : « ON THURSDAY, NEAR GALE-FORCE
+    WINDS (BFT 7, AROUND 30 » et « UP TO 40 KNOTS) WITH GUSTS OF 10 BFT (AROUND 50 KNOTS), » étaient déclarées illisibles."""
+    words = re.findall(r"[A-Z]{2,}", up.replace("?BR?", " "))
+    return "//" not in up and len(words) >= 4 and sum(w in _VOCAB for w in words) >= 0.75 * len(words)
+
+
 def _garbled(up):
     """Ligne de tableau ou d'en-tête abîmée (« SU )2. 12Z: 1,3- 4 15 M // », « ENGQ AANNEL »)."""
     if _POINT.match(up) or _STAMP.match(up) or _WMO.match(up) or re.search(r"UTC|FORECAST|VORHERSAGE|WARNING|WARNNACHRICHT", up):
@@ -955,6 +966,8 @@ def _garbled(up):
         return False
     # 2.14.6 — en-têtes datés des avis (« HERAUSGEGEBEN AM FREITAG, DEN 20.11.2026 UM 09:10 UHR GZ », « NR. 577 »)
     if re.match(r"\s*(?:HERAUSGEGEBEN|AUSGEGEBEN|ISSUED)\b", up) or re.fullmatch(r"\s*NR\.?\s*\d{1,4}\s*", up):
+        return False
+    if _plain_prose(up):
         return False
     if "//" in up or re.search(r"\b\d{1,2}[A-Z]{0,2}[:.]\s*[A-Z]{0,3}[-\d]", up) and re.search(r"\bM\b|\d\.\d", up):
         return True
