@@ -3,7 +3,7 @@
 
 # Illustrated guide
 
-Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.53.0, December 2026.
+Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.53.1, December 2026.
 
 - [1. What the software does](#en-presentation)
 - [2. Warnings and limitations](#en-warnings)

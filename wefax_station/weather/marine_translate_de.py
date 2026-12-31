@@ -237,6 +237,9 @@ PHRASES = {
     "STARKWIND-, STURM- UND ORKANWARNUNGEN": "avis de grand frais, de tempête et d'ouragan",
     "STARKWIND- UND STURMWARNUNGEN": "avis de grand frais et de tempête",
     "STARKWIND STURMWARNUNGEN": "avis de grand frais et de tempête",
+    "AMTLICHE AUFHEBUNG / MELDUNG": "LEVÉE OFFICIELLE D'AVIS",
+    "AMTLICHE AUFHEBUNG": "LEVÉE OFFICIELLE D'AVIS",
+    "BESTEHT KEINE STARKWIND-, STURM- ODER ORKANWARNUNG": ": aucun avis de grand frais, de tempête ou d'ouragan",
     "AMTLICHE STARKWIND-WARNUNG": "AVIS OFFICIEL DE GRAND FRAIS",
     "AMTLICHE STARKWINDWARNUNG": "AVIS OFFICIEL DE GRAND FRAIS",
     "AMTLICHE STURMWARNUNG": "AVIS OFFICIEL DE TEMPÊTE",
@@ -619,6 +622,7 @@ def translate_prose_de(sentence):
     t = _sub(rf"(?<![\w-])({_RE_DIR})(?: BIS ({_RE_DIR}))? {_RANGE}(?: {_BFT})?(?![\w-])",
              lambda m: _p(_dirs(m.group(1), m.group(2)) + " " + m.group(3) + (f" à {m.group(4)}" if m.group(4) else "")), t)
     t = _sub(rf"(?<![\w-])UMLAUFEND {_RANGE}(?![\w-])", lambda m: _p("variable " + m.group(1) + (f" à {m.group(2)}" if m.group(2) else "")), t)
+    t = _sub(rf"(?<![\w-])({_RE_DIR})DREHEND(?![\w-])", lambda m: _p("tournant " + ("à l'" if DIR[m.group(1)][0] in "eo" else "au ") + DIR[m.group(1)]), t)  # 2.53.1
     t = _sub(rf"(?<![\w-])(RECHTDREHEND|RUECKDREHEND|DREHEND) (?:AUF |NACH )?({_RE_DIR})(?![\w-])",
              lambda m: _p({"RECHTDREHEND": "virant", "RUECKDREHEND": "reculant", "DREHEND": "tournant"}[m.group(1)] + " " + DIR[m.group(2)]), t)
     t = _sub(rf"(?<![\w-])(ZUNEHMEND|ABNEHMEND|AUFFRISCHEND|ABFLAUEND|NACHLASSEND) {_RANGE}(?![\w-])",

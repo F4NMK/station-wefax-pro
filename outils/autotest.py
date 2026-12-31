@@ -751,6 +751,48 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2531(app, root):
+    """2.53.1 — traduction des bulletins anglais du DWD, avis en phrases entières avec leur jour."""
+    print("2.53.1 — bulletins mieux traduits, avis entiers")
+    from datetime import datetime, timezone
+
+    from wefax_station.weather.marine_translate import translate_bulletin, translate_prose, untranslated_words
+    from wefax_station.weather.marine_wording import readable, repair_word, shorten
+    from wefax_station.weather.rtty_parse import gale_warnings_near
+
+    # prose du bulletin reçu le 30/12 à 16:02 UTC (mots abîmés rétablis)
+    t = translate_prose(
+        "ON WEDNESDAY, IN THE EASTERN MEDITERRANEAN, PARTLY NEAR-GALE FORCE TO GALE FORCE GUSTS (BFT 7 AND 8) FROM THE NORTHWEST. "
+        "IN THE CENTRAL AND EASTERN MEDITERRANEAN, LOCAL SHOWERS, SOME WITH POOR VISIBILITY. COASTAL FOG PATCHES IN SOME AREAS AT NIGHT. "
+        "ESPECIALLY OVER THE GULF OF LION AND THE LIGURIAN SEA, ALSO STRONG GALE TO STORM GUSTS (BFT 9 AND 10) WITH SIGMIFICANT "
+        "WAVE HEIGHTS OF 4 TO 5 METERS. IN THE WESTERN MEDITERRANEAN, IN SOME AREAS GALE-FORCE WINDS (BFT 8, APPROX. 40 KNOTS).")
+    check("Bulletin du 30/12 : plus un mot d'anglais, forces justes", not untranslated_words(t)
+          and "rafales de force 7 à 8 (grand frais à coup de vent) du nord-ouest" in t and "rafales de force 9 à 10" in t
+          and "par endroits des vents de force 8 (coup de vent, environ 40 nœuds)" in t, t)
+    near = [translate_prose(f"{a} WINDS") for a in ("NEAR-GALE FORCE", "NEAR GALE FORCE", "NEAR-GALE-FORCE", "NEAR GALE-FORCE", "NER GALE FORCE")]
+    check("Force 7 reste force 7, quelle que soit l'écriture", all("force 7" in x and "force 8" not in x for x in near), str(near))
+    check("Mot à une lettre fausse reconnu, direction jamais devinée", repair_word("THURSDAX") == "THURSDAY"
+          and [repair_word(w) for w in ("AESTERN", "NORTHERM", "SOUTHWEST", "MUNDAYS")] == ["AESTERN", "NORTHERM", "SOUTHWEST", "MUNDAYS"])
+    de = translate_bulletin("WEST 6, SUEDWESTDREHEND.\nFUER DIE DEUTSCHE OSTSEEKUESTE BESTEHT KEINE STARKWIND-, STURM- ODER\nORKANWARNUNG.")
+    check("Allemand : « SUEDWESTDREHEND », aucun avis en vigueur", "tournant au sud-ouest" in de and "aucun avis" in de and "BESTEHT" not in de, de)
+
+    text = ("FQMM79 EDZW 311200\n31.12.26, 12 UTC:\nVALID UNTIL SATURDAY:\n"
+            "ON WEDNESDAY, IN THE LIGURIAN SEA STORM-FORCE WINDS (BFT 10).\n"
+            "ON THURSDAY, SOUTHWESTERLY WINDS INCREASING IN THE WESTERN\nMEDITERRANEAN, IN SOME AREAS GALE-FORCE WINDS (BFT 8,\n"
+            "APPROX. 40 KNOTS) FROM THE WEST. ON FRIDAY, FROM THE WESTERN\nMEDITERRANEAN TO THE ADRIATIC, PARTLY NEAR-GALE FORCE TO\n"
+            "GALE FORCE GUSTS (BFT 7 AND 8). ESPECIALLY OVER THE GULF OF\nLION AND THE LIGURIAN SEA, ALSO STRONG GALE TO STORM GUSTS\n"
+            "(BFT 9 AND 10). ON SATURDAY, IN THE LIGURIAN SEA STORM-FORCE\nGUSTS. IN THE WESTERN AND CENTRAL MEDITERRANEAN, LOCAL\n"
+            "SHOWERS AND ISOLATED THUNDERSTORMS.\n")
+    now = datetime(2026, 12, 31, 17, 40, tzinfo=timezone.utc)
+    al, _far = gale_warnings_near(text, (43.58, 7.02), 500, translate=True, now=now, days=1)
+    check("Avis entiers avec leur jour ; hier, après-demain et simples orages laissés de côté",
+          len(al) == 3 and al[0].startswith("Aujourd'hui, ") and "Méditerranée occidentale" in al[0]
+          and al[2].startswith("Demain, surtout dans le golfe du Lion et la mer Ligure, des rafales de force 9 à 10"), str(al))
+    cut = shorten("Demain, en mer Ligure, des vents de force 8 (coup de vent,")
+    check("Avis raccourci sans parenthèse ouverte ; débris de réception remplacés", cut == "Demain, en mer Ligure, des vents de force 8…"
+          and readable("Vent fort QZKJW") == "Vent fort […]", cut)
+
+
 def test_v2530(app, root):
     """2.53.0 — VFO déplacé à la main : bonne fréquence affichée, remise d'un clic sans couper la carte."""
     print("2.53.0 — VFO déplacé à la main : bouton Remettre")
@@ -10654,6 +10696,7 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2531,
             test_v2530,
             test_v2530_echo,
             test_v2521,

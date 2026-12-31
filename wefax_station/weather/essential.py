@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from wefax_station.weather.adrasec import reference_items
+from wefax_station.weather.marine_wording import readable, shorten
 from wefax_station.weather.plain_language import _ORDER, BEAUFORT, JOURS, LEVELS, dir_words, level_of, to_paris, worst_level
 
 TITLE = "L'ESSENTIEL"
@@ -25,6 +26,12 @@ SEA_ADVICE = {2: "petites embarcations : se renseigner avant de sortir",
               3: "sorties déconseillées aux petites unités, vérifier les amarrages",
               4: "rester au port ou à terre, suivre les consignes des autorités"}
 CONF = {"A": "élevée", "B": "bonne", "C": "moyenne", "D": "faible"}
+
+
+def _alert(text):
+    """Avis en une phrase ; trop abîmé par la réception, il est annoncé sans en montrer les débris."""
+    t = readable(text)
+    return shorten(t) if t.count("[…]") < 2 else "avis reçu mais abîmé : le lire dans l'onglet Réceptions"
 
 
 def _num(x):
@@ -164,7 +171,7 @@ def build(now, it=None, nowcast=None, outlook=None, fc=None, vigilance=None, zon
             e["offshore"] = f"{LEVELS[w][0]} {', '.join(places[:2])}, {_when(min(x[1] for x in hit), now)}"
     alerts = [str(g) for g in (nowcast or {}).get("gales", ())]
     alerts += [x for x in fc["alerts"] if not x.startswith("Le bulletin officiel annonce force")] if e["land"] and fc.get("known") else []
-    e["alerts"] = [a if len(a) <= 130 else a[:127].rsplit(" ", 1)[0] + "…" for a in dict.fromkeys(alerts)][:3]
+    e["alerts"] = list(dict.fromkeys(_alert(a) for a in alerts))[:3]
     # une seule confiance : celle de la prévision en mer si elle existe, sinon celle de la prévision à terre
     rel = (nowcast or {}).get("reliability") or {}
     if rel.get("sources"):

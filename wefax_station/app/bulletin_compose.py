@@ -331,7 +331,8 @@ class BulletinComposeMixin:
             )
             # 2.22.1 — position non renseignée : tous les avis sont repris (aucun tri par distance possible)
             near_w, far_n = gale_warnings_near(self.doc_text(d), az.get("sector") or (az["lat"], az["lon"]),
-                                               az["radius"] if az.get("set", True) else 40000, translate=True)
+                                               az["radius"] if az.get("set", True) else 40000, translate=True,
+                                               now=d["start"])
             for w in near_w:
                 L.append(f"    ⚠ {w}")
             if far_n:

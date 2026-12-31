@@ -20,6 +20,7 @@ Tout fonctionne **sans Internet**. Il ne sert qu'aux mises à jour et à la vér
 
 | Depuis | Ce qui améliore les cartes et les bulletins |
 | --- | --- |
+| 2.53.1 | Bulletins mieux traduits, avis en phrases entières avec leur jour, force 7 qui n'est plus lue force 8 |
 | 2.53.0 | VFO déplacé par mégarde : bonne fréquence affichée, bouton « Remettre » sans couper la carte |
 | 2.52.1 | VFO tourné pendant une carte : chaque partie remise à son accord ; jamais de version redécodée moins nette que la première |
 | 2.52 | cartes en noir et blanc redécodées une à quelques minutes après leur fin (phase de l'onde et lignes voisines) ; rediffusions additionnées même au niveau du bruit ; bulletins RTTY moins abîmés par les parasites |

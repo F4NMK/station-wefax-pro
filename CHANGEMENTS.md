@@ -1,3 +1,15 @@
+# Version 2.53.1 (31/12/2026) — bulletins mieux traduits, avis en phrases entières
+
+- **Retour de F4NMK** : l'essentiel affichait « La Méditerranée, dans SOME zones des vents de force 8 (coup de vent) (BFT 8, ».
+- **Avis lus par phrases** (`weather/rtty_parse.py`) : une seule ligne du bulletin était prise, sans son début, sa fin ni son jour. L'avis commence maintenant par son jour (« Demain, surtout dans le golfe du Lion et la mer Ligure… »). Les avis des jours passés ne sont plus repris, et ceux d'au-delà de demain ne font plus monter le niveau du moment.
+- **Force 7 annoncée force 8** : « NEAR-GALE FORCE », écrit avec un trait d'union puis un espace, devenait « NEAR-de force 8 (coup de vent) ». Corrigé.
+- **Anglais du DWD** (`weather/marine_wording.py`) : échelle des vents, rafales et leur direction, listes de mers, tournures courantes, relus sur les bulletins anglais reçus en décembre. Un mot connu avec une lettre fausse est reconnu, jamais une direction ni un nombre.
+- **Allemand** : « SUEDWESTDREHEND », levées d'avis.
+- **Texte abîmé par la réception** : « […] » dans l'essentiel au lieu de mots illisibles ; le texte d'origine reste dans l'onglet Réceptions.
+- De simples orages isolés ne comptent plus comme un avis de coup de vent.
+
+test_v2531.
+
 # Version 2.53.0 (31/12/2026) — VFO déplacé par mégarde : bouton « Remettre »
 
 - **Retour de F4NMK** : le 30/12, le VFO a été heurté pendant deux cartes. Le bouton avançait par pas de 1 kHz et la bonne fréquence (3853,10 kHz) était impossible à retrouver.

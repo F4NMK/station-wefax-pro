@@ -17,6 +17,7 @@ import re
 
 from wefax_station.weather.rtty_parse import _LINE, _POINT, DAYS, WX, _dir_fr
 from wefax_station.weather import marine_translate_de as _DE
+from wefax_station.weather import marine_wording as _W
 
 
 def _fix_shift(text):
@@ -89,6 +90,10 @@ SEAS = {
     "SICILY": ("Sicile", "de la Sicile", "en Sicile"),
     "CRETE": ("Crète", "de la Crète", "en Crète"),
     "CYPRUS": ("Chypre", "de Chypre", "à Chypre"),
+    "GULF OF ANTALYA": ("golfe d'Antalya", "du golfe d'Antalya", "dans le golfe d'Antalya"),
+    "LIBYAN SEA": ("mer de Libye", "de la mer de Libye", "en mer de Libye"),
+    "LEVANTINE SEA": ("mer du Levant", "de la mer du Levant", "en mer du Levant"),
+    "IRMINGER SEA": ("mer d'Irminger", "de la mer d'Irminger", "en mer d'Irminger"),
     "BLACK SEA": ("mer Noire", "de la mer Noire", "en mer Noire"),
     "NORTH SEA": ("mer du Nord", "de la mer du Nord", "en mer du Nord"),
     "BALTIC SEA": ("mer Baltique", "de la mer Baltique", "en mer Baltique"),
@@ -749,7 +754,7 @@ def _part_art(p):
 def translate_prose(sentence):
     """Traduit une phrase (ou un paragraphe) en MAJUSCULES. Les mots inconnus restent en majuscules."""
     t = " " + re.sub(r"\s+", " ", (sentence or "").upper().replace("?BR?", " ")).strip() + " "
-    t = _phrase_sub(t, _FIRST)
+    t = _phrase_sub(_W.prepare(t), _FIRST)
     # 2.29.0 — audit du 19/12 (FQMM79 du 13/12) : nœuds, « environ », grains de force N, mer en double
     t = re.sub(r"(?<![\w-])APPROX\.*(?=\s)", "environ", t)
     t = re.sub(r"(?<![\w-])APPROXIMATELY(?![\w-])", "environ", t)
@@ -879,6 +884,7 @@ def translate_prose(sentence):
     t = re.sub(r"\bvents de jusqu'à", "vents jusqu'à", t)
     t = re.sub(r"\bet rafales de force", "et des rafales de force", t)
     t = re.sub(r"\ben (?!(?:" + "|".join(re.escape(g) for g in _GERUNDS_AFTER_EN) + r"))(?=[a-zé]+ant\b)", "en ", t)
+    t = _W.finish(t)
     t = re.sub(r"\s+([,.;])", r"\1", t)
     t = re.sub(r"\s{2,}", " ", t).strip()
     # majuscule en début de phrase
