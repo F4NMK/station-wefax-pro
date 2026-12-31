@@ -354,6 +354,8 @@ def separate(y, fs, shift=850, cancel=None, piece_s=12.0, delay=None, only_if_wo
 DIP_MIN = 0.02
 # Le plus long retard essayé n'est pas un creux vérifié des deux côtés : dans le bruit, sans aucun écho, c'est lui qui sort (2,05 ms sur
 # toutes les cartes de Northwood du 30/12 et au banc, creux de 0,02 à 0,04).
+# 2.53.0 — vrai aussi entre les deux derniers retards, où la parabole s'appuie sur ce bord : faux écho à 1,93 ms, creux 0,048. Banc, vrais
+# échos de 1,85 et 1,95 ms à −3 et −8 dB : creux de 0,063 à 0,35, tous gardés.
 DIP_EDGE_MIN = 0.06
 LIKELIHOOD_MIN = 0.04
 NOISE_MAX = 0.60  # au-delà, la suite de points est trop peu sûre pour reconstruire l'écho
@@ -362,8 +364,8 @@ GREY_MAX = 0.45
 
 def worthwhile(info):
     """L'écho est-il assez net pour que la carte recombinée soit meilleure ? (banc et vrais sons du 27/12/2026)"""
-    last_ms = round(DELAYS_PX[-1] / FP * 1000.0, 2)
-    dip_min = DIP_EDGE_MIN if float(info.get("retard_ms", 0.0)) >= last_ms else DIP_MIN
+    edge_ms = round(DELAYS_PX[-2] / FP * 1000.0, 2)
+    dip_min = DIP_EDGE_MIN if float(info.get("retard_ms", 0.0)) > edge_ms else DIP_MIN
     return float(info.get("gain_vraisemblance", 0.0)) >= LIKELIHOOD_MIN and float(info.get("creux", 0.0)) >= dip_min and float(info.get("bruit", 1.0)) <= NOISE_MAX
 
 

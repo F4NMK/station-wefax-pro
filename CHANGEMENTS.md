@@ -5,8 +5,9 @@
 - **↩ Remettre** : la fréquence exacte est renvoyée puis relue sur le poste. Mode, filtre, AGC et gains ne sont pas touchés ; la carte en cours n'est ni archivée ni coupée. Rien n'est réglé sans ce clic.
 - **Garder** : fréquence changée exprès, le message disparaît.
 - Tous postes Icom et Yaesu reconnus. Rien pendant un scan, une relecture ou une session Winlink. Vérifié sur postes simulés, pas encore sur un vrai poste.
+- **Cartes très bruitées** : le bruit pouvait être pris pour un écho proche du plus long retard essayé (1,93 ms), et la carte redécodée en tenait compte à tort. Corrigé.
 
-test_v2530.
+test_v2530, test_v2530_echo.
 
 # Version 2.52.1 (31/12/2026) — VFO tourné pendant une carte, licence EUPL, guide sur GitHub
 

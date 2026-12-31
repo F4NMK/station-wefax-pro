@@ -838,6 +838,18 @@ def test_v2530(app, root):
           shown[1:] == [(3853.0, 3853.1), None] and done and not cut and line == 700 and vfo["hz"] == 3853100, str(shown))
 
 
+def test_v2530_echo(app, root):
+    """2.53.0 — bruit pris pour un écho entre les deux derniers retards essayés."""
+    print("2.53.0 — faux écho près du plus long retard")
+    from wefax_station.dsp.multipath import worthwhile
+
+    noise = {"retard_ms": 1.93, "creux": 0.048, "gain_vraisemblance": 0.085, "bruit": 0.368}
+    real = {"retard_ms": 1.89, "creux": 0.066, "gain_vraisemblance": 0.046, "bruit": 0.265}
+    short = {"retard_ms": 1.2, "creux": 0.03, "gain_vraisemblance": 0.06, "bruit": 0.3}
+    check("Faux écho écarté ; écho faible du banc à 1,95 ms et écho plus court gardés",
+          not worthwhile(noise) and worthwhile(real) and worthwhile(short))
+
+
 def test_v2521(app, root):
     """2.52.1 — VFO tourné pendant une carte : accord suivi ; version redécodée moins nette jamais montrée."""
     print("2.52.1 — VFO tourné pendant une carte, première version gardée si elle est la plus nette")
@@ -10643,6 +10655,7 @@ def main():
             test_v2491,
             test_v2500,
             test_v2530,
+            test_v2530_echo,
             test_v2521,
             test_v2520_rtty,
             test_v2520,
