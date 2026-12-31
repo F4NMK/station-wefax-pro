@@ -1,3 +1,13 @@
+# Version 2.53.0 (31/12/2026) — VFO déplacé par mégarde : bouton « Remettre »
+
+- **Retour de F4NMK** : le 30/12, le VFO a été heurté pendant deux cartes. Le bouton avançait par pas de 1 kHz et la bonne fréquence (3853,10 kHz) était impossible à retrouver.
+- **Message sous la barre de boutons**, dès 30 Hz d'écart avec la fréquence demandée par l'application : « VFO déplacé : 3 853,00 kHz au lieu de 3 853,10 ».
+- **↩ Remettre** : la fréquence exacte est renvoyée puis relue sur le poste. Mode, filtre, AGC et gains ne sont pas touchés ; la carte en cours n'est ni archivée ni coupée. Rien n'est réglé sans ce clic.
+- **Garder** : fréquence changée exprès, le message disparaît.
+- Tous postes Icom et Yaesu reconnus. Rien pendant un scan, une relecture ou une session Winlink. Vérifié sur postes simulés, pas encore sur un vrai poste.
+
+test_v2530.
+
 # Version 2.52.1 (31/12/2026) — VFO tourné pendant une carte, licence EUPL, guide sur GitHub
 
 - **Vu sur les données du 30/12 de F4NMK**, premières réceptions directes avec la 2.52.0 : 9 cartes sur 11 redécodées avec plus de points fiables (en médiane 78 → 88 %), et 2 dégradées, à 21:06 et 22:11. Pendant ces deux cartes, le VFO avait été tourné.

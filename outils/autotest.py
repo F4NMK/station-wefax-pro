@@ -751,6 +751,93 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2530(app, root):
+    """2.53.0 — VFO déplacé à la main : bonne fréquence affichée, remise d'un clic sans couper la carte."""
+    print("2.53.0 — VFO déplacé à la main : bouton Remettre")
+    from wefax_station.radio.controller import UnifiedRadioController
+    from wefax_station.radio.yaesu import ascii_freq_cmd
+
+    def rig(protocol):
+        r = UnifiedRadioController()
+        r.log = logs.append
+        r.port_open = r.handshake_ok = True
+        r.protocol = protocol
+        vfo, sent = {"hz": 7878100, "lock": False}, []
+
+        def bcd(hz):
+            s = f"{hz:010d}"
+            return [int(s[k:k + 2], 16) for k in (8, 6, 4, 2, 0)]
+
+        def civ(cmd, *a, **k):
+            sent.append(list(cmd))
+            if cmd[0] == 0x05:
+                if vfo["lock"]:
+                    return [0xFA]
+                vfo["hz"] = int("".join(f"{b:02x}" for b in reversed(cmd[1:6])))
+                return [0xFB]
+            return [0x03] + bcd(vfo["hz"]) if cmd == [0x03] else [0xFB]
+
+        def ascii_cmd(cmd, read_reply=False, **k):
+            sent.append(cmd)
+            if cmd.startswith("FA") and len(cmd) > 3:
+                vfo["hz"] = int(cmd[2:-1])
+            return ascii_freq_cmd(vfo["hz"], 9) if cmd == "FA;" else ""
+
+        r._civ_transaction, r._yaesu_ascii_cmd = civ, ascii_cmd
+        return r, vfo, sent
+
+    logs = []
+    for protocol, freq_only in (("ICOM CI-V", lambda s: {c[0] for c in s} <= {0x05, 0x03}),
+                                ("YAESU CAT ASCII", lambda s: all(c.startswith("FA") for c in s))):
+        r, vfo, sent = rig(protocol)
+        check(f"{protocol} : avant tout QSY de l'application, rien n'est signalé", r.dial_shift_hz() is None and not r.restore_dial() and not sent)
+        r.set_wefax_frequency(3855.0)
+        vfo["hz"] = 3853000
+        r.poll_vfo_only()
+        check(f"{protocol} : VFO à 3853,00 au lieu de 3853,10 : écart de 100 Hz vu", r.dial_shift_hz() == -100, str(r.dial_shift_hz()))
+        sent.clear()
+        ok = r.restore_dial()
+        check("… remis au hertz près, par la seule commande de fréquence", ok and vfo["hz"] == 3853100 and r.dial_shift_hz() is None
+              and r.actual_freq_khz == 3855.0 and freq_only(sent), str(sent))
+        vfo["hz"] = 3853120
+        r.poll_vfo_only()
+        check("… un écart de 20 Hz ne dérange pas l'opérateur", r.dial_shift_hz() is None)
+        vfo["hz"] = 7074000
+        r.poll_vfo_only()
+        r.keep_dial()
+        check("… « Garder » : la fréquence choisie devient la référence", r.dial_shift_hz() is None and r.dial_target_khz == 7074.0)
+
+    r, vfo, sent = rig("ICOM CI-V")
+    r.set_wefax_frequency(3855.0)
+    vfo.update(hz=3853000, lock=True)
+    r.poll_vfo_only()
+    logs.clear()
+    check("Poste qui refuse la fréquence : dit, et toujours signalé", not r.restore_dial() and r.dial_shift_hz() == -100
+          and any("non remise" in x for x in logs), str(logs))
+
+    shown, cut = [], []
+    vfo["lock"] = False
+    names = ("radio", "show_vfo_moved", "_finalize_completed_wefax_chart", "_sync_ui_from_hardware", "carrier_scan_active", "rx_current_line")
+    keep = {k: app.__dict__.get(k) for k in names}
+    try:
+        app.radio, app.show_vfo_moved, app._sync_ui_from_hardware = r, shown.append, lambda: None
+        app._finalize_completed_wefax_chart = lambda *a, **k: cut.append(a)
+        app.rx_current_line = 700
+        app.carrier_scan_active = True
+        app.refresh_vfo_moved(busy=True)
+        during_scan = app.restore_vfo()
+        app.carrier_scan_active = False
+        app.refresh_vfo_moved()
+        done = app.restore_vfo()
+        line = app.rx_current_line
+    finally:
+        for k, v in keep.items():
+            app.__dict__.pop(k, None) if v is None else setattr(app, k, v)
+    check("Pendant un scan : aucun message, aucun réglage", shown[0] is None and not during_scan)
+    check("Pendant une carte : fréquence remise, la carte continue sans être archivée ni coupée",
+          shown[1:] == [(3853.0, 3853.1), None] and done and not cut and line == 700 and vfo["hz"] == 3853100, str(shown))
+
+
 def test_v2521(app, root):
     """2.52.1 — VFO tourné pendant une carte : accord suivi ; version redécodée moins nette jamais montrée."""
     print("2.52.1 — VFO tourné pendant une carte, première version gardée si elle est la plus nette")
@@ -10555,6 +10642,7 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2530,
             test_v2521,
             test_v2520_rtty,
             test_v2520,

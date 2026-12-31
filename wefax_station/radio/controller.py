@@ -92,6 +92,7 @@ class _UnifiedRadioControllerBase:
         self._width_checked = None
         self.actual_rf_gain = 255  # gain RF lu sur le poste (CI-V 0x14 0x02, 0–255 ; 255 = maximum)
         self._dial_offset_khz = self.usb_dial_offset_khz  # décalage VFO/porteuse du dernier QSY (2.14.1)
+        self.dial_target_khz = None  # 2.53.0 — cadran demandé par le dernier QSY fait sur le poste (None : aucun)
 
     @property
     def rig_name(self):
@@ -516,6 +517,7 @@ class _UnifiedRadioControllerBase:
                 self.preamp_max = 2
                 self._att_byte = 0x20
                 self._width_checked = None
+                self.dial_target_khz = None  # 2.53.0 — nouvelle liaison : l'application n'a encore rien demandé
                 self._rf_profile_ok = None  # profil RF vérifié : celui du poste précédent ne compte plus
                 self._rf_unsupported = {}
                 self.ser = self._open_serial(port, baud, 0.35, *lines, stopbits=self._stop_bits(protocol))
@@ -789,6 +791,7 @@ class _UnifiedRadioControllerBase:
         self.qsy_count = getattr(self, "qsy_count", 0) + 1  # 2.14.1 — un QSY annule un essai de gain RF
         dial_khz = carrier_freq_khz + self._dial_offset_khz
         self.actual_dial_khz = round(dial_khz, 3)
+        self.dial_target_khz = self.actual_dial_khz if self.port_open else None
         freq_hz = int(round(self.actual_dial_khz * 1000.0))
 
         if not self.port_open:
@@ -928,6 +931,7 @@ class _UnifiedRadioControllerBase:
             self.actual_freq_khz = freq_hz / 1000.0
             self.actual_dial_khz = freq_hz / 1000.0
             self._dial_offset_khz = 0.0
+            self.dial_target_khz = self.actual_dial_khz if self.port_open else None
             self.active_station_id = "APRS"
             self.active_station_name = "Veille APRS VHF (AFSK 1200 bauds)"  # 2.31.2 — plus « DWD Pinneberg »
             self.qsy_count = getattr(self, "qsy_count", 0) + 1
@@ -1314,6 +1318,51 @@ class _UnifiedRadioControllerBase:
             f"(porteuse {self.actual_freq_khz:.1f} kHz → {self.active_station_id})"
         )
         return True
+
+    DIAL_SHIFT_MIN_HZ = 30
+
+    def dial_shift_hz(self):
+        """2.53.0 — écart entre le cadran lu sur le poste et celui du dernier QSY, en Hz ; None s'il n'y en a pas."""
+        if self.dial_target_khz is None or not (self.port_open and self.handshake_ok):
+            return None
+        hz = round((self.actual_dial_khz - self.dial_target_khz) * 1000)
+        return hz if abs(hz) >= self.DIAL_SHIFT_MIN_HZ else None
+
+    def keep_dial(self):
+        """L'opérateur garde la fréquence où il a mis le poste."""
+        if self.dial_target_khz is not None:
+            self.dial_target_khz = self.actual_dial_khz
+
+    def restore_dial(self) -> bool:
+        """2.53.0 — remet le cadran du dernier QSY, sur clic de l'opérateur. Fréquence seule (05 / FA) : mode, filtre, AGC
+        et gains ne sont pas touchés, la carte en cours continue. Vrai si le poste relit la bonne fréquence."""
+        if self.dial_target_khz is None or not (self.port_open and self.handshake_ok):
+            return False
+        want = int(round(self.dial_target_khz * 1000))
+        with self.lock:
+            self.qsy_count = getattr(self, "qsy_count", 0) + 1
+            if "ICOM" in self.protocol:
+                s = f"{want:010d}"
+                self._civ_transaction([0x05] + [int(s[k:k + 2], 16) for k in (8, 6, 4, 2, 0)])
+                got = self._civ_freq_hz(self._civ_transaction([0x03], wait_s=0.12))
+            elif "YAESU CAT ASCII" in self.protocol:
+                self._yaesu_ascii_cmd(ascii_freq_cmd(want, self._fa_digits), read_reply=False)
+                time.sleep(0.05)
+                got = parse_ascii_freq(self._yaesu_ascii_cmd("FA;", read_reply=True))
+            elif "YAESU CAT LEGACY" in self.protocol:
+                self._legacy_cmd(legacy_freq_frame(want))
+                got = parse_legacy_freq(self._legacy_cmd(LEGACY_READ_FREQ, 5))
+            else:
+                return False
+            if got:
+                self.actual_dial_khz = round(got / 1000.0, 3)
+                self.actual_freq_khz = round(self.actual_dial_khz - self._dial_offset_khz, 3)
+                self.update_station_metadata_by_freq(self.actual_freq_khz)
+        ok = got is not None and abs(got - want) <= 20
+        self.log(f"↩️ Fréquence remise : cadran {want / 1000:.2f} kHz, relu sur le poste." if ok else
+                 f"⚠️ Fréquence non remise : {want / 1000:.2f} kHz demandé, "
+                 + (f"{got / 1000:.2f} kHz relu" if got else "aucune relecture") + " (VFO verrouillé ou poste en mémoire ?)")
+        return ok
 
     def _update_s_label(self, raw_val: int, max_s9: int = 120):
         if raw_val <= max_s9:

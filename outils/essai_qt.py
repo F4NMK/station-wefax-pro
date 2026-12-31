@@ -641,6 +641,16 @@ def exercise_all(st, win, app):
         expect(win.lbl_alert.isVisibleTo(win), "bandeau d'alerte")
         st.show_alert_banner(None)
         expect(not win.lbl_alert.isVisibleTo(win), "bandeau d'alerte retiré")
+        r = st.radio  # 2.53.0 — VFO déplacé à la main
+        keep = r.port_open, r.handshake_ok, r.actual_dial_khz, r.dial_target_khz
+        r.port_open, r.handshake_ok, r.actual_dial_khz, r.dial_target_khz = True, True, 3853.0, 3853.1
+        st.refresh_vfo_moved()
+        expect(win.vfo_bar.isVisibleTo(win) and "3 853,00 kHz au lieu de 3 853,10" in win.lbl_vfo_moved.text()
+               and "3 853,10" in win.btn_vfo_restore.text(), "VFO déplacé : bonne fréquence affichée")
+        win.btn_vfo_keep.click()
+        expect(not win.vfo_bar.isVisibleTo(win) and r.dial_target_khz == 3853.0, "VFO déplacé : Garder")
+        r.port_open, r.handshake_ok, r.actual_dial_khz, r.dial_target_khz = keep
+        st.refresh_vfo_moved()
         st.show_update_indicator({"behind": 3, "subjects": ["2.31.2 — essai"]})  # 2.31.2
         app.processEvents()
         expect(win.btn_update.isVisibleTo(win) and "3" in win.btn_update.text(), "voyant mise à jour")

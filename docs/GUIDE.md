@@ -3,7 +3,7 @@
 
 # Guide illustré
 
-Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.52.1, décembre 2026.
+Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.53.0, décembre 2026.
 
 - [1. Ce que fait le logiciel](#fr-presentation)
 - [2. Avertissements et limites](#fr-avertissements)
@@ -75,6 +75,8 @@ Un automatisme suit les programmes officiels des émetteurs : il se place sur la
 > Depuis la 2.11.0, chaque jour compte cinq dossiers : `cartes` (la carte et sa fiche ; `partielles` et `details` pour les cartes incomplètes et les images techniques), `bulletins` (texte original et traduction côte à côte), `mes_bulletins`, `journaux`, `audio`.
 >
 > **Bouton « Stations »** (écran principal) : si le scan automatique se trompe, choisissez vous-même la station ; le choix est gardé jusqu'à la fin de la carte suivante (bouton orange), « Rendre la main à l'automatique » reprend le fonctionnement normal.
+>
+> **VFO déplacé par mégarde** : un message donne la bonne fréquence. **↩ Remettre** la rend au poste sans couper la carte en cours ; **Garder** si vous l'avez changée exprès.
 
 > **L'écran : panneaux, zoom, commandes rapides**
 >

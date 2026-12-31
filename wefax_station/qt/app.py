@@ -244,6 +244,24 @@ class StationWindow(QMainWindow):
         consult.addWidget(self.btn_live)
         self.consult_bar.hide()
         lay.addWidget(self.consult_bar)
+        self.vfo_bar = QWidget()  # 2.53.0 — VFO déplacé à la main : bonne fréquence et bouton pour la remettre
+        moved = QHBoxLayout(self.vfo_bar)
+        moved.setContentsMargins(0, 0, 0, 0)
+        self.lbl_vfo_moved = QLabel("")
+        self.lbl_vfo_moved.setWordWrap(True)
+        self.lbl_vfo_moved.setStyleSheet("background:#7c2d12; color:#fed7aa; padding:3px 8px; font-weight:bold;")
+        self.btn_vfo_restore = QPushButton("↩ Remettre")
+        self.btn_vfo_restore.setObjectName("primary")
+        self.btn_vfo_restore.setToolTip("Remettre la fréquence sur le poste. La carte en cours continue, elle n'est pas coupée.")
+        self.btn_vfo_keep = QPushButton("Garder")
+        self.btn_vfo_keep.setToolTip("Vous avez changé de fréquence exprès : ne plus afficher ce message.")
+        self.btn_vfo_restore.clicked.connect(lambda: self.station.restore_vfo())
+        self.btn_vfo_keep.clicked.connect(lambda: self.station.keep_vfo())
+        moved.addWidget(self.lbl_vfo_moved, 1)
+        moved.addWidget(self.btn_vfo_restore)
+        moved.addWidget(self.btn_vfo_keep)
+        self.vfo_bar.hide()
+        lay.addWidget(self.vfo_bar)
         # 2.28.0 — bandeau rouge « aucune réception » (port du poste tenu par un autre programme…)
         self.lbl_alert = QLabel("")
         self.lbl_alert.setWordWrap(True)
@@ -1109,6 +1127,16 @@ class StationWindow(QMainWindow):
     def _update_clicked(self):
         if self.station is not None:
             self.station.software_update_check()
+
+    def show_vfo_moved(self, dials):
+        if not dials:
+            if not self.vfo_bar.isHidden():
+                self.vfo_bar.hide()
+            return
+        now, want = (f"{k:,.2f}".replace(",", " ").replace(".", ",") for k in dials)
+        self.lbl_vfo_moved.setText(f"🎛️ VFO déplacé : {now} kHz au lieu de {want}")
+        self.btn_vfo_restore.setText(f"↩ Remettre {want}")
+        self.vfo_bar.show()
 
     def show_alert_banner(self, text, notify=False):
         """Bandeau rouge sous la barre d'outils ; notification Windows et clignotement de la barre des tâches."""

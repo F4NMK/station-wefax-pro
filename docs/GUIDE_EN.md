@@ -3,7 +3,7 @@
 
 # Illustrated guide
 
-Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.52.1, December 2026.
+Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.53.0, December 2026.
 
 - [1. What the software does](#en-presentation)
 - [2. Warnings and limitations](#en-warnings)
@@ -75,6 +75,8 @@ An automatic scheduler follows the transmitters' official schedules: it tunes to
 > Since 2.11.0 each day holds five folders: `cartes` (the chart and its record; `partielles` and `details` for incomplete charts and technical images), `bulletins` (original text and translation side by side), `mes_bulletins`, `journaux`, `audio`.
 >
 > **“Stations” button** (main screen): when the automatic scan gets it wrong, pick the station yourself; the choice holds until the end of the next chart (orange button), “Rendre la main à l'automatique” returns to automatic operation.
+>
+> **VFO moved by accident**: a message shows the right frequency. **↩ Remettre** puts the radio back on it without cutting the current chart; **Garder** keeps the new one if you meant it.
 
 > **The screen: panels, zoom, quick controls**
 >

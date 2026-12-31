@@ -281,6 +281,12 @@ class QtViewMixin:
             return
         w.show_alert_banner(text, notify=notify and not self.headless)
 
+    def show_vfo_moved(self, dials):
+        """2.53.0 — (cadran lu, cadran voulu) en kHz ; None : rien à signaler."""
+        w = getattr(self, "window", None)
+        if w is not None:
+            w.show_vfo_moved(dials)
+
     def show_audio_source(self, text):
         self.window.lbl_audio.setText(str(text))
 

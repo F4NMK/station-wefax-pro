@@ -782,9 +782,33 @@ class RadioLinkMixin:
             if not busy and self.radio.port_open and self.radio.handshake_ok:
                 if self.radio.poll_vfo_only():
                     self._sync_ui_from_hardware()
+            self.refresh_vfo_moved(busy)
         except Exception as exc:
             self.log_event("⚠️ Suivi du VFO : " + repr(exc))
         self.call_later(self.VFO_FOLLOW_MS, self._vfo_follow_tick)
+
+    def refresh_vfo_moved(self, busy=False):
+        """2.53.0 — VFO déplacé à la main (F4NMK, 30/12 : heurté pendant deux cartes, pas du poste à 1 kHz, impossible de
+        retrouver 3853,10) : la bonne fréquence est affichée, avec un bouton pour la remettre. Rien n'est réglé sans clic."""
+        show = getattr(self, "show_vfo_moved", None)
+        if show is not None:
+            hz = None if busy or getattr(self, "replay_active", False) else self.radio.dial_shift_hz()
+            show(None if hz is None else (self.radio.actual_dial_khz, self.radio.dial_target_khz))
+
+    def restore_vfo(self):
+        """Clic sur « Remettre » : fréquence du dernier QSY, sans archiver ni couper la carte en cours."""
+        if self.connection_busy or self.carrier_scan_active or getattr(self, "winlink_session_active", False):
+            return False
+        ok = self.radio.restore_dial()
+        self._sync_ui_from_hardware()
+        self.refresh_vfo_moved()
+        return ok
+
+    def keep_vfo(self):
+        """Clic sur « Garder » : l'opérateur a changé de fréquence exprès."""
+        self.radio.keep_dial()
+        self.log_event(f"📌 Fréquence du poste gardée par l'opérateur : cadran {self.radio.actual_dial_khz:.2f} kHz.")
+        self.refresh_vfo_moved()
 
     TUNER_NOTE = ("Avant d'émettre, remettez-le en service (appui bref sur TUNER) : le poste émettrait sur une antenne non "
                   "accordée.")
