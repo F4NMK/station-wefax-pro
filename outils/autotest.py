@@ -803,6 +803,9 @@ def test_v2531(app, root):
           one == ["Aujourd'hui, des vents de force 7 par endroits sur le nord-ouest de la Méditerranée, y compris l'Adriatique, avec par "
                   "moments des vents de force 8 et des rafales de force 10 à 11 Beaufort."], str(one))
     check("… et aucune ligne bien reçue n'est déclarée illisible", "[illisible]" not in full and not untranslated_words(full.split("samedi:")[-1]), full)
+    check("Nom de point en majuscules gardé dans l'essentiel, avis abîmé annoncé comme tel",
+          _alert("avis de coup de vent pour GOLFE DU LION") == "avis de coup de vent pour GOLFE DU LION"
+          and "abîmé" in _alert(readable("QZKJW vent fort WXCVB en mer Ligure JKLMN")))
     cut = shorten("Demain, en mer Ligure, des vents de force 8 (coup de vent,")
     check("Avis raccourci sans parenthèse ouverte ; débris de réception remplacés", cut == "Demain, en mer Ligure, des vents de force 8…"
           and readable("Vent fort QZKJW") == "Vent fort […]", cut)

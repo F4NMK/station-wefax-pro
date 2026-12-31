@@ -17,7 +17,7 @@ import re
 from datetime import timedelta
 
 from wefax_station.weather.adrasec import reference_items
-from wefax_station.weather.marine_wording import readable, shorten
+from wefax_station.weather.marine_wording import shorten
 from wefax_station.weather.plain_language import _ORDER, BEAUFORT, JOURS, LEVELS, dir_words, level_of, to_paris, worst_level
 
 TITLE = "L'ESSENTIEL"
@@ -31,7 +31,7 @@ CONF = {"A": "élevée", "B": "bonne", "C": "moyenne", "D": "faible"}
 
 def _alert(text):
     """Avis en une phrase ; trop abîmé par la réception, il est annoncé sans en montrer les débris."""
-    t = re.sub(r" ?\([^()]*\)", "", readable(text))  # « (grand frais, autour de 30 nœuds) » : dans le texte complet
+    t = re.sub(r" ?\([^()]*\)", "", str(text))  # « (grand frais, autour de 30 nœuds) » : dans le texte complet
     return shorten(t, 250) if t.count("[…]") < 2 else "avis reçu mais abîmé : le lire dans l'onglet Réceptions"
 
 

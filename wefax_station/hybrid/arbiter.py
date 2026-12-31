@@ -400,6 +400,7 @@ class HybridModeArbiter(FrequencyChoiceMixin):
 
         Appelée sans argument depuis l'interface ; depuis un fil de travail, lui passer nowcast_inputs()."""
         from wefax_station.weather import nowcast as _nc
+        from wefax_station.weather.marine_wording import readable as _readable
         from wefax_station.weather.rtty_parse import gale_warnings_near as _gales
 
         now = now or datetime.now(timezone.utc)
@@ -422,7 +423,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
         gales = []
         for d in dossier.get("used", []):
             if (now - d["time"]).total_seconds() <= 12 * 3600:
-                gales += _gales(d["body"], qth, radius, translate=True, now=now, days=1)[0]  # 2.20.4 — secteur seulement
+                # débris de réception remplacés ici : plus loin, les noms de points (« GOLFE DU LION ») sont aussi en majuscules
+                gales += [_readable(g) for g in _gales(d["body"], qth, radius, translate=True, now=now, days=1)[0]]  # 2.20.4 — secteur seulement
         return _nc.build_nowcast(
             now=now,
             qth=qth,
