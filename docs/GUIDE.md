@@ -359,3 +359,7 @@ Un SDR (RTL-SDR v3 en échantillonnage direct, Airspy HF+, SDRplay…) et son lo
 | Bandeau rouge « AUCUNE RÉCEPTION » | Le port du poste est tenu par un autre programme (logiciel FT8, CAT, terminal) : le fermer ; la station reprend seule. |
 | Veille APRS refusée | Poste HF seul, ou antenne VHF non déclarée (Réglages › Plan de réception) : le motif est affiché. |
 | Mise à jour refusée | Un fichier du programme a été modifié à la main (Git le protège) ou Git n'est pas installé. |
+
+### Licence
+
+Station WEFAX PRO, © 2026 F4NMK, sous **licence publique de l'Union européenne, EUPL-1.2** (fichier `LICENSE`, [texte officiel français](https://interoperable-europe.ec.europa.eu/sites/default/files/custom-page/attachment/eupl_v1.2_fr.pdf)) : libre d'utilisation, de copie, de modification et de distribution. Qui en distribue une version garde les mentions d'auteur et de licence et donne accès au code source. Fourni en l'état, sans garantie. Le logo et l'indicatif F4NMK ainsi que les cartes montrées ici (© Deutscher Wetterdienst) ne sont pas couverts.

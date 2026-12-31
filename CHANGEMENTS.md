@@ -22,6 +22,8 @@ Dépôt (31/12/2026) :
 
 - **Guide** lisible directement sur GitHub : `docs/GUIDE.md` et `docs/GUIDE_EN.md`, tirés de la même source que le guide du logiciel. Toutes les captures refaites avec l'interface actuelle (elles dataient de la 2.10) ; installation, mise à jour et réglages AGC remis à jour.
 - **Supprimés** : le contrôle des « modules validés » (`outils/module_guard.py`, `validation/`, `wefax_station/validation.py`), jamais employé. `outils/captures.py` réécrit pour l'interface Qt.
+- **Licence** : le logiciel passe sous licence publique de l'Union européenne (EUPL-1.2), pour être partagé avec les équipes ADRASEC et tous les radioamateurs. Fichier `LICENSE`, détails dans `README.md`, section 8.
+- **Version .exe** : le script de compilation cherchait encore le dossier `validation/` supprimé ; corrigé, et la licence est jointe.
 - **Rafales de force 12** : « 118 km/h et plus » au lieu de « 118 à 999 km/h ».
 
 test_v2520, test_v2520_rtty.

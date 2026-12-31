@@ -339,3 +339,7 @@ Dire Wolf (`direwolf.conf`): `ADEVICE USB`, `CHANNEL 0`, `MYCALL F4XYZ`, `MODEM 
 | NAVTEX always silent | Medium-wave antenna; otherwise let the sleep mode handle it. |
 | Red "AUCUNE RÉCEPTION" banner | The radio port is held by another program (FT8, CAT, terminal software): close it; the station resumes by itself. |
 | APRS watch refused | HF-only radio, or no VHF antenna declared (Réglages › Plan de réception): the reason is shown. |
+
+### Licence
+
+Station WEFAX PRO, © 2026 F4NMK, under the **European Union Public Licence, EUPL-1.2** (`LICENSE` file): free to use, copy, modify and distribute. Whoever distributes a version keeps the author and licence notices and gives access to the source code. Provided as is, without warranty. The F4NMK logo and call sign, and the charts shown here (© Deutscher Wetterdienst), are not covered.

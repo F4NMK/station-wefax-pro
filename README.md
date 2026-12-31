@@ -137,7 +137,21 @@ Environnement de compilation séparé (`.venv_compilation`) ; résultat : `dist\
 l'archive `dist\station_wefax_pro_X.Y.Z_windows.zip` à distribuer (guide illustré et logo inclus). Options :
 `--sans-zip`, `--propre`.
 
-## 8. Sources et licences des données
+## 8. Licence, sources et données
+
+**Station WEFAX PRO — © 2026 F4NMK. Sous licence publique de l'Union européenne, EUPL-1.2.**
+Le fichier [LICENSE](LICENSE) contient le texte en anglais ; le [texte officiel français](https://interoperable-europe.ec.europa.eu/sites/default/files/custom-page/attachment/eupl_v1.2_fr.pdf) a la même valeur.
+
+En bref (seul le texte de la licence fait foi) : chacun peut utiliser, copier, modifier et distribuer le logiciel. Qui en
+distribue une version, modifiée ou non, garde les mentions d'auteur et de licence, signale ses modifications et donne accès
+au code source, sous la même licence ou une licence compatible. Le logiciel est fourni en l'état, sans garantie. Il ne
+remplace pas les avis officiels (Météo-France, CROSS).
+
+**Ne sont pas couverts par cette licence** : le logo et l'indicatif F4NMK ; les cartes et bulletins reçus, montrés dans le
+guide, qui restent à leurs services météo (cartes © Deutscher Wetterdienst) ; les données et bibliothèques ci-dessous.
+
+Bibliothèques, installées à part et sous leurs propres licences : PySide6 (LGPL), NumPy, SciPy et pyserial (BSD), OpenCV
+(Apache 2.0), Pillow (MIT-CMU), sounddevice (MIT).
 
 Programmes d'émission : DWD et NOAA (téléchargés et comparés au programme intégré, sur accord de l'opérateur).
 Contours des départements : IGN Admin Express COG 2018, via github.com/gregoiredavid/france-geojson, Licence

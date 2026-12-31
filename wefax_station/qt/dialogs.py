@@ -511,7 +511,7 @@ class AboutDialog(QDialog):
             ("Cartes météo WEFAX · bulletins RTTY DWD · NAVTEX\npilotage des postes Icom (CI-V) et Yaesu (CAT)", "color:#cbd5e1;"),
             ("Conception et développement : Marc — F4NMK\nLe Cannet · Alpes-Maritimes · Provence-Alpes-Côte d'Azur", "color:#e2e8f0;"),
             ("Logiciel portable : tout est enregistré dans le dossier de l'application.\nRepères météo indicatifs : ils "
-             "ne remplacent pas les bulletins officiels (Météo-France, CROSS).\nInterface Qt (PySide6, licence LGPL).", "color:#94a3b8; font-size:9pt;"),
+             "ne remplacent pas les bulletins officiels (Météo-France, CROSS).\n© 2026 F4NMK, licence EUPL-1.2 : libre de copie et de modification, sans garantie.\nInterface Qt (PySide6, licence LGPL).", "color:#94a3b8; font-size:9pt;"),
             ("73 !", "color:#f5c46b; font-family:Consolas; font-size:12pt; font-weight:bold;"),
         ):
             lbl = QLabel(text)

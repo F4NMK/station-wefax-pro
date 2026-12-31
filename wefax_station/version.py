@@ -1,5 +1,8 @@
 """Référence unique de version logicielle et chemins du projet."""
 
+# SPDX-FileCopyrightText: 2026 F4NMK
+# SPDX-License-Identifier: EUPL-1.2
+
 from pathlib import Path
 
 # ==============================================================================
