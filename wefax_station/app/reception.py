@@ -1490,6 +1490,7 @@ class ReceptionMixin:
 
     # ----------------------------------------------- seconde passe (2.25.0)
     SECOND_PASS_MIN_LINES = 200
+    SECOND_PASS_WORSE_PCT = 3.0  # recul de confiance au-delà duquel la première version est gardée (2.52.1)
 
     def _launch_second_pass(self, stem, raw, slope, meta, stamp, reason, confidence=None):
         """Redémodule la carte qui vient d'être archivée à partir de son audio (dsp/second_pass.py), dans un
@@ -1569,12 +1570,19 @@ class ReceptionMixin:
                 )
                 self._launch_fusion(str(stem))
                 return
+            pct = reliable_pixels_pct(res["confiance"])
+            sequence = bool(b.get("methode"))  # 2.52.0 — décodeur à deux dimensions : sa confiance est celle de ses preuves
+            first = (meta or {}).get("pixels_fiables_pct")
+            if sequence and first is not None and pct < float(first) - self.SECOND_PASS_WORSE_PCT:
+                # 2.52.1 — il fait mieux sur toute carte normale ; un recul veut dire que ce qu'il suppose est faux ici
+                self.log_event(f"🔎 Carte redécodée moins nette que la première version (pixels fiables {float(first):.0f} → {pct:.0f} %) : "
+                               "première version gardée.")
+                self._launch_fusion(str(stem))
+                return
             body = res["corps"]
             signed = self.signed_chart(body, stamp, reason, meta)
             stem2 = Path(str(stem) + "_2e_passe")
             meta2 = dict(meta or {})
-            pct = reliable_pixels_pct(res["confiance"])
-            sequence = bool(b.get("methode"))  # 2.52.0 — décodeur à deux dimensions : sa confiance est celle de ses preuves
             if b.get("qrm_corrige") and not sequence and meta2.get("pixels_fiables_pct") is not None:
                 pct = meta2["pixels_fiables_pct"]  # 2.45.0 — même signal reçu : corriger l'image ne le rend pas plus fiable
             meta2.update(
@@ -1606,6 +1614,7 @@ class ReceptionMixin:
                     f"🔎 Carte redécodée en {b.get('duree_s', 0):.0f} s (phase de l'onde et lignes voisines"
                     + (f", échos séparés : {echo['retard_ms']:.2f} ms, {echo['part_echo'] * 100:.0f} % de la puissance" if echo else "")
                     + (", bouffées du secteur écartées" if b.get("qrm_corrige") else "")
+                    + (f", accord suivi : {b['accord_suivi']['lignes']} lignes remises en place" if b.get("accord_suivi") else "")
                     + f") : pixels fiables {float((meta or {}).get('pixels_fiables_pct') or 0):.0f} → {pct:.0f} %. {files[-1].name}."
                 )
             elif echo:

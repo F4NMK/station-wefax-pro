@@ -751,6 +751,65 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2521(app, root):
+    """2.52.1 — VFO tourné pendant une carte : accord suivi ; version redécodée moins nette jamais montrée."""
+    print("2.52.1 — VFO tourné pendant une carte, première version gardée si elle est la plus nette")
+    import cv2
+
+    from wefax_station.dsp import sequence2d as S2
+    from wefax_station.dsp.second_pass import build_second_pass
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+
+    fs, w, h = 11025, 1809, 180
+    rng = np.random.default_rng(5)
+    chart = np.full((h, w), 255, np.uint8)
+    for k in range(9):
+        cv2.line(chart, (80 + 190 * k, 0), (150 + 180 * k, h), 0, 3)
+        for y0 in range(24, h, 40):
+            cv2.putText(chart, str(rng.integers(950, 1045)), (100 + 190 * k, y0), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 0, 2)
+    chart[60:80] = 0  # bande noire : ce n'est pas un changement d'accord
+
+    def on_air(moves, snr=12.0):
+        t = np.arange(h * fs // 2) / fs
+        line = np.minimum((t / 0.5).astype(int), h - 1)
+        col = np.minimum(((t / 0.5 - line) * w).astype(int), w - 1)
+        tune = np.zeros(h)
+        for a, b, hz in moves:
+            tune[a:b] = hz
+        x = 0.2 * np.cos(2 * np.pi * np.cumsum(1900.0 + tune[line] + 421.0 * np.where(chart[line, col] > 128, 1.0, -1.0)) / fs)
+        x += rng.standard_normal(len(t)) * np.sqrt(0.02 * fs / 6000.0 * 10 ** (-snr / 10))
+        cuts = [int(round(i * fs / 2)) for i in range(h + 1)]
+        return [np.clip(x[a:b] * 16000, -32768, 32767).astype(np.int16) for a, b in zip(cuts[:-1], cuts[1:])]
+
+    def score(im, rows):
+        a, b = im[rows].astype(float), chart[rows].astype(float)
+        return max(float(np.corrcoef(a.ravel(), np.roll(b, s, 1).ravel())[0, 1]) for s in range(-10, 11))
+
+    steady, moved = on_air([]), on_air([(90, 125, -900.0), (125, h, 100.0)])
+    check("Accord constant, même avec une bande noire : le son n'est pas touché", S2.tuning_offsets(steady, fs, 850.0) is None)
+    found = S2.tuning_offsets(moved, fs, 850.0)
+    check("VFO tourné deux fois : chaque palier retrouvé à 5 Hz près", found is not None and abs(found[20]) < 5 and abs(found[105] + 900) < 5
+          and abs(found[160] - 100) < 5, str(found is not None and found[[20, 105, 160]]))
+    dem = WefaxStreamDemodulator(fs)
+    raw = np.array([dem.process_line(a / 32768.0, center=1900.0, shift=850.0, line_width=w)[0] for a in moved], np.uint8)
+    res = build_second_pass(raw, moved, float(fs), 850.0, 0.0)
+    parts = [score(res["decodee"], slice(a, b)) for a, b in ((5, 55), (95, 120), (130, 175))]
+    check("… et la carte entière est lisible, pendant et après", min(parts) > 0.9 and res["bilan"]["accord_suivi"]["lignes"] >= 85,
+          f"{[round(p, 3) for p in parts]} {res['bilan'].get('accord_suivi')}")
+
+    logged, launched, shown = [], [], []
+    keep = {k: app.__dict__.get(k) for k in ("log_event", "_launch_fusion", "_show_better_version", "_note_qrm")}
+    app.log_event, app._launch_fusion = logged.append, launched.append
+    app._show_better_version, app._note_qrm = lambda *a: shown.append(a), lambda *a: None
+    try:
+        app._second_pass_done("/tmp/inexistant/carte", res, {"pixels_fiables_pct": 100.0 + app.SECOND_PASS_WORSE_PCT + 1}, None, "")
+    finally:
+        for k, v in keep.items():
+            app.__dict__.pop(k, None) if v is None else setattr(app, k, v)
+    check("Version redécodée moins sûre que la première : ni montrée ni archivée, la fusion suit son cours",
+          not shown and len(launched) == 1 and any("première version gardée" in x for x in logged), str(logged)[:200])
+
+
 def test_v2520_rtty(app, root):
     """2.52.0 — bulletins RTTY : cadrage, salves du secteur, seconde lecture à part, tableaux vérifiés, éditions rediffusées."""
     print("2.52.0 — bulletins RTTY : cadrage tenu, salves écartées, seconde lecture, éditions rediffusées")
@@ -10496,6 +10555,7 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2521,
             test_v2520_rtty,
             test_v2520,
             test_v2510,

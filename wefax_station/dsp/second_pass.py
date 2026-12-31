@@ -464,6 +464,9 @@ def decode_two_levels(raw, audio, fs, shift, slope_px_per_line=0.0, rotation_qua
     from wefax_station.dsp.chart_restore import trim_phasing_rows
 
     t0 = time.monotonic()
+    offsets = sequence2d.tuning_offsets(audio, fs, shift)
+    if offsets is not None:
+        audio = sequence2d.retune(audio, fs, offsets)
     qrm, noise = find_qrm(audio, fs, shift)
     echo = separate_echoes(raw, audio, fs, shift, cancel=cancel)
     if cancel is not None and cancel():
@@ -484,6 +487,9 @@ def decode_two_levels(raw, audio, fs, shift, slope_px_per_line=0.0, rotation_qua
     stats.update(methode="phase et lignes voisines", lignes=int(len(rows)), duree_s=round(time.monotonic() - t0, 1),
                  bruit_fond_passe1=round(paper_noise(np.asarray(raw)[:n]), 1), bruit_fond_passe2=round(paper_noise(rows), 1),
                  retenue=True)
+    if offsets is not None:
+        moved = np.abs(offsets - np.median(offsets)) >= sequence2d.TUNE_MIN_HZ
+        stats["accord_suivi"] = {"lignes": int(moved.sum()), "min_hz": round(float(offsets.min())), "max_hz": round(float(offsets.max()))}
     if echo is not None:
         stats["echos"] = echo[1]
     if qrm is not None:

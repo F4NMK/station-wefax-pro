@@ -22,6 +22,7 @@ import time
 
 import cv2
 import numpy as np
+from scipy import fft as sp_fft
 from scipy import signal as sp_signal
 
 LINE_PX = 1809
@@ -49,6 +50,79 @@ def white_tone(y, fs, deviation_hz, reach_hz=40.0):
     p = np.convolve(p, np.hanning(7), "same")
     near = np.abs(f - CENTER_HZ - deviation_hz) < reach_hz
     return float(f[near][np.argmax(p[near])])
+
+
+TUNE_STEP_HZ = 5.0
+TUNE_JUMP = 60.0  # prix d'un changement d'accord : une bande noire ou un creux de fading ne doivent pas en créer un
+TUNE_MIN_HZ = 30.0  # en dessous, l'accord est tenu pour constant et le son n'est pas touché
+
+
+def tuning_offsets(lines, fs, shift):
+    """2.52.1 — écart d'accord de chaque ligne (Hz) si le VFO a bougé pendant la carte, sinon None.
+
+    Le 30/12 à 22:06 (DDH3), le VFO a été tourné pendant la carte puis laissé 100 Hz à côté : le décodeur n'avait qu'un accord pour
+    toute la carte, et la fin est sortie grise. On suit donc le blanc de ligne en ligne : chaque ligne vote pour l'écart où tombe
+    sa puissance (blanc, et un peu noir), et changer d'écart coûte cher."""
+    from wefax_station.dsp.multipath import DEVIATION
+
+    dev = DEVIATION.get(int(round(float(shift))), float(shift) / 2.0)
+    n = int(min(len(a) for a in lines))
+    if len(lines) < 16 or n < 0.3 * fs:
+        return None
+    size = int(2 ** np.ceil(np.log2(n)))
+    step = fs / size
+    kernel = np.hanning(max(3, int(round(24.0 / step))) + 2)[1:-1]
+    freqs = np.arange(-1500.0, 1200.0 + 1, TUNE_STEP_HZ)
+    white, black = CENTER_HZ + dev + freqs, CENTER_HZ - dev + freqs
+    ok = (white > 700.0) & (white < min(3400.0, fs / 2 - 50))
+    freqs, white, black = freqs[ok], white[ok], black[ok]
+    f = np.arange(size // 2 + 1) * step
+    window = np.hanning(n)
+    score = np.empty((len(lines), len(freqs)))
+    for k, a in enumerate(lines):
+        p = np.convolve(np.abs(np.fft.rfft(np.asarray(a[:n], np.float64) * window, size)) ** 2, kernel, "same")
+        band = p[(f > 300) & (f < 3300)].mean() + 1e-12
+        power = np.interp(white, f, p) + 0.3 * np.where(black > 200, np.interp(black, f, p), 0.0)
+        score[k] = np.log(power / band + 0.3)
+    # meilleur chemin : rester (à un pas près) est gratuit, sauter coûte TUNE_JUMP
+    best = score[0] - np.where(np.abs(freqs) < TUNE_MIN_HZ, 0.0, TUNE_JUMP)
+    back = np.empty((len(lines), len(freqs)), np.int32)
+    idx = np.arange(len(freqs))
+    for k in range(1, len(lines)):
+        top = int(np.argmax(best))
+        left, right = np.roll(best, 1), np.roll(best, -1)
+        left[0] = right[-1] = -np.inf
+        options = np.stack([best, left - 1.0, right - 1.0, np.full_like(best, best[top] - TUNE_JUMP)])
+        pick = np.argmax(options, axis=0)
+        back[k] = np.choose(pick, [idx, idx - 1, idx + 1, np.full_like(idx, top)])
+        best = options[pick, idx] + score[k]
+    path = np.empty(len(lines), np.int32)
+    path[-1] = int(np.argmax(best))
+    for k in range(len(lines) - 1, 0, -1):
+        path[k - 1] = back[k, path[k]]
+    offsets = freqs[path]
+    if np.ptp(offsets) < TUNE_MIN_HZ and np.abs(offsets).max() < TUNE_MIN_HZ + 10:
+        return None
+    # chaque palier est mesuré finement sur tout son son
+    cuts = [0] + [k for k in range(1, len(offsets)) if abs(offsets[k] - offsets[k - 1]) > 2 * TUNE_STEP_HZ] + [len(offsets)]
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        middle = float(np.median(offsets[a:b]))
+        if b - a >= 6:
+            part = np.concatenate([np.asarray(x, np.float64) for x in lines[a:b]])
+            middle = white_tone(part, fs, dev + middle, reach_hz=20.0) - CENTER_HZ - dev
+        offsets[a:b] = middle
+    return offsets if np.ptp(offsets) >= TUNE_MIN_HZ or np.abs(offsets).max() >= TUNE_MIN_HZ else None
+
+
+def retune(lines, fs, offsets):
+    """Ramène chaque ligne à l'accord juste : le son est décalé en fréquence, sans saut de phase."""
+    y = np.concatenate([np.asarray(a, np.float64) for a in lines])
+    sizes = [len(a) for a in lines]
+    phase = np.cumsum(np.repeat(np.asarray(offsets, np.float64), sizes)) * 2.0 * np.pi / fs
+    out = np.real(sp_signal.hilbert(y, sp_fft.next_fast_len(len(y)))[: len(y)] * np.exp(-1j * phase))
+    if np.asarray(lines[0]).dtype == np.int16:
+        out = np.clip(np.round(out), -32768, 32767).astype(np.int16)
+    return np.split(out, np.cumsum(sizes)[:-1])
 
 
 def _pixels(y, fs, f0, sizes):

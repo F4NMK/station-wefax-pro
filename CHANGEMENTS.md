@@ -1,3 +1,11 @@
+# Version 2.52.1 (31/12/2026) — VFO tourné pendant une carte, licence EUPL, guide sur GitHub
+
+- **Vu sur les données du 30/12 de F4NMK**, premières réceptions directes avec la 2.52.0 : 9 cartes sur 11 redécodées avec plus de points fiables (en médiane 78 → 88 %), et 2 dégradées, à 21:06 et 22:11. Pendant ces deux cartes, le VFO avait été tourné.
+- **Accord suivi ligne par ligne** (`dsp/sequence2d.py`) : le décodeur à deux dimensions supposait un seul accord pour toute la carte. Il retrouve maintenant chaque changement et remet le son en place. Essai sur un vrai son du 30/12 auquel les mêmes coups de VFO ont été ajoutés : la partie restée 100 Hz à côté passe de 0,45 à 1,00 de ressemblance avec la carte normale, et 25 s reçues 900 Hz à côté sont récupérées. Aucun changement d'accord trouvé à tort sur les 12 sons du 30/12.
+- **Jamais moins bien** : une carte redécodée moins sûre que la première version n'est plus montrée ni archivée.
+
+test_v2521.
+
 # Version 2.52.0 (30/12/2026) — cartes redécodées plus nettes, rediffusions faibles additionnées, son gardé à la demande
 
 - **Demande de F4NMK** : rejouer les sons de la nuit, vérifier les algorithmes, viser les images les plus nettes possibles, et ne plus générer de fichiers audio d'office.
@@ -18,7 +26,7 @@ Bulletins RTTY :
 - **Seconde lecture** (`rtty/second_reading.py`) : fichier « …_relu.txt » à côté de l'original, affiché sous lui. À lire seulement, la synthèse ne s'en sert pas : au banc elle rattache encore 5 échéances sur 434 au mauvais point.
 - Banc (13 canaux simulés, 37 réceptions, 518 échéances) : erreurs de signe 8,6 → 4,6 % ; échéances justes 46 → 62 % ; fausses échéances acceptées 13 → 5. Simulation seulement : aucun vrai son RTTY n'était disponible.
 
-Dépôt (31/12/2026) :
+Ajouté le 31/12/2026, après la release 2.52.00 (compris dans la 2.52.1) :
 
 - **Guide** lisible directement sur GitHub : `docs/GUIDE.md` et `docs/GUIDE_EN.md`, tirés de la même source que le guide du logiciel. Toutes les captures refaites avec l'interface actuelle (elles dataient de la 2.10) ; installation, mise à jour et réglages AGC remis à jour.
 - **Supprimés** : le contrôle des « modules validés » (`outils/module_guard.py`, `validation/`, `wefax_station/validation.py`), jamais employé. `outils/captures.py` réécrit pour l'interface Qt.

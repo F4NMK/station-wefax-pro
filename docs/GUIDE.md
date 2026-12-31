@@ -3,7 +3,7 @@
 
 # Guide illustré
 
-Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.52.0, décembre 2026.
+Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.52.1, décembre 2026.
 
 - [1. Ce que fait le logiciel](#fr-presentation)
 - [2. Avertissements et limites](#fr-avertissements)
