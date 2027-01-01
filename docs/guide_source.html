@@ -113,7 +113,7 @@
 <ol class="steps">
   <li><b>Python 3.13 ou 3.12 (64 bits)</b>, avec « Add Python to PATH » coché, et <b>Git</b> (<code>winget install --id Git.Git -e --source winget</code>, ou GitHub Desktop).</li>
   <li><b>Copier le logiciel</b> : <code>git clone https://github.com/F4NMK/station-wefax-pro.git</code>, puis dans le dossier créé : <code>py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt</code>.</li>
-  <li><b>Lancer</b> : double-clic sur <code>Lancer_Station_WEFAX_PRO.bat</code>, qui trouve seul le bon Python. Sans Python sur le PC : la version compilée se décompresse et <code>StationWEFAXPro.exe</code> se lance directement, mais elle n'a pas la mise à jour intégrée.</li>
+  <li><b>Lancer</b> : double-clic sur <code>Lancer_Station_WEFAX_PRO.bat</code>, qui trouve seul le bon Python, installé, portable (dans un dossier voisin) ou Conda ; s'il manque quelque chose, il dit quoi. Sans Python sur le PC : la version compilée se décompresse et <code>StationWEFAXPro.exe</code> se lance directement, mais elle n'a pas la mise à jour intégrée.</li>
   <li><b>Poste allumé et relié</b>, choisissez <b>Réception › Démarrer en auto</b> (<kbd>Ctrl+K</kbd>) : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> : indicatif, profil ADRASEC éventuel. <b>Réglages › Plan de réception</b> : votre position.</li>
 </ol>
@@ -345,7 +345,7 @@
 <ol class="steps">
   <li><b>Python 3.13 or 3.12 (64-bit)</b>, with “Add Python to PATH” ticked, and <b>Git</b> (<code>winget install --id Git.Git -e --source winget</code>, or GitHub Desktop).</li>
   <li><b>Get the software</b>: <code>git clone https://github.com/F4NMK/station-wefax-pro.git</code>, then in the new folder: <code>py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt</code>.</li>
-  <li><b>Start</b>: double-click <code>Lancer_Station_WEFAX_PRO.bat</code>, which finds the right Python by itself. Without Python on the PC: unzip the compiled version and run <code>StationWEFAXPro.exe</code>; it has no built-in update.</li>
+  <li><b>Start</b>: double-click <code>Lancer_Station_WEFAX_PRO.bat</code>, which finds the right Python by itself, installed, portable (in a neighbouring folder) or Conda; if something is missing, it says what. Without Python on the PC: unzip the compiled version and run <code>StationWEFAXPro.exe</code>; it has no built-in update.</li>
   <li>With the <b>radio on and connected</b>, choose <b>Réception › Démarrer en auto</b> (auto start, <kbd>Ctrl+K</kbd>): CAT link, audio input, reception settings, best-frequency search.</li>
   <li><b>Réglages › Opérateur &amp; observations</b> (settings › operator): callsign, ADRASEC profile if relevant. <b>Réglages › Plan de réception</b>: your position.</li>
 </ol>

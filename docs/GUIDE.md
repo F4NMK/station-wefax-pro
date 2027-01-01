@@ -3,7 +3,7 @@
 
 # Guide illustré
 
-Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.54.0, décembre 2026.
+Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.54.1, décembre 2026.
 
 - [1. Ce que fait le logiciel](#fr-presentation)
 - [2. Avertissements et limites](#fr-avertissements)
@@ -64,7 +64,7 @@ Un automatisme suit les programmes officiels des émetteurs : il se place sur la
 
 1. **Python 3.13 ou 3.12 (64 bits)**, avec « Add Python to PATH » coché, et **Git** (`winget install --id Git.Git -e --source winget`, ou GitHub Desktop).
 2. **Copier le logiciel** : `git clone https://github.com/F4NMK/station-wefax-pro.git`, puis dans le dossier créé : `py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt`.
-3. **Lancer** : double-clic sur `Lancer_Station_WEFAX_PRO.bat`, qui trouve seul le bon Python. Sans Python sur le PC : la version compilée se décompresse et `StationWEFAXPro.exe` se lance directement, mais elle n'a pas la mise à jour intégrée.
+3. **Lancer** : double-clic sur `Lancer_Station_WEFAX_PRO.bat`, qui trouve seul le bon Python, installé, portable (dans un dossier voisin) ou Conda ; s'il manque quelque chose, il dit quoi. Sans Python sur le PC : la version compilée se décompresse et `StationWEFAXPro.exe` se lance directement, mais elle n'a pas la mise à jour intégrée.
 4. **Poste allumé et relié**, choisissez **Réception › Démarrer en auto** (<kbd>Ctrl+K</kbd>) : connexion CAT, entrée audio, réglages de réception, recherche de la meilleure fréquence.
 5. **Réglages › Opérateur & observations** : indicatif, profil ADRASEC éventuel. **Réglages › Plan de réception** : votre position.
 

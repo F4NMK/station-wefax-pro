@@ -1,0 +1,110 @@
+# Essais sur un vrai Windows (2.54.1) : recherche de Python, compilation du .exe et démarrage du programme compilé,
+# dans les configurations rencontrées chez les opérateurs (Python portable, installé, Conda ; dossiers difficiles).
+name: Compilation Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.bat"
+      - "outils/chercher_python.bat"
+      - "outils/essai_python_windows.ps1"
+      - "requirements*.txt"
+      - "station_wefax_pro_qt.py"
+      - ".github/workflows/compilation_windows.yml"
+
+jobs:
+  recherche:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recherche de Python dans des configurations différentes
+        shell: pwsh
+        run: ./outils/essai_python_windows.ps1
+
+  compiler:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nom: portable
+            dossier: C:\Espace Travail\Radioamateur
+          - nom: python312
+            dossier: C:\Équipe ADRASEC (06) & l'été
+          - nom: python314
+            dossier: C:\radio
+          - nom: conda
+            dossier: C:\radio
+    name: compiler (${{ matrix.nom }})
+    env:
+      NOM: ${{ matrix.nom }}
+      DOSSIER: ${{ matrix.dossier }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python et programme rangés comme chez un opérateur
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force $env:DOSSIER | Out-Null
+          Copy-Item -Recurse "$env:GITHUB_WORKSPACE" "$env:DOSSIER\station-wefax-pro"
+          $chemin = "C:\Windows\System32"
+          if ($env:NOM -eq "portable") {
+            $a = gh api "repos/winpython/winpython/releases?per_page=30" | ConvertFrom-Json | Where-Object { -not $_.prerelease } |
+              ForEach-Object { $_.assets } | Where-Object { $_.name -match '64-3\.13.*dot.*\.(zip|exe|7z)$' } | Select-Object -First 1
+            if (-not $a) { throw "WinPython 3.13 dot introuvable" }
+            "WinPython : $($a.name)"
+            Invoke-WebRequest $a.browser_download_url -OutFile "$env:RUNNER_TEMP\$($a.name)"
+            7z x "$env:RUNNER_TEMP\$($a.name)" "-o$env:RUNNER_TEMP\wp" -y | Select-Object -Last 3
+            $py = Get-ChildItem "$env:RUNNER_TEMP\wp" -Recurse -Filter python.exe -Depth 4 | Where-Object { $_.FullName -notmatch 'venv|scripts' } | Select-Object -First 1
+            New-Item -ItemType Directory -Force "C:\Espace Travail\WinPython" | Out-Null
+            Move-Item $py.Directory.FullName "C:\Espace Travail\WinPython\python"
+          } elseif ($env:NOM -eq "conda") {
+            New-Item -ItemType Junction -Path "$env:USERPROFILE\miniconda3" -Target $env:CONDA | Out-Null
+          } else {
+            $v = $env:NOM.Substring(6).Insert(1, ".")
+            $d = (Get-ChildItem "C:\hostedtoolcache\windows\Python" -Directory -Filter "$v.*" | Select-Object -Last 1).FullName + "\x64"
+            if (-not (Test-Path "$d\python.exe")) { throw "Python $v absent" }
+            $chemin += ";$d"
+          }
+          "CHEMIN=$chemin" >> $env:GITHUB_ENV
+      - name: Compilation par le fichier .bat
+        shell: pwsh
+        run: |
+          $env:PATH = $env:CHEMIN
+          if ($env:NOM -eq "python314") {
+            # restes d'une ancienne compilation et réglages d'un autre logiciel
+            New-Item -ItemType Directory -Force "$env:DOSSIER\station-wefax-pro\.venv_compilation\Scripts" | Out-Null
+            Copy-Item "C:\Windows\System32\where.exe" "$env:DOSSIER\station-wefax-pro\.venv_compilation\Scripts\python.exe"
+            $env:PYTHONHOME = "C:\rien"; $env:PYTHONPATH = "C:\rien"
+          }
+          $p = Start-Process cmd.exe -ArgumentList "/s /c `"`"$env:DOSSIER\station-wefax-pro\Compiler_Station_WEFAX_PRO_exe.bat`" < NUL`"" -NoNewWindow -PassThru -Wait
+          if ($p.ExitCode) { throw "Compilation en échec ($($p.ExitCode))" }
+      - name: Bouton « Compiler .exe » de l'application
+        shell: pwsh
+        run: |
+          $s = "$env:DOSSIER\station-wefax-pro"
+          Set-Content "$s\essai bouton.bat" "@echo off`r`n> `"%~dp0bouton.txt`" echo `"%STATION_WEFAX_PYTHON%`"" -Encoding ascii
+          Set-Location $s
+          & "$s\.venv_compilation\Scripts\python.exe" -c "import pathlib; from wefax_station.app.lifecycle import open_build_window as f; print(f(pathlib.Path.cwd()/'essai bouton.bat').wait())"
+          Get-Content "$s\bouton.txt"
+          if (-not (Select-String -Path "$s\bouton.txt" -Pattern "venv_compilation" -Quiet)) { throw "bouton en faute" }
+      - name: Démarrage du programme compilé
+        shell: pwsh
+        run: |
+          $dist = "$env:DOSSIER\station-wefax-pro\dist"
+          $z = Get-ChildItem "$dist\*_windows.zip"; "Archive : $($z.Name) $([int]($z.Length/1MB)) Mo"
+          Expand-Archive $z.FullName "C:\recu"
+          $d = Get-ChildItem "C:\recu" -Directory -Filter "station_wefax_pro_*" | Select-Object -First 1
+          $env:PATH = "C:\Windows\System32"
+          $p = Start-Process "$($d.FullName)\StationWEFAXPro.exe" -PassThru
+          Start-Sleep 45
+          $ouvert = -not $p.HasExited
+          $j = Get-ChildItem "C:\recu" -Recurse -Filter "*rotating.log" | Select-Object -First 1
+          if ($j) { Get-Content $j.FullName -Encoding utf8 | Select-Object -First 12 }
+          "Encore ouvert : $ouvert"
+          if (-not $ouvert -or -not $j -or -not (Select-String -Path $j.FullName -Pattern "interface Qt prête" -Encoding utf8 -Quiet)) { throw "Le programme compilé n'a pas démarré" }
+          Stop-Process $p

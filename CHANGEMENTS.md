@@ -1,3 +1,15 @@
+# Version 2.54.1 (02/01/2027) — compilation et lancement avec n'importe quel Python
+
+- **Retour de F4NMK** : « Python 3.13 ou 3.12 introuvable » à la compilation, avec un Python portable. Seuls le lanceur « py » et le PATH étaient regardés.
+- **Une seule recherche de Python** (`outils/chercher_python.bat`) pour le lanceur et la compilation : Python indiqué par l'opérateur (`STATION_WEFAX_PYTHON`), portable dans un dossier voisin (WinPython), dans le PATH, connu de « py », installé sans PATH, ou Miniconda, Anaconda, Miniforge. Chacun est essayé : trop ancien, 32 bits ou incomplet, il est passé. 3.12 ou plus récent.
+- **Si rien n'est trouvé** : la compilation propose de glisser `python.exe` dans sa fenêtre ; le lanceur dit s'il manque Python ou seulement les bibliothèques, et donne la commande à taper.
+- **Conda** : le .exe fabriqué se fermait aussitôt lancé (bibliothèques système oubliées). Corrigé.
+- **Plus robuste** : dossier avec espace, accent, parenthèses ou « & » ; environnement d'une ancienne compilation refait si son Python a bougé ; réglages Python d'autres logiciels ignorés ; archive faite sans PowerShell.
+- **Bouton « Compiler .exe »** : le Python qui fait tourner l'application sert aussi à la compiler.
+- **Essai sur un vrai Windows** à chaque changement de ces fichiers (`.github/workflows/compilation_windows.yml`) : dix-sept configurations pour la recherche ; compilation complète et démarrage du programme obtenu avec WinPython 3.13, Python 3.12, Python 3.14 et Miniconda. Sans radio ni carte son.
+
+test_v2541.
+
 # Version 2.54.0 (01/01/2027) — traits plus sûrs à signal faible, cartes collées séparées, trous de son évités
 
 - **D'après la nuit du 31/12 au 01/01 de F4NMK** (39 cartes, 25 bulletins), en ne gardant que ce qui vaut pour toute station.

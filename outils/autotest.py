@@ -751,6 +751,33 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2541(app, root):
+    """2.54.1 — recherche de Python commune au lanceur et à la compilation ; rien de propre à un poste."""
+    print("2.54.1 — Python portable, installé ou Conda ; bouton Compiler")
+    import subprocess
+    from unittest import mock
+
+    from wefax_station.app import lifecycle
+    from wefax_station.version import PROJECT_ROOT
+
+    names = ("Compiler_Station_WEFAX_PRO_exe.bat", "Lancer_Station_WEFAX_PRO.bat", "outils/chercher_python.bat")
+    raw = {n: (PROJECT_ROOT / n).read_bytes() for n in names}
+    check("Fichiers .bat : ASCII et fins de ligne Windows",
+          all(max(b) < 128 and b.count(b"\n") == b.count(b"\r\n") for b in raw.values()))
+    check("Lanceur et compilation : même recherche de Python, présente dans le dépôt",
+          all(b"chercher_python.bat" in raw[n] for n in names[:2])
+          and "!outils/chercher_python.bat" in (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8"))
+    text = raw[names[2]].decode("ascii")
+    check("Recherche : Python désigné, portable, PATH, « py », Conda ; aucun chemin personnel",
+          all(w in text for w in ("STATION_WEFAX_PYTHON", "WinPython", "py -%%V", "miniconda3"))
+          and not any(b"Espace Travail" in b for b in raw.values()))
+    with mock.patch.object(subprocess, "Popen") as popen:
+        lifecycle.open_build_window(PROJECT_ROOT / "a & b (1).bat")
+    line = popen.call_args.args[0]
+    check("Bouton Compiler : chemin protégé, dossier du programme", line.startswith('cmd.exe /s /c ""')
+          and line.endswith('a & b (1).bat""') and popen.call_args.kwargs["cwd"] == str(PROJECT_ROOT))
+
+
 def test_v2540(app, root):
     """2.54.0 — aide des lignes voisines mesurée ; cartes collées séparées ; réserve de son ; bulletin des glaces."""
     print("2.54.0 — décodage à signal faible, cartes collées, réserve de son")
@@ -10804,6 +10831,7 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2541,
             test_v2540,
             test_v2531,
             test_v2530,

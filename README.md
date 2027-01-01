@@ -20,6 +20,7 @@ Tout fonctionne **sans Internet**. Il ne sert qu'aux mises à jour et à la vér
 
 | Depuis | Ce qui améliore les cartes et les bulletins |
 | --- | --- |
+| 2.54.1 | Compilation en .exe et lancement avec un Python portable, installé ou Conda, essayés sur un vrai Windows |
 | 2.54.0 | Traits plus sûrs à signal faible, deux cartes collées séparées, trous de son de 3 s évités, bulletin des glaces traduit |
 | 2.53.1 | Bulletins mieux traduits, avis en phrases entières avec leur jour, force 7 qui n'est plus lue force 8 |
 | 2.53.0 | VFO déplacé par mégarde : bonne fréquence affichée, bouton « Remettre » sans couper la carte |
@@ -48,15 +49,17 @@ radio, receive only; the interface is in French, see the [English guide](docs/GU
 
 **Depuis les sources (permet la mise à jour intégrée)** :
 
-1. Python 3.13 ou 3.12, 64 bits (Windows : cocher « Add Python to PATH »), et Git : dans une invite de commandes
+1. Python 3.12 ou plus récent, 64 bits (celui de python.org, un Python portable comme WinPython, ou Conda), et Git : dans une invite de commandes
    `winget install --id Git.Git -e --source winget`, ou « Git for Windows » sur https://git-scm.com/download/win
    (GitHub Desktop convient aussi).
 2. `git clone https://github.com/F4NMK/station-wefax-pro.git`
-3. Dans le dossier : `py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt`
+3. Dans le dossier : `py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt`. Avec un autre Python, le
+   lanceur (section 2) affiche la commande exacte à taper.
 
 ## 2. Lancement et mise à jour
 
-* Double-clic sur **`Lancer_Station_WEFAX_PRO.bat`** : il trouve le bon Python et ouvre l'interface (Qt).
+* Double-clic sur **`Lancer_Station_WEFAX_PRO.bat`** : il trouve le bon Python et ouvre l'interface (Qt). Un Python
+  portable se range dans un dossier voisin ; ailleurs, l'indiquer dans la variable `STATION_WEFAX_PYTHON`.
   Autres possibilités : `py -3.13 station_wefax_pro_qt.py` ou `python -m wefax_station`.
 * Au premier lancement, renseigner l'indicatif et la position (locator ou latitude / longitude) : l'accueil le
   demande.
@@ -136,7 +139,8 @@ wefax_station/
 
 ## 7. Compilation en .exe (Windows)
 
-Double-cliquer **`Compiler_Station_WEFAX_PRO_exe.bat`** (Python 3.13 ou 3.12, Internet la première fois).
+Double-cliquer **`Compiler_Station_WEFAX_PRO_exe.bat`** (Python 3.12 ou plus récent, 64 bits, installé ou
+portable ; Internet la première fois).
 Environnement de compilation séparé (`.venv_compilation`) ; résultat : `dist\station_wefax_pro_X.Y.Z\` et
 l'archive `dist\station_wefax_pro_X.Y.Z_windows.zip` à distribuer (guide illustré et logo inclus). Options :
 `--sans-zip`, `--propre`.

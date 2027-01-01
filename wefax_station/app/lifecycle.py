@@ -1,6 +1,7 @@
 """Cycle de vie : journal, file d'événements, tâches périodiques, fermeture, compilation."""
 
 from wefax_station.core.errors import note_swallowed
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -8,6 +9,19 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from wefax_station.version import PROJECT_ROOT
+
+
+
+def open_build_window(bat):
+    """2.54.1 — lance le .bat de compilation dans sa propre fenêtre. Le Python qui fait tourner l'application est
+    indiqué au .bat : il peut être portable, donc ni dans le PATH ni connu de Windows. Guillemets doublés et « /s » :
+    un dossier avec espace, accent, parenthèse ou « & » est accepté."""
+    env = dict(os.environ)
+    own = Path(sys.executable).with_name("python.exe")
+    if own.is_file():
+        env["STATION_WEFAX_PYTHON"] = str(own)
+    flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    return subprocess.Popen(f'cmd.exe /s /c ""{bat}""', cwd=str(Path(bat).parent), env=env, creationflags=flags)
 
 
 class LifecycleMixin:
@@ -204,7 +218,7 @@ class LifecycleMixin:
         ):
             return
         try:
-            subprocess.Popen(["cmd", "/c", "start", "Compilation Station WEFAX PRO", str(bat)], cwd=str(PROJECT_ROOT))
+            open_build_window(bat)  # 2.54.1
             self.log_event(f"Compilation lancée dans une fenêtre à part : {bat.name}")
         except OSError as exc:
             self.log_event("ERREUR compilation : " + repr(exc))

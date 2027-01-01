@@ -3,6 +3,7 @@ __pycache__/
 .ruff_cache/
 *.bat
 !Lancer_Station_WEFAX_PRO.bat
+!outils/chercher_python.bat
 StationWEFAXPro/
 !Compiler_Station_WEFAX_PRO_exe.bat
 dist/

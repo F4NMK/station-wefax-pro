@@ -3,7 +3,7 @@
 
 # Illustrated guide
 
-Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.54.0, December 2026.
+Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.54.1, December 2026.
 
 - [1. What the software does](#en-presentation)
 - [2. Warnings and limitations](#en-warnings)
@@ -64,7 +64,7 @@ An automatic scheduler follows the transmitters' official schedules: it tunes to
 
 1. **Python 3.13 or 3.12 (64-bit)**, with “Add Python to PATH” ticked, and **Git** (`winget install --id Git.Git -e --source winget`, or GitHub Desktop).
 2. **Get the software**: `git clone https://github.com/F4NMK/station-wefax-pro.git`, then in the new folder: `py -3.13 -m pip install -r requirements.txt -r requirements-qt.txt`.
-3. **Start**: double-click `Lancer_Station_WEFAX_PRO.bat`, which finds the right Python by itself. Without Python on the PC: unzip the compiled version and run `StationWEFAXPro.exe`; it has no built-in update.
+3. **Start**: double-click `Lancer_Station_WEFAX_PRO.bat`, which finds the right Python by itself, installed, portable (in a neighbouring folder) or Conda; if something is missing, it says what. Without Python on the PC: unzip the compiled version and run `StationWEFAXPro.exe`; it has no built-in update.
 4. With the **radio on and connected**, choose **Réception › Démarrer en auto** (auto start, <kbd>Ctrl+K</kbd>): CAT link, audio input, reception settings, best-frequency search.
 5. **Réglages › Opérateur & observations** (settings › operator): callsign, ADRASEC profile if relevant. **Réglages › Plan de réception**: your position.
 

@@ -14,11 +14,18 @@ rem  - Donnees : un dossier StationWEFAXPro commun est cree a cote des dossiers 
 rem    (dist\StationWEFAXPro) ; les versions suivantes, posees au meme endroit, le reprennent.
 rem  - Rien n'est emis, aucun reglage radio n'est touche : ce script ne fait que construire le programme.
 rem
+rem  Python : portable (WinPython, dans un dossier voisin) ou installe ; voir outils\chercher_python.bat.
+rem
 rem  Options : --sans-zip   ne fabrique pas l'archive .zip
 rem            --propre     recree l'environnement de compilation depuis zero
 rem ============================================================================================
 setlocal EnableExtensions
 cd /d "%~dp0"
+rem Reglages laisses par d'autres logiciels Python : ils ne doivent pas entrer dans la compilation.
+set "PYTHONHOME="
+set "PYTHONPATH="
+set "PIP_USER="
+set "PYTHONUTF8=1"
 title Compilation Station WEFAX PRO
 set "SRC=%~dp0"
 set "MAKEZIP=1"
@@ -34,24 +41,31 @@ if not exist "%SRC%station_wefax_pro_qt.py" (
 )
 
 echo.
-echo === 1/6  Recherche de Python 3.13 ou 3.12 ===
-set "PYCMD="
-for %%V in (3.13 3.12) do (
-  if not defined PYCMD (
-    py -%%V -c "import sys" >nul 2>nul && set "PYCMD=py -%%V"
-  )
-)
+echo === 1/6  Recherche de Python 3.12 ou plus recent ===
+call "%SRC%outils\chercher_python.bat"
 if not defined PYCMD (
-  python -c "import sys; sys.exit(0 if sys.version_info[:2] in ((3,12),(3,13)) else 1)" >nul 2>nul && set "PYCMD=python"
+  echo Aucun Python trouve, ni installe dans Windows, ni portable dans les dossiers voisins.
+  echo S'il est ailleurs, glissez son fichier python.exe dans cette fenetre, puis appuyez sur Entree.
+  set /p "STATION_WEFAX_PYTHON=python.exe : "
 )
+if not defined PYCMD if defined STATION_WEFAX_PYTHON set "STATION_WEFAX_PYTHON=%STATION_WEFAX_PYTHON:"=%"
+if not defined PYCMD if defined STATION_WEFAX_PYTHON call "%SRC%outils\chercher_python.bat"
 if not defined PYCMD (
-  echo [ERREUR] Python 3.13 ou 3.12 introuvable. Installez-le depuis python.org ^(case "Add to PATH"^).
+  echo [ERREUR] Python 3.12 ou plus recent, 64 bits, introuvable. Un Python portable ^(WinPython^) ou celui de python.org convient.
   goto :echec
 )
 echo Python retenu : %PYCMD%
+rem Conda range ses bibliotheques systeme a part : sans elles le .exe se ferme aussitot lance.
+set "PYDIR="
+for %%P in (%PYCMD%) do if exist "%%~dpPLibrary\bin" set "PYDIR=%%~dpP"
+if "%PYCMD:"=%"=="python" for %%P in (python.exe) do set "PYDIR=%%~dp$PATH:P"
+if defined PYDIR if exist "%PYDIR%Library\bin" set "PATH=%PYDIR%;%PYDIR%Library\bin;%PATH%"
 
 set "VER="
-for /f "usebackq delims=" %%v in (`%PYCMD% -c "import sys; sys.path.insert(0, r'%SRC%.'); from wefax_station.version import SOFTWARE_VERSION as v; print(v)"`) do set "VER=%%v"
+set "VERFILE=%TEMP%\station_wefax_version.txt"
+%PYCMD% -c "import sys; sys.path.insert(0, '.'); from wefax_station.version import SOFTWARE_VERSION as v; print(v)" > "%VERFILE%"
+if not errorlevel 1 set /p VER=<"%VERFILE%"
+del "%VERFILE%" >nul 2>nul
 if not defined VER (
   echo [ERREUR] Version du programme illisible ^(wefax_station\version.py^).
   goto :echec
@@ -62,6 +76,8 @@ echo.
 echo === 2/6  Environnement de compilation isole (.venv_compilation) ===
 set "VENV=%SRC%.venv_compilation"
 set "VPY=%VENV%\Scripts\python.exe"
+rem Environnement d'une compilation precedente dont le Python a ete deplace, remplace ou supprime : refait.
+if exist "%VPY%" "%VPY%" -c "import pip, tkinter" >nul 2>nul || set "CLEANVENV=1"
 if "%CLEANVENV%"=="1" if exist "%VENV%" rmdir /s /q "%VENV%"
 if not exist "%VPY%" (
   %PYCMD% -m venv "%VENV%"
@@ -76,7 +92,8 @@ echo === 3/6  Installation des dependances et de PyInstaller ===
 "%VPY%" -m pip install --disable-pip-version-check --upgrade pip >nul
 "%VPY%" -m pip install --disable-pip-version-check -r "%SRC%requirements.txt" -r "%SRC%requirements-qt.txt" "pyinstaller>=6.3"
 if errorlevel 1 (
-  echo [ERREUR] Installation des dependances echouee : verifiez la connexion Internet.
+  echo [ERREUR] Installation des dependances echouee. Causes habituelles : pas d'Internet, disque plein,
+  echo          ou dossier du programme trop profond : essayez depuis un chemin court, par exemple C:\wefax
   goto :echec
 )
 "%VPY%" -c "import numpy, scipy, cv2, PIL, serial, serial.tools.list_ports, sounddevice, PySide6, tkinter; print('Dependances OK')"
@@ -115,10 +132,10 @@ set "OUT=%SRC%dist"
 set "TARGET=%OUT%\station_wefax_pro_%VER%"
 if not exist "%OUT%" mkdir "%OUT%"
 if exist "%TARGET%" (
-  echo Le dossier %TARGET% existe deja ^(meme version^).
+  echo Le dossier "%TARGET%" existe deja ^(meme version^).
   choice /c ON /m "Le remplacer par cette compilation (vos donnees, dans dist\StationWEFAXPro, ne sont pas touchees)"
   if errorlevel 2 (
-    echo Compilation laissee dans %WORK%\dist\StationWEFAXPro ; dossier existant conserve.
+    echo Compilation laissee dans "%WORK%\dist\StationWEFAXPro" ; dossier existant conserve.
     set "TARGET=%WORK%\dist\StationWEFAXPro"
     goto :fin
   )
@@ -134,11 +151,11 @@ rmdir /s /q "%WORK%" 2>nul
 if "%MAKEZIP%"=="1" (
   echo.
   echo === 6/6  Archive a distribuer ===
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "Compress-Archive -Path '%TARGET%' -DestinationPath '%OUT%\station_wefax_pro_%VER%_windows.zip' -Force"
+  "%VPY%" -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2], sys.argv[3])" "%OUT%\station_wefax_pro_%VER%_windows" "%OUT%" "station_wefax_pro_%VER%"
   if errorlevel 1 (
     echo [ATTENTION] Archive .zip non creee ; le dossier compile est utilisable tel quel.
   ) else (
-    echo Archive : %OUT%\station_wefax_pro_%VER%_windows.zip
+    echo Archive : "%OUT%\station_wefax_pro_%VER%_windows.zip"
   )
 ) else (
   echo.
@@ -149,20 +166,20 @@ rem Partage des donnees avec la version Python de ce dossier : seulement sur dem
 rem (le .zip distribue reste neutre : chaque operateur a ses propres donnees a cote du programme).
 if exist "%SRC%StationWEFAXPro\configuration" (
   echo.
-  echo Ce dossier contient deja des donnees de la version Python : %SRC%StationWEFAXPro
+  echo Ce dossier contient deja des donnees de la version Python : "%SRC%StationWEFAXPro"
   choice /c ON /m "Le .exe doit-il utiliser ces memes donnees (reglages, profil, archives) - ne pas lancer les deux en meme temps"
   if not errorlevel 2 (
     "%VPY%" -c "import pathlib, sys; pathlib.Path(sys.argv[1]).write_text(sys.argv[2], encoding='utf-8')" "%TARGET%\portable_root_path.txt" "%SRC%StationWEFAXPro"
-    echo Donnees partagees : %SRC%StationWEFAXPro
+    echo Donnees partagees : "%SRC%StationWEFAXPro"
   ) else (
-    echo Donnees du .exe : %OUT%\StationWEFAXPro ^(creees au premier lancement^)
+    echo Donnees du .exe : "%OUT%\StationWEFAXPro" ^(creees au premier lancement^)
   )
 )
 
 :fin
 echo.
 echo ============================================================================================
-echo  Termine. Programme : %TARGET%\StationWEFAXPro.exe
+echo  Termine. Programme : "%TARGET%\StationWEFAXPro.exe"
 echo  Pour distribuer : envoyer le .zip ; l'operateur le decompresse ou il veut et lance StationWEFAXPro.exe.
 echo  Mise a jour : decompresser la nouvelle version a cote de l'ancienne, les donnees communes sont reprises.
 echo ============================================================================================
