@@ -126,6 +126,7 @@ class LineSlicer:
 # Événements de la séquence APT, dans l'ordre où l'interface doit les exécuter pour une ligne donnée.
 EV_START = "START"  # salve START confirmée : nouvelle feuille (data["finalize_previous"] : archiver la carte en cours)
 EV_PHASE_SPLIT = "PHASE_SPLIT"  # phasage de la carte suivante en pleine carte : clore la carte en cours
+EV_SEQUENCE = "SEQUENCE"  # 2.54.0 — STOP, START puis phasage aperçus sans être confirmés : clore la carte, ouvrir la suivante
 EV_PHASE_HEADER = "PHASE_HEADER"  # phasage en tête de feuille : carte prise depuis son début, origine calée
 EV_STOP_UNFOLLOWED = "STOP_UNFOLLOWED"  # STOP d'une carte non suivie : feuille vide abandonnée, attente du START
 EV_STOP = "STOP"  # STOP confirmé : archiver la carte, attente du START suivant
@@ -197,6 +198,12 @@ class ChartProtocol:
             events.append((EV_PHASE_SPLIT, {"line": int(line), "phase_run": int(apt.phase_run)}))
             line = 0  # la ligne de phasage ouvre la nouvelle feuille
             phase_locked = False
+        else:
+            end = apt.sequence_due(tone, line, waiting_after_stop)
+            if end is not None:
+                events.append((EV_SEQUENCE, {"line": int(line), "keep": max(1, end - 1)}))
+                line = 0
+                phase_locked = False
         if tone == "PHASE" and line < self.HEADER_LINES:
             px = None
             # une feuille en attente après un STOP est remise à neuf : l'origine sera calée de nouveau

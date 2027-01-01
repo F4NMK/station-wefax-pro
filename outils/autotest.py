@@ -751,6 +751,96 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2540(app, root):
+    """2.54.0 — aide des lignes voisines mesurée ; cartes collées séparées ; réserve de son ; bulletin des glaces."""
+    print("2.54.0 — décodage à signal faible, cartes collées, réserve de son")
+    import cv2
+
+    from wefax_station.core.apt_protocol import AptTracker
+    from wefax_station.core.wefax_receiver import EV_PHASE_HEADER, EV_SEQUENCE, ChartProtocol
+    from wefax_station.dsp import sequence2d as S
+    from wefax_station.dsp.neighbour_prior import from_neighbours
+    from wefax_station.weather.marine_translate import translate_bulletin
+
+    # --- la ligne elle-même n'entre pas dans son aide
+    rng = np.random.default_rng(3)
+    a = rng.normal(8.0, 6.0, (40, 400)).astype(np.float32)
+    b = a.copy()
+    b[20] = -20.0
+    pa, pb = from_neighbours(a), from_neighbours(b)
+    check("Aide des voisines : la ligne elle-même n'y entre pas, les 5 de chaque côté si",
+          np.array_equal(pa[20], pb[20]) and not np.allclose(pa[19], pb[19]) and np.array_equal(pa[14], pb[14]) and np.array_equal(pa[26], pb[26]))
+
+    # --- dessin connu, traits obliques et chiffres, 0 dB dans 3 kHz
+    h, w, fs = 120, 1809, 11025
+    page = np.full((h, w), 255, np.uint8)
+    for k in range(9):
+        cv2.line(page, (60 + 200 * k, 0), (130 + 190 * k, h), 0, 4)
+        cv2.putText(page, str(995 + 5 * k), (110 + 190 * k, 40 + 8 * k), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 0, 4)
+    t = np.arange(h * fs // 2) / fs
+    row = np.minimum((t / 0.5).astype(int), h - 1)
+    col = np.minimum(((t / 0.5 - row) * w).astype(int), w - 1)
+    x = np.cos(2 * np.pi * np.cumsum(1900.0 + 400.0 * np.where(page[row, col] > 128, 1.0, -1.0)) / fs)
+    x = x + rng.standard_normal(len(t)) * np.sqrt(0.5 * fs / 2 / 3000.0)
+    cuts = np.round(np.arange(h + 1) * fs / 2).astype(int)
+    audio = [np.clip(x[p:q] * 4000, -32768, 32767).astype(np.int16) for p, q in zip(cuts[:-1], cuts[1:])]
+    img = S.render(S.calibrate(S.decode(audio, fs, 800.0)[0]))
+
+    def like(u):
+        u, v = cv2.GaussianBlur(u.astype(np.float32), (0, 0), 0.6), cv2.GaussianBlur(page.astype(np.float32), (0, 0), 0.6)
+        return float(np.corrcoef(u[6:-6].ravel(), v[6:-6].ravel())[0, 1])
+
+    got = like(img)
+    keep = S.from_neighbours
+    try:
+        S.from_neighbours = lambda z: np.zeros_like(z)
+        alone = like(S.render(S.calibrate(S.decode(audio, fs, 800.0)[0])))
+    finally:
+        S.from_neighbours = keep
+    check("Dessin connu à 0 dB : ressemblance d'au moins 0,93, très au-dessus d'une ligne décodée seule", got >= 0.93 and got > alone + 0.03, f"{got:.3f} {alone:.3f}")
+
+    # --- GYA2, 31/12 à 23:23 : STOP, START et phasage aperçus sur une ligne ou deux
+    def chart(tones, last=1500):
+        proto = ChartProtocol(AptTracker())
+        for n in range(1, last):
+            ev = proto.step(tones.get(n), n, False, True, 0.25 if tones.get(n) == "PHASE" else None, 40, False)
+            if ev:
+                return n, ev
+        return None, []
+
+    n, ev = chart({1305: "STOP", 1397: "START_576", 1403: "START_576", 1429: "PHASE"})
+    check("Fin de carte, début et phasage aperçus : carte close à sa fin, suivante calée sur le phasage",
+          n == 1429 and [e[0] for e in ev] == [EV_SEQUENCE, EV_PHASE_HEADER] and ev[0][1]["keep"] == 1304 and ev[1][1]["phase_px"] == 452, str((n, ev)))
+    alone = [chart(x)[1] for x in ({1305: "STOP", 1700: "PHASE"}, {900: "START_576", 920: "PHASE"}, {500: "STOP", 1100: "START_576", 1120: "PHASE"},
+                                   {100: "STOP", 180: "START_576", 200: "PHASE"}, {700: "PHASE", 720: "START_576", 790: "STOP"})]
+    check("Signaux isolés, trop éloignés, en tête de carte ou dans le désordre : carte jamais coupée", all(not e for e in alone), str(alone))
+
+    done = []
+    names = ("_finalize_completed_wefax_chart", "_crop_sheet_rows", "_reset_blank_rx_sheet", "recording_chart_started", "waiting_after_stop", "pin_completed",
+             "rx_image_armed", "rx_sheet_had_start")
+    saved = {k: app.__dict__.get(k, "absent") for k in names}
+    try:
+        app._finalize_completed_wefax_chart = lambda *a, **k: done.append("archive")
+        app._crop_sheet_rows = lambda top, low: done.append((top, low))
+        app._reset_blank_rx_sheet = lambda *a: done.append("feuille")
+        app.recording_chart_started = lambda *a: None
+        flow = app._apply_protocol_event(EV_SEQUENCE, {"line": 1429, "keep": 1304})
+        started = app.rx_sheet_had_start
+    finally:
+        for k, v in saved.items():
+            app.__dict__.pop(k, None) if isinstance(v, str) and v == "absent" else setattr(app, k, v)
+    check("… la carte est coupée à sa fin, archivée, puis une feuille neuve s'ouvre", done == [(0, 1304), "archive", "feuille"] and started and flow is None, str(done))
+
+    lat = app.AUDIO_INPUT_LATENCY_S
+    check("Réserve de son : 6 s d'abord, 1 s puis « haute » en repli", lat == (6.0, 1.0, "high"), str(lat))
+
+    ice = translate_bulletin(
+        "FINNISH ICE REPORT 01.01.2027\nIN THE NORTHERN BAY OF BOTHNIA IN THE ARCHIPELAGO 10-25 CM THICK FAST\nICE AND THIN ICE TO KEMI.\n"
+        "REPORT TO ICE INFO ON VHF CHANNEL 82. THIS REPORT CAN ALSO BE GIVEN DIRECTLY BY TELEPHONE TO\n+46 10 492 7600.")
+    check("Bulletin des glaces finlandais traduit", "nord de la baie de Botnie" in ice and "10-25 cm de glace fixe et glace mince" in ice
+          and "donné par téléphone à +46 10 492 7600" in ice and "[illisible]" not in ice, ice)
+
+
 def test_v2531(app, root):
     """2.53.1 — traduction des bulletins anglais du DWD, avis en phrases entières avec leur jour."""
     print("2.53.1 — bulletins mieux traduits, avis entiers")
@@ -10714,6 +10804,7 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2540,
             test_v2531,
             test_v2530,
             test_v2530_echo,

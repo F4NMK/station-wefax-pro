@@ -720,7 +720,7 @@ _DIR_WARDS = {"NORTH": "le nord", "SOUTH": "le sud", "EAST": "l'est", "WEST": "l
 _RE_WARDS = _alt(_DIR_WARDS)
 
 
-_VOCAB = {w for table in (SEAS, _PARTS, _DIR_ADJ, _DIR_NOUN, _FORCE_WORDS, _DAYS_EN, PHRASES, PLACES, SYNOPTIC, _SMALL, _W.WORDING)
+_VOCAB = {w for table in (SEAS, _PARTS, _DIR_ADJ, _DIR_NOUN, _FORCE_WORDS, _DAYS_EN, PHRASES, PLACES, SYNOPTIC, _SMALL, _W.WORDING, _W.ICE)
           for k in table for w in re.findall(r"[A-Z]{2,}", k)} | {"KNOTS", "BFT", "METERS", "METRES", "APPROX"}
 
 
@@ -954,7 +954,11 @@ def _point_header(line, m):
 def _plain_prose(up):
     """2.53.1 — phrase bien reçue malgré ses chiffres et ses parenthèses. Bulletin du 31/12, 16:01 UTC : « ON THURSDAY, NEAR GALE-FORCE
     WINDS (BFT 7, AROUND 30 » et « UP TO 40 KNOTS) WITH GUSTS OF 10 BFT (AROUND 50 KNOTS), » étaient déclarées illisibles."""
+    if re.fullmatch(r"\s*\+\d{2}[\d ]{6,14}\.?\s*", up):  # numéro de téléphone en fin de phrase
+        return True
     words = re.findall(r"[A-Z]{2,}", up.replace("?BR?", " "))
+    if len(words) == 3 and all(w in _VOCAB and len(w) > 2 for w in words):
+        return "//" not in up
     return "//" not in up and len(words) >= 4 and sum(w in _VOCAB for w in words) >= 0.75 * len(words)
 
 

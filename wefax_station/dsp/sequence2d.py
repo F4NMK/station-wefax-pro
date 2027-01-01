@@ -8,7 +8,7 @@ il perd des tours, et chaque tour perdu fait un point faux. Or l'émission porte
 
 Méthode. Pour chaque ligne, toutes les suites blanc / noir et toutes les phases (pas de 10°) sont pesées ensemble, dans les deux sens
 (algorithme avant-arrière). Il en sort, pour chaque point, le rapport de vraisemblance du blanc et du noir. Trois tours : le premier
-sans aide, les suivants avec l'indice des lignes du dessus et du dessous, et une force du signal et du bruit remesurée le long de la
+sans aide, les suivants avec l'indice des lignes du dessus et du dessous (dsp/neighbour_prior.py, poids mesurés, 2.54.0), et une force du signal et du bruit remesurée le long de la
 carte (fading). Les bouffées du parasite du secteur (dsp/mains_noise.py) pèsent moins, à l'instant où elles arrivent.
 
 Ce que cela suppose : 120 lignes par minute et deux niveaux (carte au trait, pas une image satellite en gris). Avec des échos, les
@@ -25,6 +25,8 @@ import numpy as np
 from scipy import fft as sp_fft
 from scipy import signal as sp_signal
 
+from wefax_station.dsp.neighbour_prior import from_neighbours
+
 LINE_PX = 1809
 CENTER_HZ = 1900.0
 HALF_STEP = 2  # demi-avance de phase par point, en pas de la grille
@@ -35,7 +37,6 @@ P_WHITE_BLACK, P_BLACK_WHITE = 0.02, 0.12  # une carte au trait : longs blancs, 
 DRIFT = 0.02  # la phase peut glisser d'un pas de grille : fading et décalage Doppler
 GAIN_MAX = 8.0
 WINDOW_PX = 361  # 0,1 s : suivi de la force et de la phase
-NEIGHBOUR = 0.8  # poids de l'indice des lignes voisines
 
 
 def _smooth(x, k):
@@ -185,18 +186,6 @@ def _forward_backward(z, gain, prior, m):
     return llr, phase
 
 
-def _from_neighbours(llr):
-    """Indice des lignes voisines (deux au-dessus, deux au-dessous), élargi de côté pour les traits obliques."""
-    v = np.tanh(np.clip(llr, -12.0, 12.0) / 2.0)
-    out = np.zeros_like(v)
-    for d, weight, kernel in ((1, 1.0, (0.25, 0.5, 0.25)), (2, 0.35, (0.1, 0.2, 0.4, 0.2, 0.1))):
-        near = np.zeros_like(v)
-        near[d:] += v[:-d]
-        near[:-d] += v[d:]
-        out += weight * sp_signal.convolve(near, np.array(kernel, v.dtype)[None, :], "same")
-    return NEIGHBOUR * out
-
-
 def decode(lines, fs, shift, noise=None, rounds=ROUNDS, cancel=None):
     """Lignes audio d'une carte au trait → (log-cotes du blanc (lignes, 1809), bilan). None si l'arrêt est demandé.
 
@@ -231,7 +220,7 @@ def decode(lines, fs, shift, noise=None, rounds=ROUNDS, cancel=None):
     pad = np.zeros(MARGIN, np.float32)
     for k in range(rounds):
         gain = np.minimum(2.0 * np.sqrt(power) / (spread * rel), GAIN_MAX / np.sqrt(p2)).astype(np.float32)
-        prior = np.zeros((h, w), np.float32) if own is None else _from_neighbours(own).astype(np.float32)
+        prior = np.zeros((h, w), np.float32) if own is None else from_neighbours(own)
         zp, gp = np.concatenate([pad, z, pad]).astype(np.complex64), np.concatenate([pad, gain, pad])
         pp = np.concatenate([pad, prior.ravel(), pad])
         llr, phase = np.empty((h, w), np.float32), np.empty((h, w), np.complex64)
@@ -293,8 +282,8 @@ def certainty(evidence):
     return np.clip(np.round(80.0 * x), 0, 255).astype(np.uint8)
 
 
-def row_weight(llr, low=6.0, high=12.0):
-    """Poids de chaque ligne, 0 à 1. Sans signal, le décodeur annonce |L| voisin de 9 (le blanc par défaut) ; avec, 15 à 25."""
+def row_weight(llr, low=8.0, high=13.0):
+    """Poids de chaque ligne, 0 à 1. Sans signal, le décodeur annonce |L| voisin de 9 (le blanc par défaut) ; avec, 16 à 25."""
     a = np.abs(np.clip(np.nan_to_num(np.asarray(llr, np.float32)), -30, 30)).mean(axis=1)
     a = np.convolve(np.pad(a, 1, mode="edge"), np.ones(3) / 3.0, "valid")
     return np.clip((a - low) / (high - low), 0.0, 1.0).astype(np.float32)

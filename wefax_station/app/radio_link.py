@@ -498,11 +498,21 @@ class RadioLinkMixin:
             # quand Python est occupé ; chaque débordement décale la suite de la carte (DDH3 du 28/11 18:00 :
             # deux sauts de ~35 px). 2.26.2 — latence « haute » (≈ 0,2 s en MME) encore trop courte : DDK6 du
             # 12/12, deux sauts de ≈ 650 px (≈ 180 ms perdus) ; tampon porté à 1 s, « haute » en repli.
-            try:
-                self.audio_stream = _open(self.AUDIO_INPUT_LATENCY_S)
-            except Exception:
-                self.audio_stream = _open("high")
-            self.audio_stream.start()
+            for k, latency in enumerate(self.AUDIO_INPUT_LATENCY_S):
+                stream = None
+                try:
+                    stream = _open(latency)
+                    stream.start()
+                    self.audio_stream = stream
+                    break
+                except Exception:
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except Exception as _exc:
+                            note_swallowed("app.radio_link:latence", _exc)
+                    if k == len(self.AUDIO_INPUT_LATENCY_S) - 1:
+                        raise
             self.audio_live_connected = True
             self.audio_device_name = str(sel)  # 2.36.0 — nommée dans le rapport de l'essai du poste
             self.show_audio_source(f"SPECTRE BF [AUDIO LIVE : {sel[:26]} @ {self.audio_fs} Hz]")
@@ -526,7 +536,10 @@ class RadioLinkMixin:
             self.audio_live_connected = False
             self.log_event(f"⚠️ Ouverture audio '{sel}' impossible ({exc}) -> Repli Simulation.")
 
-    AUDIO_INPUT_LATENCY_S = 1.0
+    # 2.54.0 — 6 s, puis 1 s si la carte son refuse. Quand Windows éteint l'écran ou approfondit la veille, le programme s'arrête
+    # environ 3 s (30 et 31/12, 01/01 : sept fois) ; le tampon de 1 s débordait et 2,4 à 3 s de son étaient perdues, soit 5 lignes de
+    # carte ou une ligne de bulletin. Ce n'est qu'une réserve : chaque bloc de 0,1 s est remis dès qu'il est plein.
+    AUDIO_INPUT_LATENCY_S = (6.0, 1.0, "high")
 
     def audio_gap_report(self):
         """2.26.2 — trous d'audio comblés depuis le dernier appel, pour le journal (fil de l'interface)."""

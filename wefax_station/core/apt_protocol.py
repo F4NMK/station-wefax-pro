@@ -42,8 +42,32 @@ class AptTracker:
         self.start_burst_handled = False
         self.start_absent_lines = 0
 
+    # 2.54.0 — fin d'une carte et début de la suivante aperçus sans être confirmés (une ou deux lignes, signal faible). Le 31/12 sur
+    # GYA2 : STOP à 23:23:17, START à 23:24:03 puis 23:24:06, phasage à 23:24:19 ; rien n'étant confirmé, deux cartes sont sorties
+    # collées. Dans cet ordre et à ces délais, les trois ne se rencontrent pas par hasard : une seule fois, la bonne, dans huit
+    # journées de journaux (136 STOP et une dizaine de START isolés vus en pleine carte).
+    GLIMPSE_MIN_LINE = 300
+    GLIMPSE_START_TO_PHASE = (6, 70)  # lignes de 0,5 s
+    GLIMPSE_STOP_TO_START = (20, 260)
+
+    def sequence_due(self, tone, line, waiting_after_stop):
+        """Ligne de la feuille où la carte en cours s'est arrêtée, ou None."""
+        line = int(line)
+        if tone in ("STOP", "START_576") and line >= self.GLIMPSE_MIN_LINE:
+            self.glimpses = [g for g in self.glimpses if line - g[1] <= 400] + [(tone, line)]
+        if tone != "PHASE" or waiting_after_stop:
+            return None
+        a, b = self.GLIMPSE_START_TO_PHASE
+        c, d = self.GLIMPSE_STOP_TO_START
+        for _t, s in (g for g in self.glimpses if g[0] == "START_576" and a <= line - g[1] <= b):
+            stops = [p for t, p in self.glimpses if t == "STOP" and c <= s - p <= d]
+            if stops:
+                return stops[0]
+        return None
+
     def reset_sheet(self):
         """Appelé à chaque feuille vierge (comme avant : fenêtres et compteur de phasage remis à zéro)."""
+        self.glimpses = []
         self.start_window = []
         self.stop_window = []
         self.phase_run = 0

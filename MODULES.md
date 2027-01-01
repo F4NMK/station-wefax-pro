@@ -109,6 +109,7 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `qt/noise_view.py` | Fenêtre unique « Bruit et antenne » : les essais de bruit, un onglet par question (2.48.0) | nouveau |
 | `qt/qrm_view.py` | Fenêtre « Parasite du secteur en direct » (2.46.0) | nouveau |
 | `dsp/sequence2d.py` | Décodeur à deux dimensions des cartes en noir et blanc : phase de l'onde suivie point par point, aidée des lignes voisines ; preuves (log-cotes) par point (2.52.0) | nouveau |
+| `dsp/neighbour_prior.py` | Aide des lignes voisines du décodeur à deux dimensions : poids mesurés sur des cartes nettes (2.54.0) | nouveau |
 | `dsp/chart_repeat.py` | Rediffusion d'une même carte reconnue au niveau du bruit, recalée, preuves additionnées (2.52.0) | nouveau |
 | `dsp/gap_realign.py` | Suite d'une carte remise en place après une perte de son (2.45.0) | nouveau |
 | `dsp/noise_shape.py` | Pente du son du poste, mesurée des deux côtés du signal : S/N juste sur n'importe quelle station (2.47.0) | nouveau |

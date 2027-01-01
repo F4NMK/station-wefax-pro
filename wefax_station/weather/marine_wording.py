@@ -95,6 +95,32 @@ WORDING = {
     "THE SEA WILL BE ROUGH": "la mer sera forte", "HIGH SEAS": "mer grosse", "WEATHER FORECAST": "prévision météo", "THROUGH THE DAY": "au cours de la journée",
     "SIGNIFICANT WAVE HEIGHTS BETWEEN": "des vagues significatives entre", "REACH": "atteignent", "ALSO POSSIBLE": "aussi possibles", "THESE AREAS": "ces zones",
 }
+# 2.54.0 — bulletin des glaces finlandais (STFI41 EFKL), diffusé chaque matin d'hiver : il restait en anglais (F4NMK, 01/01/2027)
+ICE = {
+    "IN ACCORDANCE WITH THE INSTRUCTIONS FOR WINTER NAVIGATION": "selon les consignes de navigation hivernale",
+    "IN ACCORDANCE WITH INSTRUCTIONS FOR WINTER NAVIGATION": "selon les consignes de navigation hivernale",
+    "IN WHICH ASSISTANCE RESTRICTIONS APPLY": "où l'assistance est soumise à conditions",
+    "WITH ASSISTANCE RESTRICTIONS": "où l'assistance est soumise à conditions",
+    "MINIMUM ICE CLASS AND DEADWEIGHT REQUIRED OF ASSISTED VESSELS": "classe glace et port en lourd minimaux des navires assistés",
+    "ASSISTANCE RESTRICTIONS": "conditions d'assistance", "ICEBREAKERS": "brise-glaces", "ICEBREAKER": "brise-glace", "ASSISTS": "assiste", "ASSIST": "assistent",
+    "THICK FAST ICE": "de glace fixe", "FAST ICE": "glace fixe", "THICK LEVEL ICE": "de glace plane", "THIN LEVEL ICE": "glace plane mince", "LEVEL ICE": "glace plane",
+    "VERY CLOSE ICE": "glace très serrée", "CLOSE ICE": "glace serrée", "VERY OPEN ICE": "glace très lâche", "OPEN ICE": "glace lâche", "DRIFT ICE": "glace dérivante",
+    "THIN ICE": "glace mince", "NEW ICE": "glace nouvelle", "BRASH ICE": "débris de glace", "ICE EDGE": "limite des glaces", "OPEN WATER": "eau libre", "ICE INFO": "ICE INFO",
+    "RIDGED": "crêtée", "RIDGES": "crêtes", "CM THICK": "cm d'épaisseur", "FARTHER OUT": "plus au large", "FURTHER OUT": "plus au large", "FAIRWAY": "chenal",
+    "THE NORTHERN BAY OF BOTHNIA": "le nord de la baie de Botnie", "THE SOUTHERN BAY OF BOTHNIA": "le sud de la baie de Botnie",
+    "NORTHERN BAY OF BOTHNIA": "nord de la baie de Botnie", "SOUTHERN BAY OF BOTHNIA": "sud de la baie de Botnie", "THE BAY OF BOTHNIA": "la baie de Botnie",
+    "BAY OF BOTHNIA": "baie de Botnie", "THE SEA OF BOTHNIA": "la mer de Botnie", "THE GULF OF BOTHNIA": "le golfe de Botnie", "GULF OF BOTHNIA": "golfe de Botnie",
+    "THE QUARK": "le détroit de Kvarken", "QUARK": "détroit de Kvarken", "THE GULF OF FINLAND": "le golfe de Finlande", "LAKE SAIMAA": "le lac Saimaa",
+    "SAIMAA CANAL": "canal de Saimaa", "THE INNER ARCHIPELAGO": "l'archipel intérieur", "THE OUTER ARCHIPELAGO": "l'archipel extérieur",
+    "THE ARCHIPELAGO": "l'archipel", "ARCHIPELAGO": "archipel", "OF MORE THAN": "de plus de", "MORE THAN": "plus de", "TONS": "tonnes",
+    "VESSELS BOUND FOR GULF OF BOTHNIA PORTS": "les navires à destination des ports du golfe de Botnie", "FINNISH ICE REPORT": "Bulletin des glaces finlandais du",
+    "THE ICE IN THE BAY OF BOTHNIA IS DRIFTING": "la glace de la baie de Botnie dérive, direction", "CM": "cm", "IN PLACES IN": "par endroits dans",
+    "KEMI FAIRWAY": "chenal de KEMI", "VESSELS BOUND FOR": "les navires à destination de", "VESSELS": "navires", "FINNISH OR SWEDISH PORTS": "ports finlandais ou suédois", "PORTS": "ports",
+    "SHALL": "doivent", "WHEN PASSING LATITUDE": "en passant la latitude", "THEIR NATIONALITY": "leur nationalité", "NAME": "nom", "DESTINATION": "destination",
+    "SPEED": "vitesse", "THIS REPORT CAN ALSO BE GIVEN DIRECTLY BY TELEPHONE": "ce compte rendu peut aussi être donné par téléphone", "REPORT": "signaler",
+    "VHF CHANNEL": "canal VHF", "NAUTICAL MILES": "milles marins", "BEFORE": "avant", "LIGHTHOUSE": "phare",
+}
+ICE_MARK = re.compile(r"(?<![A-Z])(?:FAST ICE|THIN ICE|CLOSE ICE|OPEN ICE|LEVEL ICE|ICEBREAKERS?|ICE CLASS|ASSISTANCE RESTRICTIONS|ICE REPORT|ICE INFO|BOTHNIA|SAIMAA|KEMI|TORNIO)(?![A-Z])")
 SEA_NAMES = ("IONIAN", "LIBYAN", "AEGEAN", "ADRIATIC", "TYRRHENIAN", "LIGURIAN", "BALEARIC", "ALBORAN", "LEVANTINE")
 # mots assez longs et assez différents pour qu'une lettre fausse ne prête pas à confusion ; aucune direction
 _KNOWN = ("SIGNIFICANT THUNDERSTORMS THUNDERSTORM MEDITERRANEAN WARNINGS EXPECTED VISIBILITY POSSIBLE PREDOMINANTLY ESPECIALLY SITUATION "
@@ -168,6 +194,11 @@ def prepare(t):
     t = re.sub(rf"(?<![\w-])({_A}) WINDS OF UP TO (\d{{1,2}}) ?BFT", lambda m: f"des vents{_sector(m[1], None)} jusqu'à force {m[2]} Beaufort", t)
     t = re.sub(r"(?<![\w-])FROM ([A-Z]+DAY) (?:THROUGH|TO|UNTIL) (?=[A-Z]+DAY\b)", r"de \1 à ", t)
     t = re.sub(r"(?<![\w-])(?:A )?STRONG WIND(?!S|[, ]*(?:GALE|WARN| AND GALE))(?![\w-])", "un vent fort", t)
+    if ICE_MARK.search(t):
+        t = re.sub(r"ICESAND(?![A-Z])", "ICE AND", t)
+        t = re.sub(r"\b(\d{1,2})(\d\d)' ?N(?:ORTH)?\b", r"\1°\2' N", t)
+        for src in sorted(ICE, key=len, reverse=True):
+            t = re.sub(rf"(?<![\w-]){re.escape(src)}(?![\w-])", ICE[src], t)
     for src in sorted(WORDING, key=len, reverse=True):
         t = re.sub(rf"(?<![\w-]){re.escape(src)}(?![\w-])", WORDING[src], t)
     return t

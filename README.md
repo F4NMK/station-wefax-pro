@@ -20,6 +20,7 @@ Tout fonctionne **sans Internet**. Il ne sert qu'aux mises à jour et à la vér
 
 | Depuis | Ce qui améliore les cartes et les bulletins |
 | --- | --- |
+| 2.54.0 | Traits plus sûrs à signal faible, deux cartes collées séparées, trous de son de 3 s évités, bulletin des glaces traduit |
 | 2.53.1 | Bulletins mieux traduits, avis en phrases entières avec leur jour, force 7 qui n'est plus lue force 8 |
 | 2.53.0 | VFO déplacé par mégarde : bonne fréquence affichée, bouton « Remettre » sans couper la carte |
 | 2.52.1 | VFO tourné pendant une carte : chaque partie remise à son accord ; jamais de version redécodée moins nette que la première |

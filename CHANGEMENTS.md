@@ -1,3 +1,13 @@
+# Version 2.54.0 (01/01/2027) — traits plus sûrs à signal faible, cartes collées séparées, trous de son évités
+
+- **D'après la nuit du 31/12 au 01/01 de F4NMK** (39 cartes, 25 bulletins), en ne gardant que ce qui vaut pour toute station.
+- **Décodage des cartes au trait** (`dsp/neighbour_prior.py`, `dsp/sequence2d.py`) : l'aide des lignes voisines était réglée à la main ; ses poids sont maintenant mesurés sur des cartes nettes réémises avec bruit, fading et trajets multiples. La ligne décodée n'y entre jamais, et le voisinage est plus petit qu'un chiffre : rien n'est inventé. Ressemblance (sur 100) avec la même carte reçue nette ailleurs, vrais enregistrements : DDH3 avec bruit ajouté 87,6 → 88,6 à 3 dB, 84,7 → 86,3 à 0 dB, 78,4 → 81,3 à −3 dB ; GYA3 22,3 → 22,9 ; GYA1 57,9 → 57,7. Une seconde de calcul par tour.
+- **Deux cartes collées** (`core/apt_protocol.py`, `core/wefax_receiver.py`) : GYA2, 31/12 à 23:23, fin de carte, début de la suivante et phasage aperçus mais non confirmés. Dans cet ordre et à ces délais, ils suffisent maintenant à clore la carte et à ouvrir la suivante. Dans huit journées de journaux, cette suite n'apparaît qu'une fois, à bon escient.
+- **Trous de 3 s dans le son** (`app/radio_link.py`) : quand Windows éteint l'écran ou approfondit la veille, le programme s'arrête environ 3 s et le tampon de 1 s débordait. Réserve portée à 6 s, 1 s si la carte son refuse. Non vérifiable ici : à confirmer sur un vrai PC.
+- **Bulletin des glaces finlandais** traduit (STFI41, diffusé chaque matin d'hiver), et numéros de téléphone en fin de phrase gardés.
+
+test_v2540.
+
 # Version 2.53.1 (31/12/2026) — bulletins mieux traduits, avis en phrases entières
 
 - **Retour de F4NMK** : l'essentiel affichait « La Méditerranée, dans SOME zones des vents de force 8 (coup de vent) (BFT 8, ».

@@ -29,6 +29,7 @@ from wefax_station.core.wefax_receiver import (
     EV_IMAGE_STOP,
     EV_PHASE_HEADER,
     EV_PHASE_SPLIT,
+    EV_SEQUENCE,
     EV_START,
     EV_STOP,
     EV_STOP_UNFOLLOWED,
@@ -685,6 +686,26 @@ class ReceptionMixin:
             self.rx_sheet_had_start = True
             self.recording_chart_started()
             self._phase_run = 0
+            return None
+        if ev == EV_SEQUENCE:
+            self.log_event(
+                f"🔔 Fin de carte aperçue à L.{data['keep']}, puis START et phasage de la suivante (aucun confirmé, signal faible) : "
+                "carte en cours archivée, nouvelle feuille prise depuis son phasage."
+            )
+            arb_ = getattr(self, "hybrid_arbiter", None)
+            if arb_ is not None and hasattr(arb_, "note_chart_start"):
+                try:
+                    arb_.note_chart_start()
+                except Exception as _exc:
+                    note_swallowed("app.reception:sequence", _exc)
+            self._crop_sheet_rows(0, data["keep"])
+            self._finalize_completed_wefax_chart("STOP aperçu, début de la carte suivante reconnu")
+            self.waiting_after_stop = False
+            self.pin_completed = False
+            self._reset_blank_rx_sheet()
+            self.rx_image_armed = True
+            self.rx_sheet_had_start = True
+            self.recording_chart_started()
             return None
         if ev == EV_PHASE_HEADER:
             if data.get("was_waiting") and getattr(self, "waiting_after_stop", False):
