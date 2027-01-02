@@ -1,45 +1,42 @@
-"""Saut de phase de ligne en cours de carte (2.14.5).
+"""Saut de ligne en cours de carte : du son manque, la suite est décalée d'un bloc (2.14.5, refait en 2.55.0).
 
-Quand quelques millisecondes d'audio manquent (tampon de la carte son vidé, coupure USB), toutes les
-lignes suivantes commencent plus tard dans le signal : la suite de la carte est décalée d'un bloc vers
-la gauche, d'un seul coup. Carte DDH3 du 28/11 18:00 : −32 px à la ligne 798 puis −38 px à la ligne
-833, sans aucun signalement de la carte son ; carte DDK6 de 12:56 : −12 px puis −8 px.
+Quand quelques millisecondes de son manquent, toutes les lignes suivantes commencent plus tard dans le signal : la suite de la
+carte est décalée vers la gauche, d'un seul coup. Une carte son USB envoie le son par trames d'une milliseconde (3,6 colonnes) ;
+quelques trames perdues ne sont signalées ni par Windows ni par la carte son. Le décalage va vers la droite quand la station a
+inséré un silence de trop (dsp/audio_gap.py).
 
-Détection, sur l'image elle-même : le dessin d'une carte est continu d'une ligne à la suivante. On
-compare la moyenne des K lignes avant une frontière à celle des K lignes après (profils passe-haut,
-intercorrélation circulaire). Un vrai saut se reconnaît à trois signes réunis :
-  - à décalage nul, les deux blocs ne se ressemblent plus (corrélation ≤ 0,12) ;
-  - à un décalage précis, ils se ressemblent comme d'habitude (≥ 0,22 et ≥ 60 % de la ressemblance
-    normale mesurée juste avant) ;
-  - le même décalage (à 3 px près) est trouvé sur une frontière voisine.
-Un trait oblique ou un texte ne réunit pas les trois : la ressemblance à décalage nul reste élevée.
-Garde-fous : le décalage doit persister 6 lignes plus loin et se retrouver sur toute la largeur ; un bloc qui se ressemble à lui-même une fois
-décalé (battement de brouilleur, bruit rayé) et les lignes de bruit sans dessin sont ignorés.
-Les sauts de moins de 6 px ne sont pas corrigés (moins de 0,3 % de la largeur).
+Ancienne règle (2.14.5, second avis en 2.51.0) : ressemblance de 6 lignes de part et d'autre, confirmée sur chaque tiers de la
+largeur. Le 02/01/2027 elle a écarté un vrai saut de 3 ms (DDK6 de 11:22, ligne 566), et n'a pas vu celui de la carte DDH3 du
+01/01 à 19:15 (ligne 969).
 
-2.51.0 — un second avis, sur un passage long. Le 29/12/2026 à 21:15, la carte de vœux du DWD (du texte écrit dans le sens des
-lignes) a été « corrigée » huit fois alors qu'aucun son n'était perdu : douze lignes ne couvrent qu'une lettre, et deux lettres
-voisines se ressemblent une fois décalées. Un saut supposé attend maintenant LONG lignes de plus : la moyenne des LONG lignes
-avant et après doit, elle aussi, se ressembler nettement mieux une fois décalée que laissée en place. La correction reprend la
-carte depuis la frontière ; elle arrive seulement quelques secondes plus tard. Mesuré sur 80 cartes reçues : 13 fausses
-corrections sur 13 écartées, 73 % des vraies gardées. Si une perte de son vient d'être mesurée, pas de second avis.
+Règle actuelle, à chaque frontière entre deux lignes :
+  - ressemblance des 1, 2, 3 et 6 lignes de part et d'autre, pour tous les décalages : un saut est une coupure franche, que les
+    lignes toutes proches voient le mieux ;
+  - laissée en place, la suite ressemble nettement moins que d'habitude (mesuré 7 à 13 lignes plus loin des deux côtés) ; décalée,
+    elle ressemble comme d'habitude, et bien mieux qu'à tout autre décalage ;
+  - l'avantage vient de plusieurs endroits de la largeur : une lettre, un cartouche ou un trait isolé n'en occupent qu'un ;
+  - il y a de l'encre des deux côtés ; un grand décalage (plus de 60 colonnes) doit être encore plus net.
+Mesuré sur 192 cartes reçues du 25/12/2026 au 02/01/2027 : 31 sauts trouvés, relus un par un à l'œil. Sur 2 268 sauts
+artificiels posés dans ces mêmes cartes : 69 % retrouvés au bon endroit (86 % là où le dessin est net).
+
+La correction en direct tombe une douzaine de secondes après le saut. À la fin de la carte, `realign_image` relit tout, son
+compris, avant la seconde passe (core/chart_archive.py).
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-K = 6
+KS = (1, 2, 3, 6)  # lignes de part et d'autre de la frontière
+REACH = 20  # lignes nécessaires de part et d'autre
+PEAK = 3  # la frontière retenue est la plus nette à 3 lignes près
 MAX_LAG = 200
-MIN_SHIFT = 6
-MIN_LINE = 150  # le phasage et le début de carte sont exclus
-C0_MAX = 0.12
-CS_MIN = 0.22
-REL_MIN = 0.60
-MAX_SHIFT = 160  # ≈ 45 ms d'audio perdu
-LONG = 40  # 2.51.0 — lignes de part et d'autre pour le second avis (20 s de réception)
-LONG_GAIN = 0.12  # ressemblance gagnée par le décalage, sur ce passage long
-AC_MAX = 0.5  # motif périodique : il se ressemble à lui-même au décalage trouvé
+MAX_SHIFT = 170  # ≈ 47 ms de son
+MIN_SHIFT = 4
+MIN_LINE = 20
+SCREEN = 0.10  # avantage en dessous duquel la frontière n'est pas examinée
+PARTS = 12  # douzièmes de la largeur
+HINT_ROWS = 30  # autour d'une perte de son mesurée, l'exigence baisse
 
 
 def _hp(v):
@@ -58,63 +55,81 @@ def _xcorr(after, before, max_lag=MAX_LAG):
     return lags, v
 
 
-def _drawing(rows):
-    """Bloc de carte exploitable : un peu d'encre, pas une ligne de bruit (même règle que le recadrage)."""
-    dark = (np.asarray(rows) < 170).mean(axis=1)
-    return bool(np.mean((dark > 0.004) & (dark < 0.45)) >= 0.5)
+def _rows(img, a, b):
+    """Lignes a..b : encre, sans le fond lent de chaque ligne."""
+    x = 255.0 - np.asarray(img[a:b], dtype=np.float64)
+    k = 61
+    c = np.cumsum(np.pad(np.concatenate([x[:, -k:], x, x[:, :k]], axis=1), ((0, 0), (1, 0))), axis=1)
+    return x - (c[:, k:] - c[:, :-k])[:, k // 2 + 1 : k // 2 + 1 + x.shape[1]] / k
 
 
-def boundary_score(img, b, k=K, gap=0):
-    """(décalage, ressemblance au décalage, ressemblance à décalage nul, autoressemblance au décalage)
-    entre les k lignes avant b et les k lignes à partir de b + gap. Décalage négatif : la suite est
-    décalée vers la gauche. L'autoressemblance du bloc « avant » à ce décalage signale un motif
-    périodique (battement d'un brouilleur, bruit rayé) qui ressemble à lui-même une fois décalé."""
-    a = np.asarray(img, dtype=np.float64)
-    if not (_drawing(a[b - k : b]) and _drawing(a[b + gap : b + gap + k])):
-        return 0, 0.0, 1.0, 1.0
-    before = _hp((255.0 - a[b - k : b]).mean(axis=0))
-    after = _hp((255.0 - a[b + gap : b + gap + k]).mean(axis=0))
-    lags, v = _xcorr(after, before)
-    i = int(np.argmax(v))
-    s = int(lags[i])
-    _, ac = _xcorr(before, before)
-    return s, float(v[i]), float(v[0]), float(ac[s])
+_LAG = np.arange(-MAX_SHIFT, MAX_SHIFT + 1)
 
 
-def segments_agree(img, b, s, k=K, parts=3):
-    """Un vrai saut décale TOUTE la ligne : sur chaque tiers de la largeur qui contient du dessin, le
-    décalage s doit expliquer le passage mieux que l'absence de décalage. Un cartouche de texte ou un
-    motif local ne déplace qu'une partie de la ligne (cartouche DDK3 du 19/11 : faux saut de −121 px)."""
-    a = 255.0 - np.asarray(img, dtype=np.float64)
-    before = a[b - k : b].mean(axis=0)
-    after = a[b : b + k].mean(axis=0)
-    w = len(before)
-    shifted = np.roll(after, -s)  # la suite remise à sa place supposée
-    votes = tested = 0
-    for i in range(parts):
-        sl = slice(i * w // parts, (i + 1) * w // parts)
-        x = _hp(before)[sl]
-        if float(np.std(x)) < 2.0:
-            continue  # tiers sans dessin
-        tested += 1
-        c_s = np.corrcoef(x, _hp(shifted)[sl])[0, 1]
-        c_0 = np.corrcoef(x, _hp(after)[sl])[0, 1]
-        votes += int(c_s >= 0.2 and c_s > c_0 + 0.08)
-    return tested >= 2 and votes == tested
+def _likeness(h, b):
+    """Ressemblance à la frontière b pour chaque décalage de _LAG (moyenne sur KS). Décalage négatif : suite trop à gauche."""
+    w = h.shape[1]
+    tot = np.zeros(len(_LAG))
+    for k in KS:
+        x, y = h[b - k : b].mean(axis=0), h[b : b + k].mean(axis=0)
+        v = np.fft.irfft(np.fft.rfft(y) * np.conj(np.fft.rfft(x)), n=w)[_LAG % w]
+        tot += v / (np.sqrt(float(x @ x) * float(y @ y)) + 1e-6)
+    return tot / len(KS)
 
 
-def long_view_agrees(img, b, s, k=LONG):
-    """2.51.0 — sur k lignes de part et d'autre, la suite décalée continue-t-elle mieux le dessin que laissée en place ?"""
-    a = np.asarray(img, dtype=np.float64)
-    ka = min(k, b)
-    before = _hp((255.0 - a[b - ka : b]).mean(axis=0))
-    after = _hp((255.0 - a[b : b + k]).mean(axis=0))
-    if float(before.std()) < 1.0 or float(after.std()) < 1.0:
+def _gain(v):
+    """(avantage du meilleur décalage, décalage, ressemblance décalée, ressemblance en place)."""
+    z = MAX_SHIFT
+    here = float(v[z - 3 : z + 4].max())
+    u = v.copy()
+    u[z - MIN_SHIFT + 1 : z + MIN_SHIFT] = -1.0
+    i = int(u.argmax())
+    return float(u[i]) - here, int(_LAG[i]), float(u[i]), here
+
+
+def measure(img, b):
+    """Toutes les mesures d'une frontière b (REACH lignes de chaque côté) : voir l'en-tête."""
+    h = _rows(img, b - REACH, b + REACH)
+    c = REACH
+    w = h.shape[1]
+    v = _likeness(h, c)
+    gain, s, moved, here = _gain(v)
+    u = v.copy()
+    z = MAX_SHIFT
+    u[z - MIN_SHIFT + 1 : z + MIN_SHIFT] = -1.0
+    u[max(0, s + z - 9) : s + z + 10] = -1.0
+    usual = float(np.median([_likeness(h, c + d)[z - 3 : z + 4].max() for d in (-13, -10, -7, 7, 10, 13)]))
+    t0 = int(_LAG[z - 3 : z + 4][v[z - 3 : z + 4].argmax()])
+    edges = np.linspace(0, w, PARTS + 1).astype(int)[:-1]
+    share = np.zeros(PARTS)
+    for k in KS:
+        x, y = h[c - k : c].mean(axis=0), h[c : c + k].mean(axis=0)
+        d = (x * np.roll(y, -s) - x * np.roll(y, -t0)) / (np.sqrt(float(x @ x) * float(y @ y)) + 1e-6)
+        share += np.add.reduceat(d, edges) / len(KS)
+    total = max(float(share.sum()), 1e-6)
+    ink = float(np.sqrt((h[c - 6 : c] ** 2).mean())), float(np.sqrt((h[c : c + 6] ** 2).mean()))
+    return dict(shift=s, gain=gain, moved=moved, here=here, usual=usual, rival=float(u.max()),
+                places=float(share.sum() ** 2 / ((share**2).sum() + 1e-9)) if share.sum() > 0 else 0.0,
+                largest=float(share.max()) / total, against=float(-share[share < 0].sum()) / total,
+                ink=min(ink), ink_ratio=min(ink) / max(max(ink), 1e-6))
+
+
+def is_jump(m, audio_lost=False):
+    """Les mesures d'une frontière prouvent-elles un saut ? audio_lost : une perte de son vient d'être mesurée tout près."""
+    s = abs(m["shift"])
+    if m["moved"] - m["rival"] < 0.07 or m["ink_ratio"] < 0.3 or m["ink"] < 4.0:
         return False
-    # le décalage est cherché à 3 px près : la pente de la carte bouge un peu les traits sur 40 lignes
-    c_s = max(float(np.corrcoef(before, np.roll(after, -t))[0, 1]) for t in range(s - 3, s + 4))
-    c_0 = max(float(np.corrcoef(before, np.roll(after, -t))[0, 1]) for t in range(-3, 4))
-    return c_s >= CS_MIN and c_s > c_0 + LONG_GAIN
+    if s > 60 and (m["moved"] < 0.38 or m["usual"] < 0.3):
+        return False
+    low = m["here"] <= 0.72 * m["usual"]
+    if audio_lost:
+        return bool(low and m["gain"] >= 0.12 and m["moved"] >= 0.25 and m["places"] >= 1.8 and m["against"] <= 0.5)
+    if (low and m["gain"] >= 0.15 and m["moved"] >= max(0.22, 0.55 * m["usual"]) and m["places"] >= 3.0
+            and m["largest"] <= 0.45 and m["against"] <= 0.35):
+        return True
+    # coupure très franche : elle peut ne se voir qu'à deux ou trois endroits (grandes cartes presque vides)
+    return bool(s <= 60 and m["gain"] >= 0.30 and m["here"] <= 0.35 * m["usual"] and m["moved"] >= 0.6 * m["usual"]
+                and m["moved"] - m["rival"] >= 0.2 and m["places"] >= 2.4 and m["largest"] <= 0.56 and m["against"] <= 0.4)
 
 
 class LineJumpDetector:
@@ -122,86 +137,69 @@ class LineJumpDetector:
         self.reset()
 
     def reset(self):
-        self.hist = {}  # frontière -> (décalage, ressemblance, ressemblance à 0)
+        self.gains = {}  # frontière -> avantage du meilleur décalage
         self.done_until = 0
-        self.waiting = None  # 2.51.0 — (frontière, décalage) en attente du second avis
-        self.refused = []
         self.corrections = []
+        self.hints = []  # lignes où une perte de son a été mesurée
+
+    def hint(self, row):
+        """Une perte de son vient d'être mesurée vers cette ligne."""
+        self.hints = (self.hints + [int(row)])[-20:]
 
     def update(self, img, n, audio_lost=False):
-        """À appeler après chaque ligne tracée (n = nombre de lignes). Renvoie (frontière, décalage) d'un
-        saut confirmé, ou None. Après correction, appeler `applied(frontière, décalage)`.
-        La décision attend K lignes de plus (3 s) : le décalage doit PERSISTER sur le bloc suivant, puis LONG lignes (20 s)
-        pour le second avis. audio_lost : une perte de son vient d'être mesurée, le second avis est inutile."""
-        if self.waiting is not None:
-            wb, ws = self.waiting
-            if n < wb + LONG and not audio_lost:
-                return None
-            self.waiting = None
-            self.done_until = wb + 2 * K
-            if audio_lost or long_view_agrees(img, wb, ws):
-                return wb, ws
-            self.refused.append((int(wb), int(ws)))
-            self.hist.clear()
-        b = n - 2 * K
-        if b < MIN_LINE or b <= self.done_until:
+        """À appeler après chaque ligne tracée (n = nombre de lignes). Renvoie (frontière, décalage) d'un saut confirmé, ou
+        None. Après correction, appeler `applied(frontière, décalage)`. La frontière jugée est à REACH + PEAK lignes du bas."""
+        b = n - REACH
+        if b < MIN_LINE:
             return None
-        self.hist[b] = boundary_score(img, b)
-        for old in [x for x in self.hist if x < b - 3 * K - 4]:
-            del self.hist[old]
-        prev = self.hist.get(b - 1)
-        cur = self.hist[b]
-        if prev is None:
+        self.gains[b] = _gain(_likeness(_rows(img, b - 6, b + 6), 6))[0]
+        c = b - PEAK
+        self.gains.pop(c - PEAK - 1, None)
+        if c < MIN_LINE or c <= self.done_until:
             return None
-        normal = [self.hist[x][2] for x in range(b - 2 * K - 3, b - K) if x in self.hist]
-        if len(normal) < 3:
+        g = self.gains.get(c, 0.0)
+        if g < SCREEN or g < max(self.gains.values()):
             return None
-        ref = float(np.median(normal))
-        # la frontière b-1 est jugée quand ses deux voisines (b-2 et b) sont connues
-        nb = self.hist.get(b - 2)
-        if nb is None:
-            return None
-        s, cs, c0, ac = prev
-        ok = (
-            MIN_SHIFT <= abs(s) <= MAX_SHIFT
-            and c0 <= C0_MAX
-            and cs >= max(CS_MIN, REL_MIN * ref)
-            and ac < AC_MAX * cs
-        )
-        # une voisine au moins voit le même décalage (le saut tombe entre deux lignes, les blocs le voient
-        # tous les deux), et b-1 est le creux de ressemblance à décalage nul
-        agree = any(abs(v[0] - s) <= 3 and v[1] >= CS_MIN for v in (nb, cur))
-        if not (ok and agree and c0 <= min(nb[2], cur[2])):
-            return None
-        bb = b - 1
-        # persistance : le bloc qui suit (K lignes plus loin) est lui aussi décalé dans le même sens
-        s2, cs2, c02, _ = boundary_score(img, bb, gap=K)
-        if abs(s2 - s) > 10 or c02 > C0_MAX + 0.08:
-            return None
-        if not segments_agree(img, bb, s):
-            return None
-        if audio_lost:
-            return bb, s
-        self.waiting = (bb, s)
-        return None
+        m = measure(img, c)
+        near = audio_lost or any(abs(c - r) <= HINT_ROWS for r in self.hints)
+        return (c, m["shift"]) if is_jump(m, near) else None
 
     def applied(self, boundary, shift):
         self.corrections.append((int(boundary), int(shift)))
-        self.done_until = int(boundary) + 2 * K
-        self.hist.clear()
+        self.done_until = int(boundary) + 1
+        self.gains.clear()
 
 
-def realign_image(img, conf=None):
-    """Corrige après coup les sauts d'une carte entière (relecture, archives). Renvoie (image, corrections)."""
+def find_jumps(img, hints=(), first=MIN_LINE, rounds=3):
+    """[(frontière, décalage)] d'une carte entière, à appliquer dans cet ordre : chaque suite est décalée de −décalage.
+    Plusieurs passages : deux sauts à quelques lignes l'un de l'autre se gênent."""
+    a = np.array(img, dtype=np.uint8, copy=True)
+    found = []
+    for _ in range(rounds):
+        det = LineJumpDetector()
+        det.hints = [int(r) for r in hints]
+        det.done_until = first - 1
+        new = []
+        for n in range(1, a.shape[0] + 1):
+            hit = det.update(a, n)
+            if hit is not None:
+                b, s = hit
+                a[b:] = np.roll(a[b:], -s, axis=1)
+                det.applied(b, s)
+                new.append((int(b), int(s)))
+        if not new:
+            break
+        found += new
+    return found
+
+
+def realign_image(img, conf=None, hints=()):
+    """Corrige après coup les sauts d'une carte entière (relecture, archives). Renvoie (image, confiance, corrections)."""
     a = np.array(img, dtype=np.uint8, copy=True)
     c = None if conf is None else np.array(conf, copy=True)
-    det = LineJumpDetector()
-    for n in range(1, a.shape[0] + 1):
-        hit = det.update(a, n)
-        if hit is not None:
-            b, s = hit
-            a[b:] = np.roll(a[b:], -s, axis=1)
-            if c is not None:
-                c[b:] = np.roll(c[b:], -s, axis=1)
-            det.applied(b, s)
-    return a, c, det.corrections
+    found = find_jumps(a, hints)
+    for b, s in found:
+        a[b:] = np.roll(a[b:], -s, axis=1)
+        if c is not None:
+            c[b:] = np.roll(c[b:], -s, axis=1)
+    return a, c, found

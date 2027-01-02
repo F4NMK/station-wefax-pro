@@ -20,6 +20,7 @@ from pathlib import Path
 from wefax_station.weather.rtty_parse import parse_point_forecasts
 from wefax_station.weather.edition_merge import complete
 from wefax_station.weather.rtty_repair import repair_bulletin
+from wefax_station.weather.two_readings import merge_points
 
 _HDR_STATION = re.compile(r"Station\s*:\s*(\S+)\s*\(([\d.]+)\s*kHz\)")
 _HDR_START = re.compile(r"Début UTC\s*:\s*(\S+)")
@@ -84,11 +85,13 @@ def collect(day_dirs, now=None, hours=30, live_text=None, live_source=None):
     now = now or datetime.now(timezone.utc)
     docs = []
     for d in day_dirs:
-        from wefax_station.storage.layout import bulletin_text_dirs
+        from wefax_station.storage.layout import bulletin_text_dirs, second_reading_text
 
         for f in sorted(x for bd in bulletin_text_dirs(d) for x in bd.glob("*_original.txt")):
             doc = _read_archive(f)
             if doc and doc["time"] >= now - timedelta(hours=hours):
+                again = second_reading_text(f)
+                doc["second"] = again[1] if again else None
                 docs.append(doc)
     if live_text and live_text.strip():
         docs.append(
@@ -135,7 +138,10 @@ def assemble(docs, now=None):
         )
         used.append(doc)
         # 2.52.0 — même édition rediffusée, reconnue à son contenu : ses échéances comblent les trous de celle-ci
-        table = {"points": parse_point_forecasts(repaired, repaired=True), "time": doc["time"], "station": doc["station"]}
+        found = parse_point_forecasts(repaired, repaired=True)
+        if doc.get("second"):  # 2.55.0 — seconde lecture du même bulletin
+            found = merge_points(found, parse_point_forecasts(doc["second"].upper()))
+        table = {"points": found, "time": doc["time"], "station": doc["station"]}
         completed, doc["edition"] = complete(table, tables)
         tables.append(table)
         for p in completed:

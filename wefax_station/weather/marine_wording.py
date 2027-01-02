@@ -89,6 +89,12 @@ WORDING = {
     "WITH WAVES UP TO": "avec des vagues jusqu'à", "ESPECIALLY": "surtout", "POSSIBLY": "peut-être",
     "SIGNIFICANT WAVE HEIGHTS OF UP TO": "des vagues significatives jusqu'à", "SIGNIFICANT WAVE HEIGHTS UP TO": "des vagues significatives jusqu'à",
     "SIGNIFICANT WAVE HEIGHTS OF": "des vagues significatives de", "WAVE HEIGHTS OF UP TO": "des vagues jusqu'à", "WAVE HEIGHTS UP TO": "des vagues jusqu'à",
+    # 2.55.0 — relu sur les bulletins anglais des 01 et 02/01/2027
+    "MAY OCCUR": "sont possibles", "MAY BE EXPECTED": "sont attendus", "THIS MAY RESULT IN": "cela peut donner une", "THIS MAY LEAD TO": "cela peut donner une",
+    "THIS RESULTS IN": "cela donne une", "OTHERWISE": "ailleurs", "FROM CHANGING DIRECTIONS": "de directions changeantes",
+    "CHANGING DIRECTIONS": "directions changeantes", "PLEASE ALSO PAY ATTENTION TO LOCAL WARNINGS": "tenez aussi compte des avis locaux",
+    "EASTERN BALEARES": "l'est des Baléares", "WESTERN BALEARES": "l'ouest des Baléares",
+    "NORTHERN BALEARES": "le nord des Baléares", "SOUTHERN BALEARES": "le sud des Baléares",
     "INCLUDING": "y compris", "WITH OCCASIONAL": "avec par moments", "OCCASIONAL": "par moments", "MOST LIKELY": "surtout", "FURTHER EAST": "plus à l'est",
     "FURTHER WEST": "plus à l'ouest", "FURTHER NORTH": "plus au nord", "FURTHER SOUTH": "plus au sud", "VERY ROUGH SEAS": "mer très forte",
     "VERY ROUGH SEA": "mer très forte", "ROUGH SEAS": "mer forte", "ROUGH SEA": "mer forte", "THE SEA WILL BE VERY ROUGH": "la mer sera très forte",
@@ -169,6 +175,12 @@ def prepare(t):
     t = re.sub(rf"(?<![\w-])((?:(?:{names}), )*(?:{names})),? AND (?:THE )?({names}) SEAS(?![\w-])",
                lambda m: m.group(0) if m.group(0) == "LIGURIAN AND TYRRHENIAN SEAS"
                else ", ".join(f"THE {x} SEA" for x in m.group(1).split(", ")) + f" AND THE {m.group(2)} SEA", t)
+    # 2.55.0 — « STRONG TO GALE-FORCE OR GALE-FORCE WINDS OF 7 TO 8 BFT (30 TO 40 KT) » : deux degrés suffisent, et le chiffre écrit
+    # après le nom est celui du degré (« GALE-FORCE WINDS (8 BFT, 30 TO 40 KT) »)
+    t = re.sub(rf"(?<![\w-])({_G}) (?:TO|OR|AND) {_G} (?:TO|OR|AND) ({_G})(?= (?:WINDS?|GUSTS?)\b)", r"\1 TO \2", t)
+    t = re.sub(rf"(?<![\w-])({_G}) OR ({_G})(?= (?:WINDS?|GUSTS?) (?:OF )?\d)", r"\1 TO \2", t)
+    t = re.sub(rf"(?<![\w-])({_G} (?:WINDS?|GUSTS?)) (?:OF )?(\d{{1,2}}(?: (?:TO|OR|AND) \d{{1,2}})? BFT)(?: \(([^()]*)\))?",
+               lambda m: f"{m[1]} ({m[2]}" + (f", {m[3]}" if m[3] else "") + ")", t)
     t = _SCALE.sub(_scale, t)
     t = re.sub(r"\((?:BFT) (\d{1,2})(?: ?(AND|TO|OR|-) ?(\d{1,2}))?\)",
                lambda m: f"(force {m[1]}" + (f" {'ou' if m[2] == 'OR' else 'à'} {m[3]}" if m[3] else "") + " Beaufort)", t)

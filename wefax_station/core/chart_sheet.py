@@ -41,6 +41,7 @@ class ChartSheet:
         self.phase_offset_px = 0
         self.jump_detector = LineJumpDetector()
         self.jumps_fixed = 0
+        self.audio_jumps = []  # 2.55.0 — sauts corrigés en direct sur l'image, pas encore dans le son gardé pour la seconde passe
         # 2.25.0 — audio de chaque ligne tracée (int16, ~11 kHz) pour la seconde passe ; suit les recadrages
         self.audio = []
         self.audio_fs = None
@@ -98,7 +99,10 @@ class ChartSheet:
                 setattr(self, name, np.ascontiguousarray(arr[top:bottom]))
         self.audio = self.audio[top:bottom] if len(self.audio) >= bottom else []
         self.line = int(bottom - top)
+        self.audio_jumps = [[max(0, r - top), s] for r, s in self.audio_jumps if r < bottom]
+        hints = [r - top for r in self.jump_detector.hints if top <= r <= bottom]
         self.jump_detector = LineJumpDetector()  # numéros de ligne changés
+        self.jump_detector.hints = hints
 
     def roll_conf(self, shift: int, rows=None):
         if rows is None:
@@ -121,6 +125,11 @@ class ChartSheet:
             arr = getattr(self, name)
             arr[row:n] = np.roll(arr[row:n], -s, axis=1)
         self.phase_offset_px = (int(self.phase_offset_px) + s) % self.width
+        self._shift_audio(row, s)
+
+    def _shift_audio(self, row, s):
+        """Son des lignes à partir de `row` décalé comme l'image : la seconde passe repart de ce son."""
+        n = int(self.line)
         tail = self.audio[row:n]
         if len(self.audio) != n or not tail or any(x is None for x in tail):
             return
@@ -129,6 +138,12 @@ class ChartSheet:
         pad = np.zeros(abs(k), dtype=flat.dtype)
         flat = np.concatenate([flat[k:], pad]) if k > 0 else np.concatenate([pad, flat[: len(flat) + k]])
         self.audio[row:n] = np.split(flat, np.cumsum([len(x) for x in tail])[:-1])
+
+    def settle_audio(self):
+        """2.55.0 — carte terminée : le son suit les sauts corrigés en direct (la seconde passe les retrouvait dans le son)."""
+        for row, s in self.audio_jumps:
+            self._shift_audio(int(row), int(s))
+        self.audio_jumps = []
 
     # ------------------------------------------------------------------ saut de ligne
     def check_line_jump(self, audio_lost=False):
@@ -146,6 +161,7 @@ class ChartSheet:
         self.processed[b:n] = np.roll(self.processed[b:n], -s, axis=1)
         self.conf[b:n] = np.roll(self.conf[b:n], -s, axis=1)
         self.phase_offset_px = (int(self.phase_offset_px) + s) % self.width
+        self.audio_jumps.append([b, s])  # 2.55.0 — le son garde le saut, lignes suivantes comprises : remis d'aplomb à la fin
         self.jump_detector.applied(b, s)
         self.jumps_fixed += 1
         return b, s

@@ -80,7 +80,7 @@ _LINE = re.compile(
 
 
 def _dir_fr(d):
-    return "-".join(DIRS_FR.get(p, p) for p in d.split("-"))
+    return "-".join(DIRS_FR.get(p, "?") for p in d.split("-"))  # 2.55.0 — « FS » passait pour une direction
 
 
 def parse_point_forecasts(text, repaired=False):

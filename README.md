@@ -20,6 +20,7 @@ Tout fonctionne **sans Internet**. Il ne sert qu'aux mises à jour et à la vér
 
 | Depuis | Ce qui améliore les cartes et les bulletins |
 | --- | --- |
+| 2.55.0 | Cartes désalignées par de petites pertes de son remises en place, horloge de chaque émetteur, mise à jour immédiate, bulletins lus deux fois |
 | 2.54.1 | Compilation en .exe et lancement avec un Python portable, installé ou Conda, essayés sur un vrai Windows |
 | 2.54.0 | Traits plus sûrs à signal faible, deux cartes collées séparées, trous de son de 3 s évités, bulletin des glaces traduit |
 | 2.53.1 | Bulletins mieux traduits, avis en phrases entières avec leur jour, force 7 qui n'est plus lue force 8 |
@@ -63,7 +64,7 @@ radio, receive only; the interface is in French, see the [English guide](docs/GU
   Autres possibilités : `py -3.13 station_wefax_pro_qt.py` ou `python -m wefax_station`.
 * Au premier lancement, renseigner l'indicatif et la position (locator ou latitude / longitude) : l'accueil le
   demande.
-* **Mise à jour** : menu Aide › « Mettre à jour le logiciel (après la carte en cours) », à la main ou automatique. La
+* **Mise à jour** : menu Aide › « Mettre à jour le logiciel », maintenant ou entre deux cartes, à la main ou automatique. La
   station attend que rien ne soit en cours (carte, bulletin, Winlink, veille APRS), fait `git pull`, puis redémarre seule.
   Sans cela : `git pull origin main` entre deux cartes, puis relancer.
 * Relance automatique après un plantage (3 fois par heure au plus) ; désactivable par `--sans-relance`.

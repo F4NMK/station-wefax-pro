@@ -285,7 +285,7 @@ class StationCoreMixin:
         (9500, "_second_rx_loop"),  # 2.30.0 — second récepteur SDR (option)
         (12000, "_signal_guard_loop"),  # 2.39.3 — coupures d'antenne, son du poste à zéro
         (25000, "_signal_log_loop"),  # 2.39.0 — suivi continu du signal (essais de l'installation)
-        (90000, "_update_watch_loop"),  # 2.31.2 — voyant « mise à jour disponible »
+        (6000, "_update_watch_loop"),  # 2.31.2 — voyant « mise à jour disponible »
     )
 
     def start_station_loops(self):

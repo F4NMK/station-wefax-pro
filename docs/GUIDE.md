@@ -3,7 +3,7 @@
 
 # Guide illustré
 
-Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.54.1, décembre 2026.
+Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.55.0, décembre 2026.
 
 - [1. Ce que fait le logiciel](#fr-presentation)
 - [2. Avertissements et limites](#fr-avertissements)
@@ -344,7 +344,7 @@ Un SDR (RTL-SDR v3 en échantillonnage direct, Airspy HF+, SDRplay…) et son lo
 
 ### Mise à jour, contrôle, lisibilité
 
-*Aide › Mettre à jour le logiciel (après la carte en cours)* : installation par `git clone`, Git installé ; la station attend la fin de la carte, met à jour puis redémarre seule. Chaque publication est testée sur GitHub. *Historique des cartes* : colonnes **Fiables** et **Lisibilité**, et votre avis (👍 / ≈ / 👎) qui étalonne l'indice. *Réception › Essai du réducteur de bruit* : comparaison A/B de 2 min entre deux cartes, utile la nuit sur 80 m.
+*Aide › Mettre à jour le logiciel* : installation par `git clone`, Git installé. « Entre deux cartes » : la station attend, met à jour puis redémarre seule. « Maintenant » : la carte en cours est enregistrée telle quelle, puis la station redémarre. Chaque publication est testée sur GitHub. *Historique des cartes* : colonnes **Fiables** et **Lisibilité**, et votre avis (👍 / ≈ / 👎) qui étalonne l'indice. *Réception › Essai du réducteur de bruit* : comparaison A/B de 2 min entre deux cartes, utile la nuit sur 80 m.
 
 <a id="fr-depannage"></a>
 

@@ -572,6 +572,8 @@ class RadioLinkMixin:
             self.audio_gap_fills = getattr(self, "audio_gap_fills", 0) + 1
             self.audio_gap_last_mono = time.monotonic()  # 2.51.0 — perte mesurée : un saut de ligne tout près est plausible
             line = int(getattr(self, "rx_current_line", 0) or 0)
+            if line > 0:
+                self._sheet_obj().jump_detector.hint(line)  # 2.55.0 — un saut tout près est cherché avec moins d'exigence
             hold = max([b - a for a, b in zip(beats, beats[1:])], default=0.0)
             self.log_event(
                 f"🩹 La carte son a perdu ≈ {ms:.0f} ms d'audio ({why}) vers la ligne {line} : autant de silence "

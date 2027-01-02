@@ -38,6 +38,7 @@ POINT = re.compile(
 )
 _NAME_POS = re.compile(r"^\s*(\d{2})N\s+(\d{1,3})([EW])\b")
 UNREADABLE = "### POINT ILLISIBLE"
+LOST = "### LIGNE ABIMEE "  # 2.55.0 — échéance illisible laissée à sa place, pour la lecture (keep_lost)
 
 # Points de prévision du DWD (relevés dans les bulletins reçus). Sert uniquement quand les coordonnées
 # d'un en-tête sont illisibles : le nom reçu est rapproché d'un nom connu (ressemblance ≥ 0,75).
@@ -309,8 +310,9 @@ def _header_fix(line):
     return UNREADABLE, None
 
 
-def repair_bulletin(text):
-    """(texte réparé, rapport). Le texte réparé ne contient que des lignes vérifiées."""
+def repair_bulletin(text, keep_lost=False):
+    """(texte réparé, rapport). Le texte réparé ne contient que des lignes vérifiées ; keep_lost : les échéances illisibles y
+    restent, précédées de LOST (traduction à lire, jamais la synthèse)."""
     raw = [ln.rstrip() for ln in (text or "").replace("\r", "\n").split("\n")]
     # 1. recollage : « TH 19. 12Z: SW-W 4-5 » + « 1.5 M // »
     lines = []
@@ -338,6 +340,8 @@ def repair_bulletin(text):
         report["dropped"] += len(pending)
         if cur is not None:
             report["points"][cur]["missing"] += len(pending)
+        if keep_lost:
+            out.extend(LOST + x for x in pending)
         pending.clear()
 
     for ln in lines:

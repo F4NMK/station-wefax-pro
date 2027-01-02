@@ -128,6 +128,13 @@ class LifecycleMixin:
         """2.15.14 — question à l'opérateur (Oui / Non). Vrai si l'opérateur accepte."""
         return bool(messagebox.askyesno(title, text))
 
+    def ask_update_when(self, title, text, pending=False):
+        """2.55.0 — mise à jour : "maintenant", "entre deux cartes" ou "" (ne rien changer)."""
+        if pending:
+            return "maintenant" if messagebox.askyesno(title, text + "\n\nMettre à jour maintenant ?") else ""
+        r = messagebox.askyesnocancel(title, text + "\n\nOui : maintenant. Non : entre deux cartes.")
+        return "" if r is None else ("maintenant" if r else "entre deux cartes")
+
     def notify_info(self, title, text):
         """2.16.0 — information à l'opérateur (fenêtre modale sous Tkinter)."""
         messagebox.showinfo(title, text)

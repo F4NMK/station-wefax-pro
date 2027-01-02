@@ -43,7 +43,7 @@ from wefax_station.core.wefax_receiver import (
     end_by_silence,
     end_by_structure,
 )
-from wefax_station.core.chart_archive import finalize_sheet_geometry, reliable_pixels_pct, write_chart_files
+from wefax_station.core.chart_archive import finalize_sheet_geometry, realign_sheet, reliable_pixels_pct, write_chart_files
 from wefax_station.core.apt_protocol import AptTracker, phasing_offset
 from wefax_station.dsp.wefax_signature import is_chart_structure, line_structure
 from wefax_station.dsp.chart_end import ChartEndDetector
@@ -863,6 +863,39 @@ class ReceptionMixin:
         self.waiting_after_stop = False
         self.rotation_quarters = 0
         self.set_slant_value(0.0)
+        self._apply_station_clock()
+
+    # ------------------------------------------------ horloge de l'émetteur (2.55.0, core/station_clock.py)
+    def _station_clocks(self):
+        c = self.__dict__.get("_station_clock_mem")
+        if c is None:
+            from wefax_station.core.station_clock import StationClocks
+
+            tag = self.portable_ws.operator_dir() / "receptions"
+            c = self._station_clock_mem = StationClocks(self._clock_store_path().with_name("horloge_emetteurs.json"), tag)
+        return c
+
+    def _apply_station_clock(self):
+        """Nouvelle feuille : l'écart connu de l'émetteur écouté est appliqué dès la première ligne."""
+        ppm = 0.0
+        try:
+            if not getattr(self, "replay_active", False) and hasattr(self, "portable_ws"):
+                ppm = self._station_clocks().offset_ppm(getattr(self.radio, "active_station_id", ""))
+        except Exception as exc:
+            note_swallowed("app.reception:station_clock", exc)
+        self.dsp.stream.station_ppm = float(ppm)
+
+    def _learn_station_clock(self, slope, score):
+        """Carte terminée : écart de l'émetteur = ce qui était appliqué + la pente restante, si elle est bien mesurée."""
+        from wefax_station.core.station_clock import MIN_LINES, slope_to_ppm
+
+        if score < 65.0 or self.rx_current_line < MIN_LINES or getattr(self, "replay_active", False):
+            return
+        try:
+            self._station_clocks().learn(getattr(self.radio, "active_station_id", ""),
+                                         float(self.dsp.stream.station_ppm) + slope_to_ppm(slope))
+        except Exception as exc:
+            note_swallowed("app.reception:station_clock", exc)
 
     def _reset_sheet_keep_pending_audio(self):
         pending = getattr(self, "rx_sample_accumulator", np.zeros(0, np.float32))
@@ -1333,8 +1366,11 @@ class ReceptionMixin:
     def _finalize_geometry_and_save(self, trigger_reason="Fin de carte"):
         # Pente : mesurée sur toute la hauteur de la carte. L'horloge est déjà suivie par le démodulateur ;
         # on ne corrige l'image que si une pente nette et fiable subsiste.
+        for msg in realign_sheet(self._sheet_obj()):  # 2.55.0
+            self.log_event(msg)
         if self.rx_current_line >= self.SLANT_MIN_LINES:
             _m, slope_full, score_full = estimate_geometry(self.raw_wefax_img[: self.rx_current_line])
+            self._learn_station_clock(slope_full, score_full)
             if score_full >= 65.0 and abs(slope_full) >= self.SLANT_MIN_PX_PER_LINE:
                 self.apply_auto_slant(slope_full, score_full)
             else:
@@ -1426,6 +1462,7 @@ class ReceptionMixin:
                     "tremblement_px": self._chart_tremble(raw),  # 2.41.0 — échos de propagation
                     "ioc": getattr(self, "rx_detected_ioc", 576),
                     "horloge_audio_ppm": round(float(self.dsp.clock_ppm), 2),
+                    "horloge_emetteur_ppm": round(float(self.dsp.stream.station_ppm), 2),
                     "afc_hz": round(float(getattr(self.dsp.stream, "afc_hz", 0.0)), 1),
                     "source": "image demodulee/corrigee ; non audio brut",
                 }
@@ -1897,14 +1934,29 @@ class ReceptionMixin:
         corr, std = line_structure([r for r, _ in self._evidence_rows], [c for _, c in self._evidence_rows])
         self.rx_image_structure = (corr, std)
         self._structure_fresh = (corr, std)
-        return is_chart_structure(corr, std)
+        # 2.55.0 — du dessin, c'est de l'encre : le 02/01/2027 de 09:16 à 09:39, le blanc de DDK6 au repos, à peine marbré par les
+        # parasites du secteur, a rempli une feuille de 2 800 lignes, archivée « 100 % fiable »
+        ink = float(np.mean(np.array([r for r, _ in self._evidence_rows]) < self.INK_LEVEL))
+        return is_chart_structure(corr, std) and ink >= self.MIN_INK
+
+    INK_LEVEL = 150  # 0 = noir, 255 = blanc
+    MIN_INK = 0.002
+
+    def _sheet_is_blank(self):
+        """Feuille sans aucun dessin (points isolés ignorés). Mesuré sur 190 cartes : 3,5 % d'encre au moins ; feuille vide : 0,0 %."""
+        n = int(self.rx_current_line)
+        if n < 120:
+            return False
+        import cv2
+
+        return float(np.mean(cv2.medianBlur(np.ascontiguousarray(self.raw_wefax_img[:n]), 3) < 128)) < 0.001
 
     def _sheet_has_wefax_content(self):
         """Une feuille sans START n'est archivée que si elle contient au moins 1 min de vraie carte."""
         n = int(self.rx_current_line)
         if getattr(self, "rx_sheet_had_start", False):
             return True
-        if n < 120:
+        if n < 120 or self._sheet_is_blank():
             return False
         if getattr(self, "rx_sheet_had_evidence", False):
             return True  # structure de carte reconnue en direct (8 lignes) puis ≥ 1 min tracée
@@ -2021,10 +2073,13 @@ class ReceptionMixin:
         """Recharge l'erreur d'horloge mémorisée pour la carte son sélectionnée."""
         try:
             data = json.loads(self._clock_store_path().read_text(encoding="utf-8"))
-            ppm = float(data.get(self._audio_device_key(), {}).get("ppm", 0.0))
+            known = data.get(self._audio_device_key(), {})
+            ppm = float(known.get("ppm", 0.0))
         except (OSError, ValueError, TypeError, AttributeError):
-            ppm = 0.0
+            ppm, known = 0.0, {}
         self.dsp.clock_ppm = ppm
+        if known:
+            self.dsp.stream.clock_n = int(known.get("mesures", 3) or 3)  # 2.55.0 — mesures déjà moyennées
         self._last_logged_ppm = ppm
         if abs(ppm) > 0.5:
             self.log_event(
@@ -2051,6 +2106,7 @@ class ReceptionMixin:
                 data = {}
             data[self._audio_device_key()] = {
                 "ppm": round(ppm, 2),
+                "mesures": int(self.dsp.stream.clock_n),
                 "fs_nominal": int(self.audio_fs),
                 "mesure_utc": datetime.now(timezone.utc).isoformat(),
             }

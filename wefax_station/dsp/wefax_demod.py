@@ -42,6 +42,8 @@ class WefaxStreamDemodulator:
     def __init__(self, fs):
         self.fs = int(fs)
         self.clock_ppm = 0.0  # erreur d'horloge de la carte son (persistante entre cartes)
+        self.clock_n = 0  # 2.55.0 — nombre de mesures déjà moyennées dans clock_ppm
+        self.station_ppm = 0.0  # 2.55.0 — écart de l'émetteur écouté (core/station_clock.py)
         self._design()
         self.reset()
 
@@ -314,7 +316,7 @@ class WefaxStreamDemodulator:
         self.carrier_hz = None
 
     def samples_per_line(self, fs=None):
-        return LINE_S * float(fs or self.fs) * (1.0 + self.clock_ppm * 1e-6)
+        return LINE_S * float(fs or self.fs) * (1.0 + (self.clock_ppm + self.station_ppm) * 1e-6)
 
     # ------------------------------------------------------------- traitement
     def process_line(
@@ -605,6 +607,8 @@ class WefaxStreamDemodulator:
         frac = (127.5 - g[k]) / max(g[k + 1] - g[k], 1e-6)
         return float(((c - half + k + frac) / n) % 1.0)
 
+    CLOCK_MEMORY = 10  # 2.55.0 — une nouvelle mesure compte au moins pour un dixième
+
     def _update_clock(self):
         """Erreur d'horloge = dérive du front de l'impulsion de phasage d'une ligne à l'autre.
 
@@ -637,7 +641,14 @@ class WefaxStreamDemodulator:
         spread_ok = float(np.median(np.abs(resid))) < 0.0008
         agree = abs(s1 - s2) <= max(0.35 * abs(slope), 4e-6)
         if spread_ok and agree and 2e-6 < abs(slope) < 800e-6:
-            self.clock_ppm = float(np.clip(self.clock_ppm + slope * 1e6, -1000.0, 1000.0))
+            # 2.55.0 — une trentaine de lignes de phasage donnent l'horloge à 4 ppm près (F4NMK : de −4,8 à +6,7 en neuf jours
+            # pour la même carte son), soit 10 colonnes de travers en bas d'une carte : les mesures sont moyennées. Un écart
+            # de plus de 15 ppm sur une horloge déjà connue, ou un émetteur connu pour son décalage, vient de l'émetteur.
+            if self.station_ppm or (self.clock_n >= 2 and abs(slope) > 15e-6):
+                self.station_ppm = float(np.clip(self.station_ppm + slope * 1e6, -1000.0, 1000.0))
+            else:
+                self.clock_n = min(self.clock_n + 1, self.CLOCK_MEMORY)
+                self.clock_ppm = float(np.clip(self.clock_ppm + slope * 1e6 / self.clock_n, -1000.0, 1000.0))
             self.cal_points = []
             self.phase_history = self.phase_history[-1:]
 

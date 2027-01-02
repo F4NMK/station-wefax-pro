@@ -2893,8 +2893,8 @@ class HybridModeArbiter(FrequencyChoiceMixin):
     def _start_second_reading(self, frames, period, raw_text, header, orig_path):
         """2.52.0 — seconde lecture dans un fil séparé ; écrit « …_relu.txt » à côté de l'original.
 
-        Pour lire seulement : ni la synthèse ni la traduction ne s'en servent. Au banc, elle corrige beaucoup de signes mais rattache
-        5 échéances sur 434 au mauvais point, contre 1 pour la lecture directe."""
+        2.55.0 — la traduction est refaite avec les deux lectures, et la synthèse prend les échéances de l'une ou de l'autre
+        (weather/two_readings.py) ; deux valeurs différentes pour une même échéance : aucune n'est gardée."""
         from wefax_station.rtty.second_reading import LEGEND, MIN_FRAMES, second_reading
 
         if len(frames) < MIN_FRAMES:
@@ -2909,6 +2909,10 @@ class HybridModeArbiter(FrequencyChoiceMixin):
                 b = res["bilan"]
                 again = orig_path.with_name(orig_path.name.replace("_original.txt", "_relu.txt"))
                 again.write_text(header.replace("=" * 78, LEGEND + "\n" + "=" * 78) + res["texte"] + "\n", encoding="utf-8")
+                trad = self.translator.translate_preserve_critical(raw_text, res["texte"])
+                if trad.get("ok"):
+                    orig_path.with_name(orig_path.name.replace("_original.txt", "_traduction_fr.txt")).write_text(
+                        trad["translated"], encoding="utf-8")
                 self.app.log_event(
                     f"📠 Seconde lecture : {again.name} — échéances lisibles {b['echeances_original']} → {b['echeances_relu']}, "
                     f"{b['restituees_pct']:.1f} % des signes retrouvés par le contexte, {b['illisibles_pct']:.1f} % illisibles (¤)."

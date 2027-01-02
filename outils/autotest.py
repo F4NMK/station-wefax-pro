@@ -81,6 +81,7 @@ StationWefaxApp.log_event = _spy
 
 
 def check(name, ok, detail=""):
+    faulthandler.dump_traceback_later(600, exit=True)  # 2.55.0 — essai bloqué : où, au lieu d'une heure d'attente muette
     RESULTS.append((name, bool(ok), detail))
     print(("  [OK]   " if ok else "  [ÉCHEC] ") + name + (" — " + detail if detail else ""))
 
@@ -751,6 +752,190 @@ def test_v2390(app, root):
         app.__dict__.pop("_install_cache", None)
 
 
+def test_v2550(app, root):
+    """2.55.0 — petits sauts de ligne, fausse perte de son, horloge des émetteurs, feuille blanche, mise à jour forcée, bulletins."""
+    print("2.55.0 — cartes désalignées, horloge de Northwood, feuille blanche, mise à jour immédiate, deux lectures du bulletin")
+    import json
+    import tempfile
+
+    import wefax_station.app.post_mortem as pm
+    from wefax_station.core import self_update
+    from wefax_station.core.chart_archive import realign_sheet
+    from wefax_station.core.chart_sheet import ChartSheet
+    from wefax_station.core.station_clock import StationClocks
+    from wefax_station.dsp import line_jump as LJ
+    from wefax_station.dsp.audio_gap import GapCompensator
+    from wefax_station.dsp.wefax_demod import WefaxStreamDemodulator
+    from wefax_station.weather.marine_translate import translate_bulletin
+    from wefax_station.weather.rtty_parse import parse_point_forecasts
+    from wefax_station.weather.two_readings import merge_points, text_to_translate
+
+    # --- sauts de 3 ms (11 colonnes) et de 10 ms, dans les deux sens ; carte intacte ; texte
+    rng = np.random.default_rng(7)
+    clean = np.asarray(app.reference_sim_chart, dtype=np.uint8)[:900]
+    noisy = np.clip(clean + rng.normal(0, 22, clean.shape), 0, 255).astype(np.uint8)
+    torn = noisy.copy()
+    jumps = ((300, -11), (560, 38), (700, -22))
+    for b, s in jumps:
+        torn[b:] = np.roll(torn[b:], s, axis=1)
+    got = LJ.find_jumps(torn)
+    good = len(got) == 3 and all(abs(g[0] - b) <= 2 and abs(g[1] - s) <= 1 for g, (b, s) in zip(sorted(got), jumps))
+    letters = noisy.copy()
+    letters[400:416, 300:700] = np.roll(letters[400:416, 300:700], 14, axis=1)
+    check("Petits sauts de ligne (3, 10 et 6 ms, dans les deux sens) retrouvés ; carte intacte et mot décalé laissés",
+          good and LJ.find_jumps(noisy) == [] and LJ.find_jumps(letters) == [], f"{got} {LJ.find_jumps(noisy)} {LJ.find_jumps(letters)}")
+
+    # --- en direct : remis en place une douzaine de secondes plus tard, son compris
+    lens = 1809 * 3
+    sheet, when = ChartSheet(), None
+    for k in range(420):
+        sheet.add_line(torn[k], np.ones(1809), audio=np.repeat(torn[k], 3).astype(np.int16), audio_fs=11025.0)
+        hit = sheet.check_line_jump()
+        if hit and when is None:
+            when = (k + 1, hit)
+    realign_sheet(sheet)
+    alike = [np.corrcoef(np.asarray(sheet.audio[k][1:lens:3], dtype=float), sheet.raw[k].astype(float))[0, 1] for k in (250, 310, 350, 410)]
+    check("En direct : le saut est corrigé moins de 30 lignes plus tard ; à la fin, le son des lignes suit (la seconde passe ne le retrouve pas)",
+          when is not None and when[0] <= 330 and abs(when[1][1] + 11) <= 1 and sheet.jumps_fixed == 1
+          and min(alike) > 0.9 and np.abs(sheet.raw[400].astype(float) - noisy[400]).mean() < 4, f"{when} {min(alike):.2f}")
+    late = ChartSheet()
+    for k in range(900):
+        late.add_line(torn[k], np.ones(1809))
+    msgs = realign_sheet(late)
+    check("En fin de carte : ce qui reste est repris avant la mesure de la pente, et dit au journal",
+          len(msgs) == 3 and late.jumps_fixed == 3 and np.abs(late.raw[850].astype(float) - noisy[850]).mean() < 4, str(msgs)[:200])
+
+    # --- programme figé 4,2 s, tampon de 6 s : rien de perdu, rien d'inséré ; vraie perte de 3 s comblée
+    def run(lost_s, overflow):
+        fs, blk, r = 44100, 4410, np.random.default_rng(3)
+        g, t, out = GapCompensator(fs), 50.0, 0
+        for i in range(500):
+            t += 0.1
+            wall = t + r.uniform(0, 0.016)
+            if 200 <= i < 242:
+                wall = 50.0 + 20.0 + 4.2 + (i - 200) * 0.001  # blocs gardés par le tampon, remis d'un coup
+            if i >= 242:
+                wall += lost_s
+            out += sum(len(x) for x in g.push(np.ones(blk, np.float32), wall, overflow and i == 242))
+        out += sum(len(x) for x in g.held)
+        return (out - 500 * blk) / fs, [w for _a, _k, w in g.events]
+
+    e0, ev0 = run(0.0, False)
+    e1, ev1 = run(2.9, True)
+    check("Programme figé sans perte : aucun silence inséré (01/01/2027, 38 colonnes de travers) ; vraie perte de 2,9 s comblée",
+          e0 == 0.0 and not ev0 and abs(e1 - 2.9) < 0.03 and ev1, f"{e0 * 1000:.1f} ms {ev0} ; {e1:.3f} s {ev1}")
+
+    # --- horloges
+    with tempfile.TemporaryDirectory() as tmp:
+        arch = Path(tmp) / "receptions" / "2027-01-01" / "cartes"
+        arch.mkdir(parents=True)
+        for i, (st, sl) in enumerate([("GYA1", -0.0706), ("GYA2", -0.0745), ("GYA1", 0.0), ("GYA3", -0.068)] + [("DDK3", 0.0)] * 6 + [("DDH3", 0.0085)]):
+            (arch / f"c{i}_{st}.json").write_text(json.dumps({"station": st, "lines": 1290, "slant_px_per_line": sl}), encoding="utf-8")
+        c = StationClocks(Path(tmp) / "h.json", Path(tmp) / "receptions")
+        north, dwd = c.offset_ppm("GYA2"), c.offset_ppm("DDK6")
+        for v in (30.0, -50.0, 90.0):
+            c.learn("SVJ4", v)
+        again = StationClocks(Path(tmp) / "h.json")
+        check("Horloge des émetteurs relue dans les cartes archivées : Northwood −39 ppm, DWD à l'heure, mesures en désaccord ignorées",
+              -42 < north < -36 and dwd == 0.0 and c.offset_ppm("SVJ4") == 0.0 and c.offset_ppm("") == 0.0
+              and again.offset_ppm("GYA1") == north, f"{north:.1f} {dwd}")
+    d = WefaxStreamDemodulator(11025)
+    n0 = d.samples_per_line()
+    d.station_ppm = -39.0
+    ok_len = abs(d.samples_per_line() / n0 - 1 + 39e-6) < 1e-9
+    d.station_ppm = 0.0
+
+    def phasing(ppm):
+        d.cal_points = [(i, (0.1 + i * ppm * 1e-6) % 1.0) for i in range(40)]
+        d._update_clock()
+
+    phasing(80.0)
+    first = d.clock_ppm
+    for v in (-5.0, 5.0, -5.0):
+        phasing(v)
+    mean, at = d.clock_ppm, d.station_ppm
+    phasing(-39.0)
+    check("Horloge de la carte son : première mesure entière, les suivantes moyennées ; un grand écart va à l'émetteur",
+          ok_len and abs(first - 80) < 0.5 and abs(mean - 80) < 3.5 and at == 0.0 and abs(d.clock_ppm - mean) < 1e-9
+          and abs(d.station_ppm + 39) < 0.5, f"{first:.1f} {mean:.1f} {d.station_ppm:.1f}")
+
+    # --- blanc au repos marbré par le secteur : ni carte en cours, ni archive
+    keep = {k: app.__dict__.get(k) for k in ("rx_sheet_had_start", "rx_sheet_had_evidence")}
+    app._reset_blank_rx_sheet()
+    ripple = 246 + 9 * np.sign(np.sin(2 * np.pi * np.arange(1809) / 36.2 + 0.3)) + 4 * np.sin(np.arange(1809) / 190.0)
+    for _ in range(300):
+        app._sheet_obj().add_line(np.clip(ripple + rng.normal(0, 3, 1809), 0, 255).astype(np.uint8), np.ones(1809))
+    app.rx_sheet_had_start, app.rx_sheet_had_evidence = False, True
+    blank = app._sheet_is_blank(), app._sheet_has_wefax_content()
+    app._reset_blank_rx_sheet()
+    for k in range(300):
+        app._sheet_obj().add_line(noisy[200 + k], np.ones(1809))
+    app.rx_sheet_had_start, app.rx_sheet_had_evidence = False, True
+    drawn = app._sheet_is_blank(), app._sheet_has_wefax_content()
+    app._reset_blank_rx_sheet()
+    app.__dict__.update({k: v for k, v in keep.items() if v is not None})
+    check("Porteuse blanche sans dessin : feuille non archivée ; vraie carte sans START gardée", blank == (True, False) and drawn == (False, True), f"{blank} {drawn}")
+
+    # --- mise à jour forcée
+    names = ("_update_pending", "_update_wait_logged", "_update_forced", "_update_running", "show_status", "call_later", "run_on_ui_thread",
+             "log_event", "ask_update_when", "restart_for_update", "_finalize_geometry_and_save", "notify_warning")
+    kept = {k: app.__dict__.get(k) for k in names if k in app.__dict__}
+    saved = (pm.operator_present, self_update.can_update_now, self_update.apply, self_update.availability, self_update.supervised)
+    log, asked, done = [], [], []
+    try:
+        self_update.can_update_now = lambda s, *a: (False, "carte en cours (ligne 412)")
+        self_update.availability = lambda: (True, "")
+        self_update.supervised = lambda: True
+        self_update.apply = lambda: (True, "")
+        app.show_status = lambda *a: None
+        app.call_later = lambda *a: None
+        app.run_on_ui_thread = lambda fn: done.append(fn)
+        app.log_event = log.append
+        app.restart_for_update = lambda code: log.append("REDÉMARRAGE")
+        app._finalize_geometry_and_save = lambda why: log.append("CARTE " + why)
+        app._update_pending, app._update_wait_logged = True, ""
+        app._software_update_poll()
+        app._software_update_poll()
+        waits = [x for x in log if "en attente" in x]
+        app.ask_update_when = lambda title, text, pending=False: asked.append((text, pending)) or ""
+        app.software_update_check()
+        refused = app._update_pending and not done
+        app.ask_update_when = lambda title, text, pending=False: "maintenant"
+        app.software_update_check()
+        t_end = time.time() + 3
+        while not done and time.time() < t_end:
+            time.sleep(0.01)
+        app._sheet_obj().line = 412
+        done[0]()
+        check("Mise à jour bloquée : le motif est au journal une fois, la question le donne, « maintenant » enregistre la carte puis redémarre",
+              len(waits) == 1 and "ligne 412" in waits[0] and asked[0][1] is True and "ligne 412" in asked[0][0] and "incomplète" in asked[0][0]
+              and refused and log[-3].startswith("CARTE Mise à jour") and log[-1] == "REDÉMARRAGE" and not app._update_pending, str(log[-4:]))
+    finally:
+        pm.operator_present, self_update.can_update_now, self_update.apply, self_update.availability, self_update.supervised = saved
+        for k in names:
+            app.__dict__.pop(k, None)
+        app.__dict__.update(kept)
+        app._reset_blank_rx_sheet()
+
+    # --- bulletin lu deux fois
+    head = "SW.O.IRELAND (51.0N  13.0W) SST: 12 C\n"
+    direct = head + ("SU  3. 00Z: W-NW   3-4         3  M //\nSU  3. 12Z: NE       3        -'    2  M //\nMO  4. 00Z: #W       4         2  M //\n"
+                     "MO  4. 12Z: SW     5-6     8  3.5 M //\nTU  5. 00Z: W        5   6-7  3.5 M //\nTU  5. 12Z: W      5-6   6-7  4.5 M //\n")
+    second = head + ("SU  3. 00Z: W-NW   3-4         3  M //\nSU  3. 12Z: NE       3         2  M //\nMO  4. 00Z: ¤W       4         2  M //\n"
+                     "MO  4. 12Z: SW     5-6     8  4.5 M //\nTU  5. 00Z: W        5   6-7  3.5 M //\n")
+    fr = translate_bulletin(text_to_translate(direct, second))
+    steps = merge_points(parse_point_forecasts(direct), parse_point_forecasts(second))[0]["steps"]
+    check("Bulletin : échéance lisible dans une seule lecture gardée, contradictoire écartée et dite, champ abîmé noté « ? »",
+          "dim.  3  12 h UTC : NE     force 3" in fr and "mar.  5  12 h UTC : O      force 5-6" in fr and "lun.  4  00 h UTC : ?      force 4" in fr
+          and "deux lectures différentes" in fr and [(s["date"], s["hour"]) for s in steps] == [(3, 0), (3, 12), (5, 0), (5, 12)], fr + str(steps))
+    en = translate_bulletin("ON SUNDAY, OVER THE ALBORAN SEA IN SOME AREAS STRONG TO GALE-FORCE WINDS 7 BFT (ABOUT 30 KT), OCCASIONALLY GALE-FORCE WINDS 8 BFT\n"
+                            "(30 TO 40 KT) FROM WEST TO NORTHWEST ARE POSSIBLE. THIS MAY RESULT IN VERY ROUGH SEAS OF 4 TO 6 M. OVER THE ADRIATIC SEA STRONG TO\n"
+                            "GALE-FORCE OR GALE-FORCE WINDS OF 7 TO 8 BFT (30 TO 40 KT) FROM CHANGING DIRECTIONS. PLEASE ALSO PAY ATTENTION TO LOCAL WARNINGS.")
+    check("Bulletin du 02/01/2027, 10:18 : plus d'anglais, la force dite une seule fois",
+          "force 7 (grand frais, environ 30 nœuds)" in en and "force 8 (coup de vent, 30 à 40 nœuds)" in en and "directions changeantes" in en
+          and "Cela peut donner une mer très forte" in en and "avis locaux" in en and not [w for w in ("MAY", "STRONG", "PLEASE", "BFT") if w in en], en)
+
+
 def test_v2541(app, root):
     """2.54.1 — recherche de Python commune au lanceur et à la compilation ; rien de propre à un poste."""
     print("2.54.1 — Python portable, installé ou Conda ; bouton Compiler")
@@ -1364,15 +1549,15 @@ def test_v2510(app, root):
         row[x : x + 5] = 10
     sheet = np.clip(np.tile(row, (420, 1)) + rng.normal(0, 25, (420, 1809)), 0, 255).astype(np.uint8)
     letter, moved = sheet.copy(), sheet.copy()
-    letter[260:276] = np.roll(letter[260:276], 14, axis=1)
+    letter[260:276, 300:700] = np.roll(letter[260:276, 300:700], 14, axis=1)
     moved[260:] = np.roll(moved[260:], -34, axis=1)
     det, lost = LJ.LineJumpDetector(), LJ.LineJumpDetector()
     wrong = [h for h in (det.update(letter, n) for n in range(1, 421)) if h]
     right = LJ.realign_image(moved)[2]
-    check("Saut de ligne : un décalage qui ne dure que 16 lignes (une lettre) est laissé, le second avis l'écarte ; un vrai saut de "
-          "−34 px est corrigé", not wrong and det.refused and len(right) == 1 and abs(right[0][0] - 260) <= 3 and abs(right[0][1] + 34) <= 2
+    check("Saut de ligne : un décalage qui n'occupe qu'une partie de la largeur (une lettre) est laissé ; un vrai saut de "
+          "−34 px est corrigé", not wrong and len(right) == 1 and abs(right[0][0] - 260) <= 3 and abs(right[0][1] + 34) <= 2
           and next((n for n in range(1, 421) if lost.update(moved, n, True)), 0) in range(270, 285),
-          f"{wrong} {det.refused} {right}")
+          f"{wrong} {right}")
 
     # --- bande noire de phasage sous quelques lignes de bruit
     chart = np.full((400, 1809), 250, np.uint8)
@@ -10831,6 +11016,7 @@ def main():
             test_v2490,
             test_v2491,
             test_v2500,
+            test_v2550,
             test_v2541,
             test_v2540,
             test_v2531,

@@ -878,7 +878,7 @@ class StationWindow(QMainWindow):
         act(more, "help_prog", "Prochaine carte / programme UTC", lambda: self.open_help("programmes"))
         act(more, "help_rel", "Indices de qualité et choix de fréquence", self._reliability_help)
         m.addSeparator()
-        act(m, "update", "Mettre à jour le logiciel (après la carte en cours)…", st.software_update_check)
+        act(m, "update", "Mettre à jour le logiciel (maintenant ou entre deux cartes)…", st.software_update_check)
         act(m, "auto_update", "Mise à jour automatique (nouvelle version installée entre deux cartes)",
             st.set_auto_update, checkable=True, checked=st.auto_update_enabled())
         act(m, "about", "À propos de Station WEFAX PRO…", self.open_about)
@@ -1121,7 +1121,7 @@ class StationWindow(QMainWindow):
             return
         self.btn_update.setText(f"⬆ Mise à jour ({info['behind']})")
         self.btn_update.setToolTip("Nouvelle version sur GitHub :\n" + "\n".join("• " + s for s in info.get("subjects", []))
-                                   + "\n\nCliquer pour la programmer : elle sera faite entre deux cartes.")
+                                   + "\n\nCliquer pour la faire maintenant ou entre deux cartes.")
         self.btn_update.show()
 
     def _update_clicked(self):

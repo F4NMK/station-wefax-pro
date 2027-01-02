@@ -41,9 +41,10 @@ class WefaxSignalAndImageEngine:
         self.zi_bp = sp_signal.sosfilt_zi(self.sos_bp) * 0.0
         self.sos_lp = sp_signal.butter(3, min(0.92, 1250.0 / nyq), btype="low", output="sos")
         self.zi_lp = sp_signal.sosfilt_zi(self.sos_lp) * 0.0
-        old_ppm = getattr(getattr(self, "stream", None), "clock_ppm", 0.0)
+        old = getattr(self, "stream", None)
         self.stream = WefaxStreamDemodulator(self.fs)
-        self.stream.clock_ppm = old_ppm
+        for name in ("clock_ppm", "clock_n", "station_ppm"):
+            setattr(self.stream, name, getattr(old, name, 0))
         self.last_row_confidence = np.ones(0)
 
     def reset_filter_states(self):
@@ -175,6 +176,7 @@ class WefaxSignalAndImageEngine:
     @clock_ppm.setter
     def clock_ppm(self, value):
         self.stream.clock_ppm = float(value)
+        self.stream.clock_n = 0
 
     @staticmethod
     def evaluate_document_legibility(img_gray: np.ndarray) -> float:

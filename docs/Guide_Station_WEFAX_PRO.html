@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Station WEFAX PRO 2.54.1 — Guide illustré / Illustrated guide</title>
+<title>Station WEFAX PRO 2.55.0 — Guide illustré / Illustrated guide</title>
 <style>
   :root { --ink:#16202c; --muted:#5b6878; --line:#d8dee6; --accent:#0e7490; --amber:#b45309; --bg:#f7f9fb; --warn:#fff7ed; --warnline:#fdba74; --ok:#ecfdf5; --okline:#6ee7b7; }
   * { box-sizing:border-box; }
@@ -55,7 +55,7 @@
 </head>
 <body class="fr">
 <header class="top">
-  <div class="brand">Station WEFAX PRO <small>2.54.1</small></div>
+  <div class="brand">Station WEFAX PRO <small>2.55.0</small></div>
   <div class="lang">
     <button type="button" data-set="fr" aria-pressed="true">Français</button>
     <button type="button" data-set="en" aria-pressed="false">English</button>
@@ -67,7 +67,7 @@
 <!-- ============================================================== FRANÇAIS -->
 <section data-lang="fr">
 <h1>Guide illustré</h1>
-<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.54.1, décembre 2026.</p>
+<p class="lead">Réception des cartes météo WEFAX, des bulletins RTTY du DWD et des messages NAVTEX avec un transceiver Icom ou Yaesu, rédaction d'un bulletin pour le secteur de l'opérateur et prévision à 3-6 heures avec indice de fiabilité. Version 2.55.0, décembre 2026.</p>
 
 <nav class="toc">
   <a href="#fr-presentation">1. Ce que fait le logiciel</a>
@@ -277,7 +277,7 @@
 <h3>Second récepteur SDR</h3>
 <p>Un SDR (RTL-SDR v3 en échantillonnage direct, Airspy HF+, SDRplay…) et son logiciel (SDR++, SDR#, GQRX) envoient leur audio vers un câble virtuel (VB-CABLE). <i>Réglages › Radio › Second récepteur</i> : entrée audio du câble, commande rigctl (SDR++ « Rigctl Server », port 4532 ; GQRX « Remote control », port 7356) ou fréquence réglée à la main. Rôle <b>sœur</b> : une autre fréquence de la même station pendant chaque carte, copie fusionnée avec celle du poste. Rôle <b>APRS</b> : veille VHF continue sans déplacer le poste.</p>
 <h3>Mise à jour, contrôle, lisibilité</h3>
-<p><i>Aide › Mettre à jour le logiciel (après la carte en cours)</i> : installation par <code>git clone</code>, Git installé ; la station attend la fin de la carte, met à jour puis redémarre seule. Chaque publication est testée sur GitHub. <i>Historique des cartes</i> : colonnes <b>Fiables</b> et <b>Lisibilité</b>, et votre avis (👍 / ≈ / 👎) qui étalonne l'indice. <i>Réception › Essai du réducteur de bruit</i> : comparaison A/B de 2 min entre deux cartes, utile la nuit sur 80 m.</p>
+<p><i>Aide › Mettre à jour le logiciel</i> : installation par <code>git clone</code>, Git installé. « Entre deux cartes » : la station attend, met à jour puis redémarre seule. « Maintenant » : la carte en cours est enregistrée telle quelle, puis la station redémarre. Chaque publication est testée sur GitHub. <i>Historique des cartes</i> : colonnes <b>Fiables</b> et <b>Lisibilité</b>, et votre avis (👍 / ≈ / 👎) qui étalonne l'indice. <i>Réception › Essai du réducteur de bruit</i> : comparaison A/B de 2 min entre deux cartes, utile la nuit sur 80 m.</p>
 
 <h2 id="fr-depannage">10. Dépannage</h2>
 <table>
@@ -299,7 +299,7 @@
 <!-- ============================================================== ENGLISH -->
 <section data-lang="en">
 <h1>Illustrated guide</h1>
-<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.54.1, December 2026.</p>
+<p class="lead">Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.55.0, December 2026.</p>
 
 <nav class="toc">
   <a href="#en-presentation">1. What the software does</a>
@@ -494,7 +494,7 @@
 </table>
 <p>Dire Wolf (<code>direwolf.conf</code>): <code>ADEVICE USB</code>, <code>CHANNEL 0</code>, <code>MYCALL F4XYZ</code>, <code>MODEM 1200</code>, <code>PTT COM6 RTS</code> (the radio's port B). The messaging program connects to it with KISS over TCP, 127.0.0.1 port 8001. Message: callsign with its SSID, 67 characters at most. Sending has not been tried with this station.</p>
 <p><b>Second SDR receiver</b>: an SDR and its software (SDR++, SDR#, GQRX) sending audio to a virtual cable (VB-CABLE). <i>Réglages › Radio › Second récepteur</i>: cable input, rigctl control (SDR++ "Rigctl Server", port 4532; GQRX "Remote control", port 7356) or a manually tuned frequency. <b>Sister</b> role: another frequency of the same station during each chart, merged with the radio's copy. <b>APRS</b> role: continuous VHF watch without moving the radio.</p>
-<p><b>Update, checks, readability</b>: <i>Aide › Mettre à jour le logiciel</i> waits for the end of the chart, updates (git clone installation, Git installed) and restarts by itself; every release is tested on GitHub. Chart history shows <b>reliable pixels</b> and a <b>readability index</b> that your opinions (👍 / ≈ / 👎) calibrate. <i>Réception › Essai du réducteur de bruit</i>: 2-minute A/B test between two charts; since 2.47.0 it never advises turning noise reduction on, because a steady carrier says nothing about a chart.</p>
+<p><b>Update, checks, readability</b>: <i>Aide › Mettre à jour le logiciel</i> (git clone installation, Git installed) offers two choices: between two charts, or now (the chart in progress is saved as it is). The station then restarts by itself; every release is tested on GitHub. Chart history shows <b>reliable pixels</b> and a <b>readability index</b> that your opinions (👍 / ≈ / 👎) calibrate. <i>Réception › Essai du réducteur de bruit</i>: 2-minute A/B test between two charts; since 2.47.0 it never advises turning noise reduction on, because a steady carrier says nothing about a chart.</p>
 
 <h2 id="en-troubleshooting">10. Troubleshooting</h2>
 <table>
@@ -513,7 +513,7 @@
 </section>
 
 <footer>
-  Station WEFAX PRO 2.54.1 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.54.1, réceptions du 30/12/2026. Licence EUPL-1.2. / Screenshots: version 2.54.1, receptions of 30 Dec 2026. EUPL-1.2 licence.
+  Station WEFAX PRO 2.55.0 — F4NMK. Cartes / charts © Deutscher Wetterdienst. Captures d'écran : version 2.55.0, réceptions du 30/12/2026. Licence EUPL-1.2. / Screenshots: version 2.55.0, receptions of 30 Dec 2026. EUPL-1.2 licence.
 </footer>
 </main>
 <script>

@@ -3,7 +3,7 @@
 
 # Illustrated guide
 
-Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.54.1, December 2026.
+Reception of WEFAX weather charts, DWD RTTY bulletins and NAVTEX messages with an Icom or Yaesu transceiver, a written bulletin for the operator's area and a 3-to-6-hour outlook with a reliability index. Version 2.55.0, December 2026.
 
 - [1. What the software does](#en-presentation)
 - [2. Warnings and limitations](#en-warnings)
@@ -325,7 +325,7 @@ Dire Wolf (`direwolf.conf`): `ADEVICE USB`, `CHANNEL 0`, `MYCALL F4XYZ`, `MODEM 
 
 **Second SDR receiver**: an SDR and its software (SDR++, SDR#, GQRX) sending audio to a virtual cable (VB-CABLE). *Réglages › Radio › Second récepteur*: cable input, rigctl control (SDR++ "Rigctl Server", port 4532; GQRX "Remote control", port 7356) or a manually tuned frequency. **Sister** role: another frequency of the same station during each chart, merged with the radio's copy. **APRS** role: continuous VHF watch without moving the radio.
 
-**Update, checks, readability**: *Aide › Mettre à jour le logiciel* waits for the end of the chart, updates (git clone installation, Git installed) and restarts by itself; every release is tested on GitHub. Chart history shows **reliable pixels** and a **readability index** that your opinions (👍 / ≈ / 👎) calibrate. *Réception › Essai du réducteur de bruit*: 2-minute A/B test between two charts; since 2.47.0 it never advises turning noise reduction on, because a steady carrier says nothing about a chart.
+**Update, checks, readability**: *Aide › Mettre à jour le logiciel* (git clone installation, Git installed) offers two choices: between two charts, or now (the chart in progress is saved as it is). The station then restarts by itself; every release is tested on GitHub. Chart history shows **reliable pixels** and a **readability index** that your opinions (👍 / ≈ / 👎) calibrate. *Réception › Essai du réducteur de bruit*: 2-minute A/B test between two charts; since 2.47.0 it never advises turning noise reduction on, because a steady carrier says nothing about a chart.
 
 <a id="en-troubleshooting"></a>
 

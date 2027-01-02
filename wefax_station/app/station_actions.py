@@ -461,6 +461,8 @@ class StationActionsMixin:
 
     # ------------------------------------------------------------------ mise à jour différée (2.28.0)
     UPDATE_POLL_MS = 5000
+    UPDATE_LAUNCH_S = 120.0  # 2.55.0 — juste après le lancement, rien n'est encore en cours : une mise à jour ne coûte rien
+    UPDATE_LAUNCH_MARGIN_MIN = 1.5
     UPDATE_WATCH_MS = 30 * 60 * 1000  # 2.32.4 — GitHub interrogé toutes les 30 min (lecture seule : git fetch ; 3 h avant)
 
     def _update_watch_loop(self):
@@ -560,8 +562,11 @@ class StationActionsMixin:
             self.notify_info("Mise à jour du logiciel", f"Mise à jour intégrée indisponible : {why}.")
             return
         if getattr(self, "_update_pending", False):
-            self.notify_info("Mise à jour du logiciel", "Mise à jour déjà programmée : elle sera faite dès la fin "
-                             "de la carte ou du bulletin en cours.")
+            # 2.55.0 — F4NMK, 02/01/2027 : mise à jour bloquée de 23:33 à 11:22 UTC, rien ne permettait de la forcer
+            why = self._update_wait_reason() or "elle part dans quelques secondes"
+            if self.ask_update_when("Mise à jour du logiciel", f"Mise à jour déjà programmée. Elle attend : {why}.\n\n"
+                                    + self._update_force_cost(), pending=True) == "maintenant":
+                self.software_update_force()
             return
         self.show_status("Mise à jour : interrogation de GitHub…")
 
@@ -584,12 +589,16 @@ class StationActionsMixin:
         local = res.get("local_changes") or []
         warn = (f"\n\nAttention : {len(local)} fichier(s) du programme modifié(s) sur ce PC ({', '.join(local[:3])}"
                 f"{'…' if len(local) > 3 else ''}) : la mise à jour sera refusée tant qu'ils le restent." if local else "")
-        if not self.ask_yes_no(
+        when = self.ask_update_when(
             "Mise à jour du logiciel",
             f"{res['behind']} modification(s) disponible(s) sur GitHub :\n{changes}{warn}\n\n"
-            "La mise à jour sera faite dès que rien n'est en cours (carte, bulletin, session Winlink), puis la "
-            "station redémarrera seule dans la nouvelle version. Programmer la mise à jour ?",
-        ):
+            "Entre deux cartes : elle attend que rien ne soit en cours (carte, bulletin, session Winlink).\n"
+            "Maintenant : " + self._update_force_cost() + "\n\nDans les deux cas la station redémarre seule.",
+        )
+        if when == "maintenant":
+            self.software_update_force()
+            return
+        if when != "entre deux cartes" or getattr(self, "_update_pending", False):
             return
         self._update_pending = True
         self._update_wait_logged = ""
@@ -597,26 +606,61 @@ class StationActionsMixin:
                        "la carte ou du bulletin en cours, sans rien couper.")
         self.call_later(1000, self._software_update_poll)
 
-    def _software_update_poll(self):
+    def _update_wait_reason(self):
+        """Ce qui empêche la mise à jour à cet instant, ou ""."""
         from wefax_station.core import self_update
 
+        up = time.monotonic() - self.__dict__.setdefault("_update_t0", time.monotonic())
+        ok, why = self_update.can_update_now(self, self.UPDATE_LAUNCH_MARGIN_MIN if up < self.UPDATE_LAUNCH_S else None)
+        if not ok:
+            return why
+        # 2.45.0 — 28/12 : relancée session verrouillée, la station n'a reçu que du silence, 3 h la nuit et 5 h l'après-midi.
+        # Vaut aussi pour une mise à jour demandée au menu : celle de 09:34 n'a pu se faire qu'à 11:01, opérateur parti
+        from wefax_station.app.post_mortem import operator_present
+
+        if operator_present() is False:
+            return "personne devant le PC : relancée session verrouillée, la station serait sans son"
+        return ""
+
+    def _update_force_cost(self):
+        """Ce qu'une mise à jour immédiate interrompt, dit à l'opérateur avant son choix."""
+        from wefax_station.core import self_update
+
+        ok, why = self_update.can_update_now(self, 0)
+        if ok:
+            return "rien n'est en cours, une minute d'arrêt environ."
+        if why.startswith("carte en cours"):
+            return f"{why}, enregistrée telle quelle, incomplète ; la suite est reprise après le redémarrage."
+        return f"interrompt ce qui est en cours ({why})."
+
+    def software_update_force(self):
+        """2.55.0 — mise à jour immédiate, demandée par l'opérateur : la carte en cours est enregistrée puis la station redémarre."""
+        if getattr(self, "_update_running", False):
+            return
+        self.log_event("⬇️ Mise à jour immédiate demandée par l'opérateur.")
+        self._update_forced = True
+        self._software_update_start()
+
+    def _software_update_poll(self):
         if getattr(self, "closing", False) or not getattr(self, "_update_pending", False):
             return
-        ok, why = self_update.can_update_now(self)
-        if ok:
-            # 2.45.0 — 28/12 : relancée session verrouillée, la station n'a reçu que du silence, 3 h la nuit et 5 h l'après-midi.
-            # Vaut aussi pour une mise à jour demandée au menu : celle de 09:34 n'a pu se faire qu'à 11:01, opérateur parti
-            from wefax_station.app.post_mortem import operator_present
-
-            if operator_present() is False:
-                ok, why = False, "personne devant le PC : relancée session verrouillée, la station serait sans son"
-        if not ok:
-            if why != getattr(self, "_update_wait_logged", ""):
-                self._update_wait_logged = why
-                self.show_status(f"Mise à jour programmée : attente de la fin ({why})")
+        why = self._update_wait_reason()
+        if why:
+            # 2.55.0 — le motif va au journal (seulement dans la barre d'état, il était perdu au matin) ; sans les numéros, qui changent
+            kind = why.split("(")[0].split(" dans ")[0].split(" il y a ")[0]
+            if kind != getattr(self, "_update_wait_logged", ""):
+                self._update_wait_logged = kind
+                self.show_status(f"Mise à jour programmée : attente ({why})")
+                self.log_event(f"⏳ Mise à jour en attente : {why}. Pour ne pas attendre : bouton « Mise à jour ».")
             self.call_later(self.UPDATE_POLL_MS, self._software_update_poll)
             return
+        self._software_update_start()
+
+    def _software_update_start(self):
+        from wefax_station.core import self_update
+
         self._update_pending = False
+        self._update_running = True
         self.show_status("Mise à jour : téléchargement depuis GitHub…")
 
         def worker():
@@ -629,11 +673,17 @@ class StationActionsMixin:
         from wefax_station.core import self_update
 
         ok, msg = res
+        forced, self._update_forced, self._update_running = getattr(self, "_update_forced", False), False, False
         if not ok:
             self.notify_warning("Mise à jour du logiciel", f"Mise à jour refusée : {msg}\nLa station continue dans la "
                                 "version actuelle.")
             return
         if self_update.supervised():
+            if forced and self.rx_current_line >= 10 and getattr(self, "saved_generation", -1) != getattr(self, "generation", 0):
+                try:
+                    self._finalize_geometry_and_save("Mise à jour demandée par l'opérateur")
+                except Exception as exc:
+                    self.report_loop_error("carte en cours avant mise à jour", exc)
             self.log_event("⬇️ Mise à jour appliquée : redémarrage dans la nouvelle version.")
             self.restart_for_update(self_update.UPDATE_EXIT_CODE)
         else:

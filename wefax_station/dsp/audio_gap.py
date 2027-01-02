@@ -21,6 +21,11 @@ Deux parades :
 3. 2.45.0 — sur l'IC-705 de F4NMK, la durée perdue était sous-estimée de 26 à 54 ms à chaque fois (cinq cartes des 25 au
    28/12) : juste après la reprise, l'écart passe par un creux avant de se stabiliser. Il est maintenant lu en fin de mesure,
    puis revérifié 8, 16 et 24 s plus tard ; le silence manquant est ajouté, ou retiré. dsp/gap_realign.py contrôle l'image.
+4. 2.55.0 — fausse perte. Le 01/01/2027 à 19:12, programme figé 4,2 s : le tampon de 6 s a tout gardé, mais 11 ms de silence
+   ont été insérées et la suite de la carte DDH3 décalée de 38 colonnes. Le plus petit écart de 2 s était comparé au plus petit
+   de 12 s, toujours un peu plus bas. Il est maintenant comparé à ce que valent des fenêtres de 2 s avant l'incident, et une
+   perte doit dépasser leur dispersion. Sans débordement signalé, une perte de moins de 40 ms n'est pas crue : un tampon qui
+   déborde perd bien davantage. L'image tranche le reste (dsp/line_jump.py).
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ class GapCompensator:
     HISTORY_S = 12.0  # écart de référence : minimum sur les rappels de cette durée avant l'incident
     LATE_S = 0.15  # rappel en retard de plus que cela sur la durée de son bloc : incident possible
     MIN_GAP_S = 0.008
+    MIN_LATE_GAP_S = 0.040  # 2.55.0 — rappel en retard, mais aucun débordement signalé
     MAX_GAP_S = 5.0
 
     def __init__(self, fs):
@@ -50,6 +56,8 @@ class GapCompensator:
         self.held = []  # blocs retenus pendant une mesure
         self.pending = None  # (instant de l'incident, écart de référence)
         self.verify = None  # 2.45.0 — [début de la fenêtre, écart de référence, plus petit écart vu, contrôles restants]
+        self.floor = 0.0  # plus petit écart avant l'incident (contrôles sur 8 s)
+        self.jitter = 0.0  # 2.55.0 — dispersion de l'écart avant l'incident
         self.events = deque(maxlen=50)  # (instant, échantillons insérés, motif) pour le journal
         self.lock = threading.Lock()  # rappel audio (fil de la carte son) et station (vidage du flux)
 
@@ -70,6 +78,16 @@ class GapCompensator:
     def _gap(self, wall):
         return wall * self.fs - self.count
 
+    def _usual(self):
+        """(écart habituel, dispersion) avant l'incident, lus comme après : plus petit écart de chaque fenêtre de SETTLED_S."""
+        t1 = self.hist[-1][0]
+        lows = {}
+        for t, d in self.hist:
+            k = int((t1 - t) / self.SETTLED_S)
+            lows[k] = min(d, lows.get(k, d))
+        v = sorted(lows.values())
+        return v[len(v) // 2], v[-1] - v[0]
+
     def push(self, block, wall, overflow=False):
         """Bloc reçu à l'instant `wall` (s, horloge haute précision). Renvoie la liste des blocs à remettre
         au décodeur, dans l'ordre (vide pendant une mesure)."""
@@ -82,7 +100,8 @@ class GapCompensator:
         if self.prev_wall is not None:
             late = (wall - self.prev_wall) > self.prev_n / self.fs + self.LATE_S
         if (overflow or late) and self.pending is None and len(self.hist) >= 5:
-            ref = min(d for _t, d in self.hist)
+            ref, self.jitter = self._usual()
+            self.floor = min(d for _t, d in self.hist)
             why = "débordement signalé par la carte son" if overflow else "rappel audio en retard"
             self.pending = (wall, ref, why, float("inf"))
             self.verify = None
@@ -105,13 +124,14 @@ class GapCompensator:
         out = list(self.held)
         self.held = []
         self.pending = None
-        if self.MIN_GAP_S * self.fs <= lost <= self.MAX_GAP_S * self.fs:
+        least = self.MIN_GAP_S if why.startswith("débordement") else self.MIN_LATE_GAP_S
+        if max(least * self.fs, 1.5 * self.jitter) <= lost <= self.MAX_GAP_S * self.fs:
             k = int(round(lost))
             out.insert(0, np.zeros(k, dtype=np.asarray(block).dtype))
             self.count += k
             self.events.append((wall, k, why))
             self.hist.clear()  # l'historique d'avant le trou ne sert plus de référence
-            self.verify = [wall, ref, float("inf"), 3]
+            self.verify = [wall, self.floor, float("inf"), 3]
         self.hist.append((wall, self._gap(wall)))
         return out
 

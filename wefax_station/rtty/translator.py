@@ -95,7 +95,7 @@ class OfflineWeatherTranslator:
         except Exception as exc:
             self.status = f"Repli mémoire ({exc})"
 
-    def translate_preserve_critical(self, original_text: str) -> dict:
+    def translate_preserve_critical(self, original_text: str, second_reading: str = None) -> dict:
         if not original_text or not original_text.strip():
             return {"ok": True, "translated": "", "status": self.status, "preserved_tokens": 0}
 
@@ -106,7 +106,9 @@ class OfflineWeatherTranslator:
             # majuscules, c'est-à-dire non traduits.
             from wefax_station.weather.marine_translate import translate_bulletin, untranslated_words
 
-            work = translate_bulletin(original_text)
+            from wefax_station.weather.two_readings import text_to_translate
+
+            work = translate_bulletin(text_to_translate(original_text, second_reading))
             default = self.DEFAULT_LEXICON["phrases"]
             for src, dst in sorted(self.lexicon.get("phrases", {}).items(), key=lambda kv: -len(kv[0])):
                 if default.get(src) == dst:
@@ -115,7 +117,9 @@ class OfflineWeatherTranslator:
             left = untranslated_words(work)
             header_note = (
                 "[TRADUCTION HORS LIGNE — nombres, heures et positions conservés à l'identique. "
-                "Un mot resté en MAJUSCULES n'a pas pu être traduit : il est laissé dans sa langue d'origine.]\n\n"
+                "Un mot resté en MAJUSCULES n'a pas pu être traduit : il est laissé dans sa langue d'origine."
+                + (" « ? » : valeur reçue abîmée." if re.search(r"force \?|rafales \?|mer \?|UTC : \?", work) else "")
+                + (" Décodage direct et seconde lecture réunis." if second_reading else "") + "]\n\n"
             )
             return {
                 "ok": True,

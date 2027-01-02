@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from wefax_station.dsp.gap_realign import find_gap_shifts
+from wefax_station.dsp.line_jump import find_jumps
 from wefax_station.dsp.chart_restore import find_clipped_edge, find_frame_line, find_wrap_cut, phasing_band, trim_blank_rows
 from wefax_station.storage import layout
 from wefax_station.storage.atomic import (
@@ -31,6 +32,22 @@ from wefax_station.storage.atomic import (
 )
 
 LINE_PX = 1809
+
+
+def realign_sheet(sheet):
+    """2.55.0 — carte terminée : petits sauts de ligne (quelques ms de son perdues) restés dans la carte, retrouvés sur toute la
+    hauteur et remis en place, son compris (la seconde passe en repart). Avant la mesure de la pente, qu'un saut fausse."""
+    n = int(sheet.line)
+    msgs = []
+    sheet.settle_audio()
+    if n < 120:
+        return msgs
+    for row, s in find_jumps(sheet.raw[:n], sheet.jump_detector.hints):
+        sheet.shift_tail(row, s)
+        sheet.jumps_fixed += 1
+        msgs.append(f"🩹 Saut de ligne retrouvé à la relecture, ligne {row} : suite de la carte décalée de {s:+d} colonnes "
+                    f"(≈ {abs(s) / LINE_PX * 500.0:.0f} ms de son), remise en place.")
+    return msgs
 
 
 def finalize_sheet_geometry(sheet, phase_locked_from_header=False, slant_px_per_line=0.0, dwd=False):

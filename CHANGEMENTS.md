@@ -1,3 +1,18 @@
+# Version 2.55.0 (02/01/2027) — cartes désalignées remises en place, horloge de chaque émetteur, mise à jour immédiate
+
+- **Retour de F4NMK** : des parties de cartes décalées, non corrigées en direct ; mise à jour restée en attente toute une nuit.
+- **Petits sauts de ligne** (`dsp/line_jump.py`, refait) : une prise USB audio perd parfois quelques trames d'une milliseconde, sans que rien ne le signale ; la suite de la carte saute de quelques colonnes. Le saut est cherché avec les 1, 2, 3 et 6 lignes de part et d'autre, et l'avantage doit venir de plusieurs endroits de la largeur. Corrigé en direct une douzaine de secondes plus tard ; toute la carte est relue à la fin. Mesures : 190 cartes reçues depuis le 25/12, 14 avaient encore un ou plusieurs sauts ; sauts artificiels retrouvés : 69 %, 86 % où le dessin est net. Limite : un saut en plein blanc, dans le bruit ou pile entre deux cartouches n'est pas vu.
+- **Son de la seconde passe** : il gardait les sauts corrigés en direct. Il est maintenant recalé avec l'image.
+- **Fausse perte de son** (`dsp/audio_gap.py`) : DDH3, 01/01 à 19:15. Programme figé 4,2 s, rien de perdu grâce au tampon de 6 s, mais 11 ms de silence insérées : la station décalait elle-même la carte de 38 colonnes. Une perte doit maintenant dépasser la dispersion habituelle, et 40 ms si la carte son n'a rien signalé.
+- **Horloge de chaque émetteur** (`core/station_clock.py`) : les cartes de Northwood penchent toujours de −0,07 colonne par ligne, 91 colonnes du haut au bas. Cet écart est appris des cartes bien mesurées, retenu et appliqué dès la première ligne. Une carte trop bruitée pour être mesurée restait penchée.
+- **Horloge de la carte son** : chaque phasage la remplaçait par une mesure à 4 ppm près (−4,8 à +6,7 en neuf jours). Les mesures sont moyennées.
+- **Porteuse blanche prise pour une carte** : DDK6, 02/01 de 09:16 à 09:39, 2 800 lignes vides archivées « 100 % fiables ». Sans encre, pas de carte.
+- **Mise à jour** : bouton et menu proposent « maintenant » ou « entre deux cartes ». Maintenant : la carte en cours est enregistrée telle quelle, puis la station redémarre. Le motif d'attente est écrit au journal. Au lancement, GitHub est interrogé tout de suite : avec l'option automatique, la mise à jour se fait avant la première carte.
+- **Bulletins RTTY lus deux fois** (`weather/two_readings.py`) : la traduction et la synthèse réunissent le décodage direct et la seconde lecture. Sur 75 bulletins, 631 échéances communes sur 632 sont identiques. Lignes de prévision lisibles dans la traduction : 1 552 → 1 705 ; lignes illisibles : 1 229 → 798. Deux valeurs contradictoires : aucune n'est gardée. Un champ abîmé est noté « ? » au lieu de condamner toute la ligne. Une fausse direction (« FS ») n'est plus acceptée.
+- **Traduction** : la force du vent dite une seule fois, tournures anglaises des 01 et 02/01.
+
+test_v2550.
+
 # Version 2.54.1 (02/01/2027) — compilation et lancement avec n'importe quel Python
 
 - **Retour de F4NMK** : « Python 3.13 ou 3.12 introuvable » à la compilation, avec un Python portable. Seuls le lanceur « py » et le PATH étaient regardés.

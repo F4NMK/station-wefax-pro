@@ -15,6 +15,7 @@ Règles de sûreté :
 
 import re
 
+from wefax_station.weather.rtty_repair import LOST, UNREADABLE
 from wefax_station.weather.rtty_parse import _LINE, _POINT, DAYS, WX, _dir_fr
 from wefax_station.weather import marine_translate_de as _DE
 from wefax_station.weather import marine_wording as _W
@@ -941,6 +942,38 @@ def _table_line(m):
     return out.rstrip()
 
 
+_STEP_HEAD = re.compile(r"^\s*([A-Z]{2})\s+(\d{1,2})\.\s+(\d{2})Z:")
+
+
+def _partial_line(raw):
+    """2.55.0 — échéance abîmée par un ou deux signes : les colonnes lisibles sont gardées, les autres notées « ? ».
+
+    Le tableau du DWD a des colonnes fixes (direction, force, rafales, mer) : elles ne sont lues que si le « M » de la mer est à sa
+    place, signe que rien n'a été perdu ni ajouté sur la ligne. None si ce n'est pas le cas ou s'il reste moins de deux valeurs."""
+    from wefax_station.weather.rtty_repair import _ROSE
+
+    m = _STEP_HEAD.match(raw)
+    if not m or m.group(1) not in DAYS or m.group(3) not in ("00", "06", "12", "18") or not 1 <= int(m.group(2)) <= 31:
+        return None
+    rest = raw[m.end():].ljust(26)
+    if rest[23] != "M" or rest[24].isalnum():
+        return None
+    wind, bft, gust, sea = rest[1:7].strip(), rest[7:12].strip(), rest[12:18].strip(), rest[18:23].strip()
+
+    def force(s):
+        v = [int(x) for x in s.split("-")] if re.fullmatch(r"\d{1,2}(?:-\d{1,2})?", s) else []
+        return bool(v) and max(v) <= 12 and (len(v) == 1 or v[1] - v[0] == 1 or v == [0, 2])
+
+    parts = wind.split("-")
+    ok = (wind == "VAR" or all(p in _ROSE for p in parts) and (len(parts) == 1 or (_ROSE[parts[0]] - _ROSE[parts[-1]]) % 8 in (1, 7)),
+          force(bft), bool(re.fullmatch(r"\d{1,2}(?:\.[05])?", sea)))
+    if sum(ok) < 2:
+        return None
+    out = f"  {DAYS[m.group(1)]:<5}{int(m.group(2)):>2}  {m.group(3)} h UTC : {_dir_fr(wind) if ok[0] else '?':<6} force {bft if ok[1] else '?':<4}"
+    out += f" rafales {gust if force(gust) else '?':<5}" if gust else " " * 14
+    return out + f" mer {sea.replace('.', ',') if ok[2] else '?'} m"
+
+
 def _point_header(line, m):
     name, lat, ns, lon, ew, wt = m.groups()
     name = name.strip()
@@ -1011,6 +1044,14 @@ def translate_bulletin(text):
         ln = raw.strip()
         up = ln.upper()
         if not ln:
+            continue
+        if ln.startswith(LOST):
+            flush()
+            out.append(_partial_line(ln[len(LOST):].upper()) or f"  [illisible] {ln[len(LOST):].strip()}")
+            continue
+        if ln.startswith(UNREADABLE):
+            flush()
+            out += ["", "Point au nom illisible :"]
             continue
         m_step = _LINE.match(up)
         m_point = _POINT.match(up)

@@ -92,6 +92,20 @@ class QtViewMixin:
             return True
         return QMessageBox.question(self.window, title, text) == QMessageBox.StandardButton.Yes
 
+    def ask_update_when(self, title, text, pending=False):
+        """2.55.0 — mise à jour : "maintenant", "entre deux cartes" ou "" (ne rien changer)."""
+        if self.headless:
+            return "" if pending else "entre deux cartes"
+        box = QMessageBox(QMessageBox.Icon.Question, title, text, QMessageBox.StandardButton.NoButton, self.window)
+        now = box.addButton("Mettre à jour maintenant", QMessageBox.ButtonRole.AcceptRole)
+        later = None if pending else box.addButton("Entre deux cartes", QMessageBox.ButtonRole.ActionRole)
+        keep = box.addButton("Continuer d'attendre" if pending else "Annuler", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep if later is None else later)
+        box.setEscapeButton(keep)
+        box.exec()
+        b = box.clickedButton()
+        return "maintenant" if b is now else ("entre deux cartes" if later is not None and b is later else "")
+
     def set_busy_state(self, busy, label_text=""):
         self.is_busy = busy
         w = self.window

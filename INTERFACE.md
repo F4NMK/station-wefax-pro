@@ -72,6 +72,7 @@ logique manque dans ce tableau ou dans l'application.
 | `log_event(texte)` | journal (CSV, journal tournant) puis `show_log_line(texte)` | socle (`station_core`) |
 | `report_loop_error(où, exc)` | erreur d'une boucle périodique (1 rappel par minute) | socle (`station_core`) |
 | `notify_info(titre, texte)`, `notify_warning(titre, texte)`, `notify_error(titre, texte)` | message à l'opérateur | `messagebox` — Qt : `QMessageBox` |
+| `ask_update_when(titre, texte, pending)` | mise à jour : « maintenant », « entre deux cartes » ou rien ; `pending` : une mise à jour attend déjà | `messagebox.askyesnocancel` |
 | `ask_yes_no(titre, texte)` | question Oui / Non (vrai si oui) | `messagebox.askyesno` |
 | `set_busy_state(actif, texte)` | bandeau « occupé » (scan, QSY…) | `lifecycle` |
 | `save_preferences()` | réglages de l'opérateur enregistrés | `operator_profile` |

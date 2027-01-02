@@ -166,6 +166,8 @@ carte) et comme banc d'essai de `outils/autotest.py` ; ils ne reçoivent plus de
 | `rtty/codes.py` | Tables ITA2 et CCIR 476 (source unique) | nouveau (2.7) |
 | `rtty/segmenter.py`, `translator.py` | Découpage des bulletins, traduction hors ligne | hf_bulletins |
 | `weather/rtty_repair.py` (`fix_shifted_words`) | Mots tombés dans la rangée des chiffres (LTRS perdu) remis en lettres pour la lecture et la traduction, seulement si le mot obtenu est du vocabulaire météo ; texte brut jamais modifié | 2.23.1 |
+| `core/station_clock.py` | Écart d'horloge de chaque émetteur, appris des cartes bien mesurées et appliqué dès la première ligne | nouveau (2.55.0) |
+| `weather/two_readings.py` | Décodage direct et seconde lecture d'un bulletin réunis, pour la traduction et la synthèse | nouveau (2.55.0) |
 | `aprs/afsk.py`, `ax25.py`, `wx.py` | APRS météo VHF : démodulateur AFSK 1 200 Bd (trois poids du 2 200 Hz, horloge par passages par zéro), trames AX.25 (CRC), relevés météo APRS 1.01 en unités métriques ; hors réception en direct (outil `outils/decoder_aprs.py`) | nouveau (2.23.1) |
 | `hybrid/received_charts.py` | Cartes du jour déjà bien reçues : leur rediffusion laisse la place à un bulletin ou à une autre station (2.48.0) | nouveau |
 | `hybrid/scheduler.py` | Ordonnancement WEFAX / RTTY / NAVTEX : programmes RTTY réels du DWD, créneaux NAVTEX, décisions (dont carte prioritaire contre bulletin, 2.9.0), table de propagation, nettoyage de la boucle de service | nouveau (2.8) |
